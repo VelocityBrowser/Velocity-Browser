@@ -45,7 +45,7 @@ pub fn monitor(proxy: EventLoopProxy<Event>) { std::thread::spawn(move || { let 
 mod native {
     use super::*;
     use wry::{WebView, WebViewExtWindows, MemoryUsageLevel};
-    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, take_pwstr};
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, take_pwstr};
     use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
     pub fn install(v:&WebView, filter:Filter)->windows::core::Result<()> { unsafe {
         let web=v.webview(); let env=v.environment();
@@ -59,6 +59,13 @@ mod native {
         }));let mut token=0i64;web.add_WebResourceRequested(&handler,&mut token)?;Ok(())
     }}
     pub fn downloads(v:&WebView)->windows::core::Result<()> {unsafe{v.webview().cast::<ICoreWebView2_9>()?.OpenDefaultDownloadDialog()}}
+    pub fn watch_fullscreen(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{
+        let handler=ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender,_|{
+            if let Some(core)=sender {let mut flag=Default::default();core.ContainsFullScreenElement(&mut flag)?;let _=proxy.send_event(Event::SiteFullscreen(id,generation,flag.as_bool()));}
+            Ok(())
+        }));
+        let mut token=0i64;v.webview().add_ContainsFullScreenElementChanged(&handler,&mut token)?;Ok(())
+    }}
     pub fn shortcuts(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{
         use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
         let handler=AcceleratorKeyPressedEventHandler::create(Box::new(move |_,args|{
@@ -88,6 +95,7 @@ mod native {
 #[cfg(windows)] pub use native::*;
 #[cfg(not(windows))] pub fn install(_: &wry::WebView,_:Filter)->Result<(), &'static str>{Err("Native blocking is Windows-only")}
 #[cfg(not(windows))] pub fn downloads(_: &wry::WebView)->Result<(), &'static str>{Err("Windows only")}
+#[cfg(not(windows))] pub fn watch_fullscreen(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn shortcuts(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn quiet(_: &wry::WebView)->bool{false}
 #[cfg(not(windows))] pub fn suspended(_: &wry::WebView)->bool{false}
