@@ -19,6 +19,7 @@ SetupIconFile=..\assets\velocity.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+DisableWelcomePage=no
 CloseApplications=yes
 RestartApplications=no
 UninstallDisplayIcon={app}\Velocity.exe
@@ -31,7 +32,7 @@ Source: "..\dist\Velocity.exe"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{autoprograms}\Velocity Browser"; Filename: "{app}\Velocity.exe"
 Name: "{autodesktop}\Velocity Browser"; Filename: "{app}\Velocity.exe"; Tasks: desktopicon
 [Run]
-Filename: "{app}\Velocity.exe"; Description: "Launch Velocity Browser"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Velocity.exe"; Description: "Launch Velocity Browser (first-time setup for new users)"; Flags: nowait postinstall skipifsilent
 [Code]
 function HasWebView2(): Boolean;
 var
