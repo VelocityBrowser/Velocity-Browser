@@ -7,10 +7,14 @@ use crate::Event;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Control { pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub trackers: bool, pub background: bool, pub gaming: bool }
-impl Default for Control { fn default() -> Self { Self { memory_mb: 512, sleep_minutes: 5, ads: true, youtube_ads: true, trackers: true, background: true, gaming: true } } }
+pub struct Control { pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub trackers: bool, pub background: bool, pub gaming: bool }
+impl Default for Control { fn default() -> Self { Self { youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 5, ads: true, youtube_ads: true, trackers: true, background: true, gaming: true } } }
 impl Control {
     pub fn normalize(&mut self) { self.memory_mb = match self.memory_mb {0|512|1024|2048|4096=>self.memory_mb,_=>512}; self.sleep_minutes = match self.sleep_minutes {0|1|5|15|30=>self.sleep_minutes,_=>5}; }
+    // Dedicated YouTube policy: independent of general sleep delay; keep music and calls exempt.
+    pub fn youtube_due(&self, idle: Duration, pressure: bool) -> bool {
+        self.youtube_saver && idle >= Duration::from_secs(if pressure {10} else {20})
+    }
     pub fn flags(&self) -> u8 { self.ads as u8 | ((self.trackers as u8)<<1) }
     pub fn low(&self, idle: Duration, pressure: bool) -> bool { (self.background || self.gaming || pressure) && idle.as_secs() >= if self.gaming || pressure {0} else {30} }
     pub fn due(&self, idle: Duration) -> bool { self.sleep_minutes > 0 && idle >= Duration::from_secs(u64::from(self.sleep_minutes)*60) }
@@ -23,6 +27,9 @@ const ADS: &[&str] = &["doubleclick.net","googlesyndication.com","googleadservic
 const TRACKERS: &[&str] = &["google-analytics.com","analytics.google.com","googletagmanager.com","scorecardresearch.com","quantserve.com","hotjar.com","hotjar.io","clarity.ms","mouseflow.com","fullstory.com","segment.io","segment.com","mixpanel.com","amplitude.com","demdex.net","bluekai.com","mathtag.com"];
 fn domain_match(host:&str, rule:&str)->bool {host==rule || host.strip_suffix(rule).is_some_and(|p|p.ends_with('.'))}
 fn classify(uri:&str, flags:u8)->u8 { let Ok(u)=url::Url::parse(uri) else{return 0}; if !matches!(u.scheme(),"http"|"https"){return 0;} let Some(h)=u.host_str() else{return 0}; let h=h.trim_end_matches('.'); if flags&1!=0 && ADS.iter().any(|r|domain_match(h,r)){1}else if flags&2!=0 && TRACKERS.iter().any(|r|domain_match(h,r)){2}else{0} }
+pub fn youtube_video_site(uri:&str)->bool {
+    url::Url::parse(uri).ok().and_then(|u|u.host_str().map(|s|s.to_owned())).is_some_and(|h|matches!(h.as_str(),"youtube.com"|"www.youtube.com"|"m.youtube.com"))
+}
 pub fn protected_site(uri:&str)->bool {url::Url::parse(uri).ok().and_then(|u|u.host_str().map(|s|s.to_owned())).is_some_and(|h|["discord.com","discordapp.com","meet.google.com","teams.microsoft.com","teams.live.com","zoom.us","web.whatsapp.com","messenger.com","slack.com","spotify.com","soundcloud.com","twitch.tv","youtube.com","music.youtube.com"].iter().any(|r|domain_match(&h,r)))}
 #[derive(Clone, Copy, Default, Debug, Serialize)]
 pub struct Usage { pub memory_mb: u64, pub cpu: f32, pub processes: usize, pub available: bool }
@@ -93,4 +100,23 @@ fn parse_domains(body:&str)->std::collections::HashSet<String>{body.lines().filt
 impl Filter {
  fn classify(&self,uri:&str,flags:u8)->u8{let base=classify(uri,flags);if base!=0{return base;}let Ok(u)=url::Url::parse(uri) else{return 0};if !matches!(u.scheme(),"http"|"https"){return 0;}let Some(host)=u.host_str() else{return 0};let Ok(lists)=self.lists.read() else{return 0};let mut h=host.trim_end_matches('.');loop{if flags&1!=0&&lists.0.contains(h){return 1;}if flags&2!=0&&lists.1.contains(h){return 2;}match h.split_once('.') {Some((_,rest))=>h=rest,None=>break}}0}
  pub fn refresh(&self,dir:std::path::PathBuf){let filter=self.clone();std::thread::spawn(move||{let sources=[("https://easylist.to/easylist/easylist.txt","easylist.txt"),("https://easylist.to/easylist/easyprivacy.txt","easyprivacy.txt")];let agent:ureq::Agent=ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into();for (i,(_,file)) in sources.iter().enumerate(){if let Ok(body)=std::fs::read_to_string(dir.join(file)){if let Ok(mut lists)=filter.lists.write(){let rules=parse_domains(&body);if i==0{lists.0=rules;}else{lists.1=rules;}}}}loop{for (i,(url,file)) in sources.iter().enumerate(){if let Ok(mut response)=agent.get(*url).call(){if let Ok(body)=response.body_mut().read_to_string(){let rules=parse_domains(&body);if rules.len()>100{let _=std::fs::write(dir.join(file),body);if let Ok(mut lists)=filter.lists.write(){if i==0{lists.0=rules;}else{lists.1=rules;}}}}}}std::thread::sleep(Duration::from_secs(86400));}});}
+}
+
+#[cfg(test)]
+mod youtube_saver_tests {
+    use super::*;
+    #[test] fn legacy_defaults_and_timing() {
+        let mut c:Control=serde_json::from_str("{}").unwrap();
+        assert!(c.youtube_saver);assert!(!c.youtube_pause_background);
+        assert!(!c.youtube_due(Duration::from_secs(19),false));
+        assert!(c.youtube_due(Duration::from_secs(20),false));
+        assert!(c.youtube_due(Duration::from_secs(10),true));
+        c.youtube_saver=false;assert!(!c.youtube_due(Duration::from_secs(100),true));
+    }
+    #[test] fn scope() {
+        assert!(youtube_video_site("https://www.youtube.com/watch?v=x"));
+        assert!(!youtube_video_site("https://music.youtube.com/watch?v=x"));
+        assert!(!youtube_video_site("https://youtube.com.evil.example/"));
+        assert!(protected_site("https://music.youtube.com/"));
+    }
 }
