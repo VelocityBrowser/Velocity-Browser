@@ -1,10 +1,9 @@
-# Velocity 0.2.18
+# Velocity 0.2.19
 
-## Browser import
-- The manual profile-folder picker opens at the selected browser's existing data root, using the current Windows account's AppData paths.
-- Supports Opera GX, Opera, Chrome, Edge, Brave and Vivaldi; checks alternate known locations and prefers roots containing a usable profile.
-- Select the root folder directly when it contains one discoverable profile, including Default. Multiple profiles still require explicit selection.
-- If no standard location exists, use the relevant AppData directory as a starting point. Other Chromium browsers can still be located manually.
-- Import errors now show the selected browser's own profile-path instructions.
+## Restart to update
+- Show a Restart to update button whenever a direct update has been downloaded and verified, including when automatic updates are enabled.
+- Clicking the button saves the browser profile, exits Velocity, applies the update and relaunches the browser automatically without a setup wizard or additional in-app confirmation.
+- Normal browser exit still applies ready direct updates automatically when enabled. The update badge indicates when an update is ready to restart.
+- Windows security warnings may still appear for unsigned releases. Existing update verification and rollback behavior remain in place.
 
-Automatic updates and memory saver improvements from earlier versions are retained.
+Browser import and memory optimisation improvements from earlier releases are retained.
