@@ -1,6 +1,6 @@
 [package]
 name = "velocity-browser"
-version = "0.2.23"
+version = "0.2.24"
 edition = "2021"
 license = "MIT"
 
@@ -26,6 +26,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
+winreg = "0.55"
 rfd = "0.15"
 keyring = { version = "3.6", features = ["windows-native"] }
 arboard = { version = "3", default-features = false }
