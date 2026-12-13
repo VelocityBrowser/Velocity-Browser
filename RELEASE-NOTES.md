@@ -6,3 +6,8 @@
 - Process the full password CSV without a fixed row cap; existing, unsupported and invalid entries are skipped. Passwords remain in Windows Credential Manager, separate from native autofill.
 - Import URL text files as unloaded tabs, subject to the existing 200-tab limit.
 - Imports are local and leave the source browser untouched. History is unique URLs, not a timestamped visit archive. Bookmark folders are flattened. Cookies, sessions, extensions, passkeys, payment data and browser settings are not copied.
+
+## First-time setup
+- A five-step welcome wizard opens automatically on a fresh profile after installation. Choose theme, search engine, cursor lighting, privacy controls, memory target and automatic update downloads.
+- Detect local Opera GX, Opera, Chrome, Edge, Brave and Vivaldi profiles; import selected bookmarks and history without manually locating the folder. Manual folder selection, password CSV and tab URL-list imports remain available.
+- Skip setup or reopen it from Settings → On startup / Import browser data. Existing installations keep their preferences and do not automatically repeat onboarding.
