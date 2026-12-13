@@ -1,0 +1,59 @@
+name: Velocity Windows installer
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      VELOCITY_RELEASE_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Check release versions
+        shell: pwsh
+        run: |
+          $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"').Groups[1].Value
+          if (!$v) { throw 'Missing package version' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$v") { throw 'Release tag and Cargo version differ' }
+          if (!(Select-String -Path RELEASE-NOTES.md -Pattern "^# Velocity $([regex]::Escape($v))$" -Quiet)) { throw 'Update RELEASE-NOTES.md for this version' }
+      - name: Install Inno Setup if necessary
+        shell: pwsh
+        run: |
+          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and !(Test-Path "$env:ProgramFiles\Inno Setup 7\ISCC.exe") -and !(Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+          }
+      - name: Build installer
+        shell: pwsh
+        run: ./BUILD-INSTALLER.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Velocity-Windows-Installer
+          path: dist/Velocity-Setup.exe
+          if-no-files-found: error
+  release:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: Velocity-Windows-Installer
+          path: release
+      - name: Create draft release for publisher approval
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$env:GITHUB_REF_NAME" release/Velocity-Setup.exe --verify-tag --draft --title "Velocity $env:GITHUB_REF_NAME" --notes-file RELEASE-NOTES.md
+          if ($LASTEXITCODE -ne 0) { throw 'Draft release creation failed' }
