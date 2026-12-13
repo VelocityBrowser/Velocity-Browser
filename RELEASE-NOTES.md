@@ -1,9 +1,9 @@
-# Velocity 0.2.19
+# Velocity 0.2.20
 
-## Restart to update
-- Show a Restart to update button whenever a direct update has been downloaded and verified, including when automatic updates are enabled.
-- Clicking the button saves the browser profile, exits Velocity, applies the update and relaunches the browser automatically without a setup wizard or additional in-app confirmation.
-- Normal browser exit still applies ready direct updates automatically when enabled. The update badge indicates when an update is ready to restart.
-- Windows security warnings may still appear for unsigned releases. Existing update verification and rollback behavior remain in place.
+## Detachable website tabs (Windows)
+- Drag an HTTP or HTTPS tab away from the tab strip and release it to open a separate native window. The existing website renderer moves instead of opening a duplicate page, preserving its live page state when already loaded.
+- Right-click a website tab and choose Move tab to new window as an alternative. Detached windows have an address/search field, back, forward, reload and Return tab controls.
+- Detached tabs share the existing profile and browser history. They are excluded from the main tab list and memory saver while detached. Close a detached window to close its tab, or use Return tab to move it back without a reload.
+- This is the first detached-window implementation: secondary windows hold one website tab, internal pages cannot be detached, and dragging a tab back into the strip is not yet supported. Use Return tab instead. Window layout is not restored; saved tabs restore in the main window.
 
-Browser import and memory optimisation improvements from earlier releases are retained.
+Automatic updates and earlier browser improvements remain available.
