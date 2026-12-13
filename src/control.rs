@@ -1,0 +1,96 @@
+//! Native WebView2 controls. No global proxy, certificate overrides or page IPC.
+use serde::{Deserialize, Serialize};
+use std::{sync::{Arc, atomic::{AtomicU8, AtomicU64, Ordering}}, time::Duration};
+use sysinfo::{Pid, ProcessRefreshKind, ProcessesToUpdate, System};
+use winit::event_loop::EventLoopProxy;
+use crate::Event;
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Control { pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub trackers: bool, pub background: bool, pub gaming: bool }
+impl Default for Control { fn default() -> Self { Self { memory_mb: 512, sleep_minutes: 5, ads: true, youtube_ads: true, trackers: true, background: true, gaming: true } } }
+impl Control {
+    pub fn normalize(&mut self) { self.memory_mb = match self.memory_mb {0|512|1024|2048|4096=>self.memory_mb,_=>512}; self.sleep_minutes = match self.sleep_minutes {0|1|5|15|30=>self.sleep_minutes,_=>5}; }
+    pub fn flags(&self) -> u8 { self.ads as u8 | ((self.trackers as u8)<<1) }
+    pub fn low(&self, idle: Duration, pressure: bool) -> bool { (self.background || self.gaming || pressure) && idle.as_secs() >= if self.gaming || pressure {0} else {30} }
+    pub fn due(&self, idle: Duration) -> bool { self.sleep_minutes > 0 && idle >= Duration::from_secs(u64::from(self.sleep_minutes)*60) }
+}
+#[derive(Clone, Default)]
+pub struct Filter { pub flags: Arc<AtomicU8>, pub ads: Arc<AtomicU64>, pub trackers: Arc<AtomicU64>, lists: Arc<std::sync::RwLock<(std::collections::HashSet<String>,std::collections::HashSet<String>)>> }
+impl Filter { pub fn configure(&self, c: &Control) { self.flags.store(c.flags(),Ordering::Relaxed); } pub fn counts(&self)->(u64,u64){(self.ads.load(Ordering::Relaxed),self.trackers.load(Ordering::Relaxed))} }
+// Deliberately small, conservative domain list; no first-party video or login domains.
+const ADS: &[&str] = &["doubleclick.net","googlesyndication.com","googleadservices.com","adnxs.com","adform.net","adsrvr.org","pubmatic.com","rubiconproject.com","openx.net","criteo.com","criteo.net","taboola.com","outbrain.com","smartadserver.com","adroll.com","yieldmo.com","bidswitch.net","casalemedia.com"];
+const TRACKERS: &[&str] = &["google-analytics.com","analytics.google.com","googletagmanager.com","scorecardresearch.com","quantserve.com","hotjar.com","hotjar.io","clarity.ms","mouseflow.com","fullstory.com","segment.io","segment.com","mixpanel.com","amplitude.com","demdex.net","bluekai.com","mathtag.com"];
+fn domain_match(host:&str, rule:&str)->bool {host==rule || host.strip_suffix(rule).is_some_and(|p|p.ends_with('.'))}
+fn classify(uri:&str, flags:u8)->u8 { let Ok(u)=url::Url::parse(uri) else{return 0}; if !matches!(u.scheme(),"http"|"https"){return 0;} let Some(h)=u.host_str() else{return 0}; let h=h.trim_end_matches('.'); if flags&1!=0 && ADS.iter().any(|r|domain_match(h,r)){1}else if flags&2!=0 && TRACKERS.iter().any(|r|domain_match(h,r)){2}else{0} }
+pub fn protected_site(uri:&str)->bool {url::Url::parse(uri).ok().and_then(|u|u.host_str().map(|s|s.to_owned())).is_some_and(|h|["discord.com","discordapp.com","meet.google.com","teams.microsoft.com","teams.live.com","zoom.us","web.whatsapp.com","messenger.com","slack.com","spotify.com","soundcloud.com","twitch.tv","youtube.com","music.youtube.com"].iter().any(|r|domain_match(&h,r)))}
+#[derive(Clone, Copy, Default, Debug, Serialize)]
+pub struct Usage { pub memory_mb: u64, pub cpu: f32, pub processes: usize, pub available: bool }
+pub fn monitor(proxy: EventLoopProxy<Event>) { std::thread::spawn(move || { let mut sys=System::new(); let root=Pid::from_u32(std::process::id()); let cores=std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1) as f32; loop {
+    sys.refresh_processes_specifics(ProcessesToUpdate::All,true,ProcessRefreshKind::nothing().with_memory().with_cpu());
+    let mut ids=std::collections::HashSet::from([root]); loop {let before=ids.len();for (pid,p) in sys.processes(){if p.parent().is_some_and(|parent|ids.contains(&parent)){ids.insert(*pid);}}if ids.len()==before{break;}}
+    let mut bytes=0u64; let mut cpu=0f32; let mut n=0; for pid in ids {if let Some(p)=sys.process(pid){bytes=bytes.saturating_add(p.memory());cpu+=p.cpu_usage();n+=1;}}
+    let usage=Usage{memory_mb:bytes/1048576,cpu:(cpu/cores).clamp(0.,100.),processes:n,available:sys.process(root).is_some()}; if proxy.send_event(Event::Usage(usage)).is_err(){break;} std::thread::sleep(Duration::from_secs(5));
+} }); }
+
+#[cfg(windows)]
+mod native {
+    use super::*;
+    use wry::{WebView, WebViewExtWindows, MemoryUsageLevel};
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, take_pwstr};
+    use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
+    pub fn install(v:&WebView, filter:Filter)->windows::core::Result<()> { unsafe {
+        let web=v.webview(); let env=v.environment();
+        web.AddWebResourceRequestedFilter(w!("*"),COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
+        let handler=WebResourceRequestedEventHandler::create(Box::new(move |_,args| {
+            let Some(args)=args else{return Ok(())}; let flags=filter.flags.load(Ordering::Relaxed); if flags==0{return Ok(())};
+            // Check parsed hostname as wildcard matching alone is not a security boundary.
+            let request=args.Request()?;let mut raw=PWSTR::null();request.Uri(&mut raw)?;let uri=take_pwstr(raw);let kind=filter.classify(&uri,flags);if kind==0{return Ok(())};
+            let response=env.CreateWebResourceResponse(None::<&IStream>,403,w!("Blocked by Velocity"),w!("Cache-Control: no-store\r\nContent-Type: text/plain\r\n"))?;
+            args.SetResponse(&response)?; if kind==1{filter.ads.fetch_add(1,Ordering::Relaxed);}else{filter.trackers.fetch_add(1,Ordering::Relaxed);} Ok(())
+        }));let mut token=0i64;web.add_WebResourceRequested(&handler,&mut token)?;Ok(())
+    }}
+    pub fn downloads(v:&WebView)->windows::core::Result<()> {unsafe{v.webview().cast::<ICoreWebView2_9>()?.OpenDefaultDownloadDialog()}}
+    pub fn shortcuts(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+        let handler=AcceleratorKeyPressedEventHandler::create(Box::new(move |_,args|{
+            let Some(args)=args else{return Ok(())};
+            let mut kind=Default::default();args.KeyEventKind(&mut kind)?;
+            if kind!=COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind!=COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN{return Ok(());}
+            let mut key=0u32;args.VirtualKey(&mut key)?;
+            let ctrl=GetKeyState(0x11)<0;let alt=GetKeyState(0x12)<0;let shift=GetKeyState(0x10)<0;
+            let action=match (ctrl,alt,shift,key){
+                (true,false,false,0x54)=>"new",(true,false,true,0x54)=>"reopen",(true,false,false,0x57)=>"close",
+                (true,false,false,0x4c)=>"address",(true,false,false,0x52)=>"reload",(true,false,false,0x48)=>"history",
+                (true,false,false,0x44)=>"bookmark",(true,false,false,0x4a)=>"downloads",(true,false,false,0x46)=>"find",
+                (true,false,false,0x20)=>"tabs",(true,false,false,0x09)=>"next",(true,false,true,0x09)=>"previous",
+                (false,true,false,0x46)=>"menu",(false,true,false,0x50)=>"settings",(false,false,false,0x7a)=>"fullscreen",
+                _=>return Ok(())};
+            args.SetHandled(true)?;
+            let mut lparam=0i32;let _=args.KeyEventLParam(&mut lparam);
+            if lparam & (1<<30)==0{let _=proxy.send_event(Event::Shortcut(id,generation,action.into()));}Ok(())
+        }));let mut token=0i64;v.controller().add_AcceleratorKeyPressed(&handler,&mut token)?;Ok(())
+    }}
+    pub fn quiet(v:&WebView)->bool {unsafe {let Ok(core)=v.webview().cast::<ICoreWebView2_8>() else{return false};let mut playing=Default::default();core.IsDocumentPlayingAudio(&mut playing).is_ok()&&!playing.as_bool()}}
+    pub fn suspended(v:&WebView)->bool {unsafe {let Ok(core)=v.webview().cast::<ICoreWebView2_3>() else{return false};let mut flag=Default::default();core.IsSuspended(&mut flag).is_ok()&&flag.as_bool()}}
+    pub fn suspend(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->bool {unsafe {let Ok(core)=v.webview().cast::<ICoreWebView2_3>() else{return false};let handler=TrySuspendCompletedHandler::create(Box::new(move |_,_|{let _=proxy.send_event(Event::SuspendDone(id,generation));Ok(())}));core.TrySuspend(&handler).is_ok()}}
+    pub fn resume(v:&WebView) {unsafe {if let Ok(core)=v.webview().cast::<ICoreWebView2_3>(){let _=core.Resume();}}}
+    pub fn low(v:&WebView,on:bool) {let _=v.set_memory_usage_level(if on{MemoryUsageLevel::Low}else{MemoryUsageLevel::Normal});}
+}
+#[cfg(windows)] pub use native::*;
+#[cfg(not(windows))] pub fn install(_: &wry::WebView,_:Filter)->Result<(), &'static str>{Err("Native blocking is Windows-only")}
+#[cfg(not(windows))] pub fn downloads(_: &wry::WebView)->Result<(), &'static str>{Err("Windows only")}
+#[cfg(not(windows))] pub fn shortcuts(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
+#[cfg(not(windows))] pub fn quiet(_: &wry::WebView)->bool{false}
+#[cfg(not(windows))] pub fn suspended(_: &wry::WebView)->bool{false}
+#[cfg(not(windows))] pub fn suspend(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->bool{false}
+#[cfg(not(windows))] pub fn resume(_: &wry::WebView){}
+#[cfg(not(windows))] pub fn low(_: &wry::WebView,_:bool){}
+#[cfg(test)] mod tests {use super::*;#[test]fn domain_rules(){assert_eq!(classify("https://ads.doubleclick.net/foo",3),1);assert_eq!(classify("https://www.google-analytics.com/collect",3),2);assert_eq!(classify("https://doubleclick.net.evil.com/",3),0);assert_eq!(classify("https://notdoubleclick.net/",3),0);assert_eq!(classify("https://doubleclick.net/",2),0);assert_eq!(classify("https://www.youtube.com/watch?v=x",3),0);}#[test]fn policy(){let c=Control::default();assert!(!c.due(Duration::from_secs(299)));assert!(c.due(Duration::from_secs(300)));assert!(c.low(Duration::ZERO,false));assert!(protected_site("https://discord.com/channels/1"));assert!(!protected_site("https://discord.com.example.org"));}}
+
+// Import only unconditional hostname rules; unsupported ABP syntax is ignored.
+fn parse_domains(body:&str)->std::collections::HashSet<String>{body.lines().filter_map(|line|{let d=line.trim().strip_prefix("||")?.strip_suffix('^')?;if d.contains('.') && d.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'.'||b==b'-'){Some(d.to_ascii_lowercase())}else{None}}).collect()}
+impl Filter {
+ fn classify(&self,uri:&str,flags:u8)->u8{let base=classify(uri,flags);if base!=0{return base;}let Ok(u)=url::Url::parse(uri) else{return 0};if !matches!(u.scheme(),"http"|"https"){return 0;}let Some(host)=u.host_str() else{return 0};let Ok(lists)=self.lists.read() else{return 0};let mut h=host.trim_end_matches('.');loop{if flags&1!=0&&lists.0.contains(h){return 1;}if flags&2!=0&&lists.1.contains(h){return 2;}match h.split_once('.') {Some((_,rest))=>h=rest,None=>break}}0}
+ pub fn refresh(&self,dir:std::path::PathBuf){let filter=self.clone();std::thread::spawn(move||{let sources=[("https://easylist.to/easylist/easylist.txt","easylist.txt"),("https://easylist.to/easylist/easyprivacy.txt","easyprivacy.txt")];let agent:ureq::Agent=ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into();for (i,(_,file)) in sources.iter().enumerate(){if let Ok(body)=std::fs::read_to_string(dir.join(file)){if let Ok(mut lists)=filter.lists.write(){let rules=parse_domains(&body);if i==0{lists.0=rules;}else{lists.1=rules;}}}}loop{for (i,(url,file)) in sources.iter().enumerate(){if let Ok(mut response)=agent.get(*url).call(){if let Ok(body)=response.body_mut().read_to_string(){let rules=parse_domains(&body);if rules.len()>100{let _=std::fs::write(dir.join(file),body);if let Ok(mut lists)=filter.lists.write(){if i==0{lists.0=rules;}else{lists.1=rules;}}}}}}std::thread::sleep(Duration::from_secs(86400));}});}
+}

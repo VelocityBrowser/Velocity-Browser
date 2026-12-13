@@ -1,0 +1,69 @@
+//! Fixed, build-time GitHub release channel. No remote commands or auto-execution.
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{io::{Read, Write}, path::Path, time::Duration};
+const CURRENT: &str = env!("CARGO_PKG_VERSION");
+const ASSET: &str = "Velocity-Setup.exe";
+const MAX_BYTES: u64 = 150 * 1024 * 1024;
+
+#[derive(Clone, Debug, Serialize)]
+pub struct Release { pub version: String, pub notes: String, pub url: String, pub sha256: String, pub size: u64 }
+#[derive(Deserialize)]
+struct ApiRelease { tag_name: String, body: Option<String>, draft: bool, prerelease: bool, assets: Vec<Asset> }
+#[derive(Deserialize)]
+struct Asset { name: String, state: String, size: u64, digest: Option<String>, browser_download_url: String }
+fn version(s: &str) -> Option<[u32;3]> {
+    let mut it=s.split('.'); let mut v=[0;3];
+    for n in &mut v { let x=it.next()?; if x.is_empty() || !x.bytes().all(|b|b.is_ascii_digit()) || (x.len()>1 && x.starts_with('0')) {return None;} *n=x.parse().ok()?; }
+    if it.next().is_some(){return None;} Some(v)
+}
+fn valid_repo(s:&str)->bool { let p:Vec<_>=s.split('/').collect();p.len()==2 && p.iter().all(|x|!x.is_empty() && *x!="." && *x!=".." && x.bytes().all(|b|b.is_ascii_alphanumeric() || b"-_.".contains(&b))) }
+pub fn repo()->Option<&'static str>{option_env!("VELOCITY_RELEASE_REPO").filter(|s|valid_repo(s))}
+fn select(r:ApiRelease,repo:&str,current:&str)->Result<Option<Release>,String>{
+    if r.draft || r.prerelease{return Ok(None);}
+    let v=r.tag_name.strip_prefix('v').ok_or("Release tag must be vMAJOR.MINOR.PATCH")?;
+    if version(v).ok_or("Invalid release version")? <= version(current).ok_or("Invalid installed version")? {return Ok(None);}
+    let a=r.assets.into_iter().find(|a|a.name==ASSET && a.state=="uploaded").ok_or("New release does not contain its Windows installer")?;
+    let url=format!("https://github.com/{repo}/releases/download/{}/{}",r.tag_name,ASSET);
+    if a.browser_download_url!=url || a.size==0 || a.size>MAX_BYTES{return Err("Invalid release asset".into());}
+    let digest=a.digest.as_deref().and_then(|s|s.strip_prefix("sha256:")).filter(|s|s.len()==64 && s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("Installer has no valid SHA-256 digest")?;
+    Ok(Some(Release{version:v.into(),notes:r.body.unwrap_or_default().chars().take(16000).collect(),url,sha256:digest.to_ascii_lowercase(),size:a.size}))
+}
+pub fn check()->Result<Option<Release>,String>{
+    let repo=repo().ok_or("No release channel configured. Use the publisher's installer.")?;
+    let agent:ureq::Agent=ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).https_only(true).build().into();
+    let api=format!("https://api.github.com/repos/{repo}/releases/latest");
+    let mut response=agent.get(api.as_str()).header("User-Agent","Velocity-Browser").header("Accept","application/vnd.github+json").call().map_err(|e|format!("Update check failed: {e}"))?;
+    let mut data=Vec::new();response.body_mut().as_reader().take(1024*1024+1).read_to_end(&mut data).map_err(|e|e.to_string())?;
+    if data.len()>1024*1024{return Err("Release metadata too large".into());}
+    select(serde_json::from_slice(&data).map_err(|e|e.to_string())?,repo,CURRENT)
+}
+#[cfg(windows)] pub fn choose(r:&Release)->Option<std::path::PathBuf>{rfd::FileDialog::new().set_title("Save verified Velocity installer").set_file_name(format!("Velocity-{}-Setup.exe",r.version)).add_filter("Windows installer",&["exe"]).save_file()}
+#[cfg(not(windows))] pub fn choose(_: &Release)->Option<std::path::PathBuf>{None}
+pub fn download(r:&Release,path:&Path)->Result<String,String>{
+    if path.exists(){return Err("Choose a new filename; existing files are not overwritten.".into());}
+    let temp=path.with_extension(format!("{}.part",uuid::Uuid::new_v4()));
+    let result=(||->Result<String,String>{
+        let agent:ureq::Agent=ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(300))).https_only(true).build().into();
+        let mut response=agent.get(r.url.as_str()).header("User-Agent","Velocity-Browser").call().map_err(|e|e.to_string())?;
+        let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e|e.to_string())?;
+        let mut reader=response.body_mut().as_reader();let mut hash=Sha256::new();let mut total=0u64;let mut buf=[0u8;65536];
+        loop{let n=reader.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break;}total+=n as u64;if total>r.size || total>MAX_BYTES{return Err("Installer exceeds expected size".into());}hash.update(&buf[..n]);file.write_all(&buf[..n]).map_err(|e|e.to_string())?;}
+        if total!=r.size || format!("{:x}",hash.finalize())!=r.sha256{return Err("Installer checksum or size mismatch; download rejected".into());}
+        file.sync_all().map_err(|e|e.to_string())?;drop(file);
+        // Preserve Windows internet-origin warning / SmartScreen checks.
+        #[cfg(windows)] {
+            use std::ffi::OsString;
+            let mut zone:OsString=temp.as_os_str().to_owned();zone.push(":Zone.Identifier");
+            std::fs::write(std::path::PathBuf::from(zone),format!("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={}\r\n",r.url)).map_err(|e|format!("Could not mark internet download: {e}"))?;
+        }
+        // Hard link publishes without replacing an existing destination. Same directory/volume.
+        std::fs::hard_link(&temp,path).map_err(|e|format!("Could not save installer (choose a new filename on an NTFS drive): {e}"))?;
+        Ok(format!("Verified download saved: {}. Close Velocity, then run the installer to update.",path.display()))
+    })();let _=std::fs::remove_file(&temp);result
+}
+#[cfg(test)] mod tests {use super::*;
+#[test]fn versions(){assert!(version("0.2.11")>version("0.2.9"));assert!(version("0.3.0")>version("0.2.99"));assert_eq!(version("0.2.11-beta"),None);assert_eq!(version("0.02.11"),None);assert!(!valid_repo("../x"));assert!(valid_repo("owner/velocity"));}
+fn sample()->ApiRelease{ApiRelease{tag_name:"v0.2.12".into(),body:Some("New features".into()),draft:false,prerelease:false,assets:vec![Asset{name:ASSET.into(),state:"uploaded".into(),size:100,digest:Some(format!("sha256:{}","a".repeat(64))),browser_download_url:"https://github.com/owner/velocity/releases/download/v0.2.12/Velocity-Setup.exe".into()}]}}
+#[test]fn release_rules(){assert!(select(sample(),"owner/velocity","0.2.11").unwrap().is_some());assert!(select(sample(),"owner/velocity","0.2.12").unwrap().is_none());assert!(select(sample(),"owner/velocity","0.3.0").unwrap().is_none());let mut x=sample();x.prerelease=true;assert!(select(x,"owner/velocity","0.2.11").unwrap().is_none());let mut x=sample();x.assets[0].digest=None;assert!(select(x,"owner/velocity","0.2.11").is_err());assert!(select(sample(),"other/velocity","0.2.11").is_err());}
+}

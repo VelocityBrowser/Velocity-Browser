@@ -1,0 +1,1 @@
+const badge=document.createElement('div');badge.textContent='Velocity extension is running';badge.style.cssText='position:fixed;top:10px;right:10px;background:#ff385c;color:white;padding:12px;z-index:2147483647;font:16px sans-serif;border-radius:6px';document.body.append(badge);
