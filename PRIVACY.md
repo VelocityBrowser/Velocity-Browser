@@ -17,6 +17,6 @@ Relevant external policies: [Microsoft](https://privacy.microsoft.com/privacysta
 
 ## Uninstallation and review
 
-Velocity can be uninstalled using Windows Installed Apps. Local profile data may remain; back up anything you want to keep before deleting it. This draft is not a declaration that all SignPath privacy conditions are met. Before application, the maintainer must verify the actual network behaviour, disclose it during installation and supply any required opt-out controls.
+For legacy installed copies, Velocity can be uninstalled using Windows Installed Apps. For standalone copies, close Velocity and delete the executable and any shortcuts you created. Local profile data may remain; back up anything you want to keep before deleting it. This draft is not a declaration that all SignPath privacy conditions are met. Before application, the maintainer must verify the actual network behaviour, disclose it before first use and supply any required opt-out controls.
 
 Questions: contact the VelocityBrowser repository maintainer; never include passwords or other sensitive browser data in public reports.
