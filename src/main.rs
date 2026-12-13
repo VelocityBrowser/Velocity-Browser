@@ -65,6 +65,20 @@ struct App {
     main_menu: bool, omnibox: bool, overlay: Vec<[f64;4]>, suggest_tx: std::sync::mpsc::Sender<(u64, String)>,
 }
 fn data_dir() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("VelocityBrowser") }
+fn write_profile(dir:&Path,disk:&Disk)->Result<(),String>{
+    let bytes=serde_json::to_vec_pretty(disk).map_err(|e|e.to_string())?;
+    let temp=dir.join(format!("state-{}.tmp",uuid::Uuid::new_v4()));
+    let result=(||->Result<(),String>{
+        let mut file=fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e|e.to_string())?;
+        file.write_all(&bytes).map_err(|e|e.to_string())?;
+        file.sync_all().map_err(|e|e.to_string())?;
+        drop(file);
+        fs::rename(&temp,dir.join("state.json")).map_err(|e|e.to_string())?;
+        Ok(())
+    })();
+    if result.is_err(){let _=fs::remove_file(&temp);}
+    result
+}
 fn shell_url(s: &str) -> bool { s == SHELL_URL || s == SHELL_WINDOWS_URL }
 fn startup_log(dir: &Path, msg: &str) {
     if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(dir.join("startup.log")) {
@@ -154,7 +168,11 @@ impl App {
     fn resize(&self) { if let Some(c) = &self.chrome { let _ = c.set_bounds(self.rect(false)); } let r = self.rect(true); for t in &self.tabs { if let Some(v) = &t.view { let _ = v.set_bounds(r); } } self.layer(); }
     fn save(&mut self) {
         self.disk.active = self.current(); self.disk.tabs = self.tabs.iter().map(|t| t.data.clone()).collect();
-        if let Ok(b) = serde_json::to_vec_pretty(&self.disk) { let _ = fs::write(self.dir.join("state.json"), b); }
+        if let Err(e)=write_profile(&self.dir,&self.disk){
+            startup_log(&self.dir,&format!("Profile save failed: {e}"));
+            let warning="Could not save local browser data. Keep Velocity open and check available disk space and folder permissions.";
+            if !self.notice.contains(warning){if !self.notice.is_empty(){self.notice.push_str(" · ");}self.notice.push_str(warning);}
+        }
     }
     fn sync(&self) {
         if !self.ready { return; }
@@ -498,3 +516,19 @@ mod cursor_settings_tests {
 }
 
 #[cfg(test)] mod onboarding_tests { use super::*; #[test] fn local_setup_route(){assert!(internal(SETUP_URL));assert!(!allowed(SETUP_URL));assert_eq!(base_panel(SETUP_URL),"setup");} #[test] fn legacy_and_new_setup_state(){let old:Disk=serde_json::from_str("{}").unwrap();assert_eq!(old.setup_completed,None);let mut new=Disk::default();new.setup_completed=Some(false);let round:Disk=serde_json::from_str(&serde_json::to_string(&new).unwrap()).unwrap();assert_eq!(round.setup_completed,Some(false));}}
+
+#[cfg(test)] mod migration_save_tests {
+    use super::*;
+    #[test] fn profile_round_trip_keeps_entries(){
+        let dir=std::env::temp_dir().join(format!("velocity-state-{}",uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        let mut disk=Disk::default();
+        disk.bookmarks.push(Entry{title:"Existing bookmark".into(),url:"https://example.com/".into()});
+        write_profile(&dir,&disk).unwrap();
+        disk.history.push(Entry{title:"Imported history".into(),url:"https://example.org/".into()});
+        write_profile(&dir,&disk).unwrap();
+        let saved:Disk=serde_json::from_slice(&fs::read(dir.join("state.json")).unwrap()).unwrap();
+        assert_eq!(saved.bookmarks.len(),1);assert_eq!(saved.history.len(),1);
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
