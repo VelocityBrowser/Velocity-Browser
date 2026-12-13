@@ -1,11 +1,9 @@
-# Velocity 0.2.23
+# Velocity 0.2.24
 
-## Standalone download
+## Default browser
+- Settings → Default browser now has a Make default button, a status display and a Refresh button.
+- Register the current executable as a per-user HTTP/HTTPS handler, then open Windows Default apps for the user to confirm. No administrator rights or forced changes to Windows defaults.
+- Open external web links from Windows in a new tab. If Velocity is already running, forward the request to the existing profile instance instead of starting a second browser.
+- Keep Velocity.exe in a permanent folder. If it is moved, repeat registration. Local HTML file associations are not supported.
 
-- New official releases contain Velocity.exe only. No Setup.exe is needed.
-- Download the browser, place it in a permanent writable folder and run it with its original filename.
-- Automatic updates and the Restart to update button continue to work for compatible installations.
-- Existing local browser data and previously installed copies are unchanged.
-- Simplified GitHub builds and future SignPath signing to publish the standalone executable only.
-
-Windows WebView2 is still required. Windows security warnings may appear until code signing is approved. Earlier release assets remain available for users with legacy installer-only updaters.
+Standalone downloads, automatic updates and the existing browser data location are unchanged. Windows build and real default-app selection/launch testing are required.
