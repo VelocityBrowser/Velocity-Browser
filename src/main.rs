@@ -87,12 +87,12 @@ impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { zoom: 100, id, data,
 #[serde(tag="cmd", rename_all="snake_case")]
 enum Command { MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
-enum Event { ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,bool), YouTubeProbe(u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
+enum Event { SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,bool), YouTubeProbe(u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
 #[derive(Debug,Deserialize)]
 #[serde(tag="cmd",rename_all="snake_case")]
 enum DetachedCommand { Ready, Back, Forward, Reload, Navigate{text:String}, Return }
-struct DetachedWindow { toolbar:WebView, window:Window }
+struct DetachedWindow { toolbar:WebView, window:Window, site_fullscreen:bool }
 struct App {
     // Webviews must be dropped before their contexts and parent window.
     tabs: Vec<Tab>, detached: std::collections::HashMap<u64,DetachedWindow>, chrome: Option<WebView>, extension_host: Option<WebView>, context: WebContext, chrome_context: WebContext, window: Option<Window>,
@@ -103,7 +103,7 @@ struct App {
     source_profiles: Vec<browser_import::SourceProfile>,
     history_page: usize, history_query: String,
     update_staged: Option<PathBuf>, update_release: Option<updates::Release>, update_status: String, update_busy: bool, update_last: Option<Instant>,
-    main_hidden:bool, main_menu: bool, omnibox: bool, overlay: Vec<[f64;4]>, suggest_tx: std::sync::mpsc::Sender<(u64, String)>,
+    site_fullscreen:Option<(u64,u64,bool)>, main_hidden:bool, main_menu: bool, omnibox: bool, overlay: Vec<[f64;4]>, suggest_tx: std::sync::mpsc::Sender<(u64, String)>,
 }
 fn data_dir() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("VelocityBrowser") }
 fn write_profile(dir:&Path,disk:&Disk)->Result<(),String>{
@@ -173,7 +173,7 @@ impl App {
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
         let suggest_tx = suggestion_worker(proxy.clone());
         control::monitor(proxy.clone());
-        let mut app = Self { source_profiles:browser_import::detect_profiles(),history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false, context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, panel: String::new(), closed: VecDeque::new(), notice: String::new(), main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
+        let mut app = Self { source_profiles:browser_import::detect_profiles(),history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false, context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, panel: String::new(), closed: VecDeque::new(), notice: String::new(), site_fullscreen:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
         let restore = if app.disk.settings.restore { app.disk.tabs.clone() } else { vec![] };
         for tab in restore.into_iter().take(200) { if internal(&tab.url) || allowed(&tab.url) { app.insert(tab); } }
         if app.tabs.is_empty() { app.insert(SavedTab::home()); }
@@ -189,14 +189,17 @@ impl App {
     fn current(&self) -> usize { self.index(self.active).unwrap_or(0) }
     fn rect(&self, page: bool) -> Rect {
         let w = self.window.as_ref().unwrap(); let size = w.inner_size(); let scale = w.scale_factor();
-        let x = if page && self.disk.settings.sidebar { (SIDE * scale).round() as u32 } else { 0 };
-        let y = if page { (TOP * scale).round() as u32 } else { 0 };
+        let full=self.site_fullscreen.is_some();
+        let x = if page && !full && self.disk.settings.sidebar { (SIDE * scale).round() as u32 } else { 0 };
+        let y = if page && !full { (TOP * scale).round() as u32 } else { 0 };
         Rect { position: PhysicalPosition::new(x as i32, y as i32).into(), size: PhysicalSize::new(size.width.saturating_sub(x).max(1), size.height.saturating_sub(y).max(1)).into() }
     }
     // A popup never changes the native website bounds. The shell's native window
     // region consists of toolbar, sidebar, and the actual visible popup rectangles.
     fn layer(&self) {
         let (Some(c),Some(w))=(&self.chrome,&self.window) else{return};
+        let _=c.set_visible(self.site_fullscreen.is_none());
+        if self.site_fullscreen.is_some(){return;}
         let page=if self.panel.is_empty(){self.tabs[self.current()].view.as_ref()}else{None};
         let size=w.inner_size();let scale=w.scale_factor();let width=size.width as i32;let height=size.height as i32;
         let top=(TOP*scale).round() as i32;let side=(SIDE*scale).round() as i32;
@@ -205,6 +208,40 @@ impl App {
         boxes.extend(self.overlay.iter().take(3).filter_map(|r|layer::physical(*r,scale,width,height)));
         if !layer::apply(c,page,&boxes){startup_log(&self.dir,"Native overlay layering failed (page remains usable)");}
     }
+    fn leave_site_fullscreen(&mut self) {
+        if let Some((id,generation,was_fullscreen))=self.site_fullscreen.take(){
+            if let Some(i)=self.index(id){if self.tabs[i].generation==generation{if let Some(v)=&self.tabs[i].view{let _=v.evaluate_script("if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});");}}}
+            if !was_fullscreen{if let Some(w)=&self.window{w.set_fullscreen(None);}}
+            self.resize();
+        }
+    }
+    fn site_fullscreen_changed(&mut self,id:u64,generation:u64,on:bool){
+        let Some(i)=self.index(id) else{return;};
+        if self.tabs[i].generation!=generation||self.tabs[i].view.is_none(){return;}
+        if let Some(d)=self.detached.get_mut(&id){
+            if d.site_fullscreen==on{return;}
+            d.site_fullscreen=on;
+            d.window.set_fullscreen(if on{Some(Fullscreen::Borderless(d.window.current_monitor()))}else{None});
+            self.resize_detached(id);
+            return;
+        }
+        if !on{
+            if self.site_fullscreen.is_some_and(|(a,b,_)|a==id&&b==generation){self.leave_site_fullscreen();}
+            return;
+        }
+        if id!=self.active||!self.panel.is_empty()||self.main_hidden{
+            if let Some(v)=&self.tabs[i].view{let _=v.evaluate_script("if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});");}
+            return;
+        }
+        if self.site_fullscreen.is_some(){return;}
+        let Some(w)=&self.window else{return;};
+        self.site_fullscreen=Some((id,generation,w.fullscreen().is_some()));
+        w.set_fullscreen(Some(Fullscreen::Borderless(w.current_monitor())));
+        self.main_menu=false;self.omnibox=false;self.overlay.clear();
+        if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityDismissPopups && window.velocityDismissPopups();");}
+        self.resize();
+        if let Some(v)=&self.tabs[i].view{let _=v.focus();}
+    }
     fn set_omnibox(&mut self, open: bool) { self.omnibox=open; }
     fn set_main_menu(&mut self, open: bool) { self.main_menu=open; }
     fn resize(&self) { if let Some(c) = &self.chrome { let _ = c.set_bounds(self.rect(false)); } let r = self.rect(true); for t in &self.tabs { if !self.detached.contains_key(&t.id){if let Some(v) = &t.view { let _ = v.set_bounds(r); }} } self.layer(); }
@@ -212,7 +249,7 @@ impl App {
         for (id,d) in &self.detached {
             if let Some(i)=self.index(*id){let t=&self.tabs[i];
                 d.window.set_title(&format!("{} — Velocity",t.data.title));
-                let data=serde_json::json!({"url":t.data.url,"back":t.back,"forward":t.forward});
+                let data=serde_json::json!({"url":t.data.url,"back":t.back,"forward":t.forward,"accent":self.disk.settings.accent});
                 let _=d.toolbar.evaluate_script(&format!("window.velocityDetached && window.velocityDetached({data});"));
             }
         }
@@ -224,11 +261,16 @@ impl App {
     fn resize_detached(&self,id:u64){
         if let (Some(d),Some(i))=(self.detached.get(&id),self.index(id)){
             let _=d.toolbar.set_bounds(Self::detached_rect(&d.window,true));
-            if let Some(v)=&self.tabs[i].view{let _=v.set_bounds(Self::detached_rect(&d.window,false));}
+            let _=d.toolbar.set_visible(!d.site_fullscreen);
+            if let Some(v)=&self.tabs[i].view{
+                let bounds=if d.site_fullscreen{let size=d.window.inner_size();Rect{position:PhysicalPosition::new(0,0).into(),size:PhysicalSize::new(size.width.max(1),size.height.max(1)).into()}}else{Self::detached_rect(&d.window,false)};
+                let _=v.set_bounds(bounds);
+            }
         }
     }
     #[cfg(windows)]
     fn detach_tab(&mut self,el:&ActiveEventLoop,id:u64,drag:bool)->Result<(),String>{
+        if self.site_fullscreen.is_some(){return Err("Exit fullscreen before moving a tab.".into());}
         use wry::{WebViewExtWindows,raw_window_handle::{HasWindowHandle,RawWindowHandle}};
         use windows::Win32::{Foundation::POINT,UI::WindowsAndMessaging::GetCursorPos};
         if self.detached.contains_key(&id){return Ok(());}
@@ -267,7 +309,7 @@ impl App {
         v.reparent(hwnd.hwnd.get()).map_err(|e|e.to_string())?;
         control::resume(v);control::low(v,false);t.sleeping=false;t.pending=false;t.low=false;t.last_active=Instant::now();t.last_probe=None;
         let _=v.set_bounds(Self::detached_rect(&window,false));let _=v.set_visible(true);
-        self.detached.insert(id,DetachedWindow{toolbar,window});
+        self.detached.insert(id,DetachedWindow{toolbar,window,site_fullscreen:false});
         if id==self.active{
             let other=self.tabs.iter().find(|t|!self.detached.contains_key(&t.id)).map(|t|t.id);
             self.active=match other{Some(id)=>id,None=>self.insert(SavedTab::home())};
@@ -299,6 +341,7 @@ impl App {
         if self.main_hidden&&self.detached.is_empty(){self.normal_exit(el);}
     }
     fn close_main(&mut self,el:&ActiveEventLoop){
+        self.leave_site_fullscreen();
         if self.detached.is_empty(){self.normal_exit(el);}
         else{self.save();self.main_hidden=true;if let Some(w)=&self.window{w.set_visible(false);}}
     }
@@ -398,9 +441,10 @@ impl App {
             .with_on_page_load_handler(move |e,u| { let _ = p2.send_event(Event::Loaded(id,generation, matches!(e,PageLoadEvent::Finished),u)); })
             .with_new_window_req_handler(move |u,_| { if allowed(&u) { let _ = p3.send_event(Event::Popup(id,generation,u)); } NewWindowResponse::Deny })
             .build_as_child(self.window.as_ref().unwrap());
-        match result { Ok(v) => {if let Err(e)=passwords::configure(&v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){startup_log(&self.dir,&format!("Autofill unavailable: {e}"));}if let Err(e)=control::install(&v,self.filter.clone()){self.filter_errors+=1;startup_log(&self.dir,&format!("Request filter unavailable: {e}"));}let _=v.zoom(f64::from(self.tabs[i].zoom)/100.);let _=v.load_url(&url);if let Err(e)=control::shortcuts(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native shortcuts unavailable: {e}"));}self.tabs[i].view=Some(v);}, Err(e) => { self.tabs[i].loading=false; self.tabs[i].error=Some(format!("Unable to start website renderer: {e}")); } }
+        match result { Ok(v) => {if let Err(e)=passwords::configure(&v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){startup_log(&self.dir,&format!("Autofill unavailable: {e}"));}if let Err(e)=control::install(&v,self.filter.clone()){self.filter_errors+=1;startup_log(&self.dir,&format!("Request filter unavailable: {e}"));}let _=v.zoom(f64::from(self.tabs[i].zoom)/100.);let _=v.load_url(&url);if let Err(e)=control::shortcuts(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native shortcuts unavailable: {e}"));}if let Err(e)=control::watch_fullscreen(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native fullscreen unavailable: {e}"));}self.tabs[i].view=Some(v);}, Err(e) => { self.tabs[i].loading=false; self.tabs[i].error=Some(format!("Unable to start website renderer: {e}")); } }
     }
     fn show(&mut self, focus: bool) {
+        if self.site_fullscreen.is_some_and(|(id,generation,_)|id!=self.active||!self.panel.is_empty()||self.index(id).is_none_or(|i|self.tabs[i].generation!=generation||self.tabs[i].view.is_none())){self.leave_site_fullscreen();}
         let i = self.current();
         if self.panel.is_empty() { self.ensure(i); }
         for t in &mut self.tabs { if self.detached.contains_key(&t.id){continue;} if let Some(v) = &t.view { let visible = t.id == self.active && self.panel.is_empty(); if t.id==self.active {if t.sleeping || t.pending {control::resume(v);t.sleeping=false;}if t.low {control::low(v,false);t.low=false;}} let _ = v.set_visible(visible); if visible {let _=v.evaluate_script(&format!("window.__velocityAds && window.__velocityAds({});window.__velocityMotion && window.__velocityMotion({});",self.disk.settings.control.ads && self.disk.settings.control.youtube_ads,self.disk.settings.reduce_motion));} if visible && focus { let _ = v.focus(); } } }
@@ -408,9 +452,9 @@ impl App {
         self.layer();
         self.sync();
     }
-    fn select(&mut self,id:u64) { if let Some(d)=self.detached.get(&id){d.window.focus_window();return;} if self.index(id).is_some() { self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear(); if id!=self.active {let old=self.current();self.tabs[old].last_active=Instant::now();self.active=id;}let i=self.current();self.tabs[i].last_active=Instant::now();self.tabs[i].last_probe=None; self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
+    fn select(&mut self,id:u64) { if id!=self.active && !self.detached.contains_key(&id){self.leave_site_fullscreen();} if let Some(d)=self.detached.get(&id){d.window.focus_window();return;} if self.index(id).is_some() { self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear(); if id!=self.active {let old=self.current();self.tabs[old].last_active=Instant::now();self.active=id;}let i=self.current();self.tabs[i].last_active=Instant::now();self.tabs[i].last_probe=None; self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
     fn new_tab(&mut self, url: String) { if self.tabs.len() >= 200 { self.notice="Tab limit reached (200).".into(); return; } let mut d=SavedTab::home(); if url != HOME { d.title=match url.as_str(){SETTINGS_URL=>"Settings".into(),SETUP_URL=>"Welcome to Velocity".into(),_=>url.clone()}; d.url=url; } let id=self.insert(d); self.select(id); }
-    fn close(&mut self,id:u64) { if let Some(i)=self.index(id) { let t=self.tabs.remove(i); self.closed.push_front(t.data.clone()); self.closed.truncate(30); drop(t); self.detached.remove(&id); if !self.tabs.iter().any(|t|!self.detached.contains_key(&t.id)) { self.active=self.insert(SavedTab::home()); } else if id==self.active { self.active=self.tabs.iter().skip(i).chain(self.tabs.iter().take(i)).find(|t|!self.detached.contains_key(&t.id)).unwrap().id;let a=self.current();self.tabs[a].last_active=Instant::now(); } self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
+    fn close(&mut self,id:u64) { if self.site_fullscreen.is_some_and(|(a,_,_)|a==id){self.leave_site_fullscreen();} if let Some(i)=self.index(id) { let t=self.tabs.remove(i); self.closed.push_front(t.data.clone()); self.closed.truncate(30); drop(t); self.detached.remove(&id); if !self.tabs.iter().any(|t|!self.detached.contains_key(&t.id)) { self.active=self.insert(SavedTab::home()); } else if id==self.active { self.active=self.tabs.iter().skip(i).chain(self.tabs.iter().take(i)).find(|t|!self.detached.contains_key(&t.id)).unwrap().id;let a=self.current();self.tabs[a].last_active=Instant::now(); } self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
     fn open_settings(&mut self) {
         if let Some(id)=self.tabs.iter().find(|t| t.data.url==SETTINGS_URL).map(|t|t.id) { self.select(id); } else { self.new_tab(SETTINGS_URL.into()); }
     }
@@ -428,6 +472,7 @@ impl App {
         }
     }
     fn navigate(&mut self, text:&str) {
+        self.leave_site_fullscreen();
         if text.trim()==SETUP_URL {self.open_setup();return;}
         if text.trim()==SETTINGS_URL {self.open_settings();return;}
         if text.trim()=="velocity://extensions" {self.panel="extensions".into();self.show(false);self.extension_run(extensions::Operation::List);return;}
@@ -582,7 +627,7 @@ impl App {
             Command::MainMenu { open } => { if *open { self.set_omnibox(false); } self.set_main_menu(*open); return; }
             Command::Zoom { step } => { let i=self.current(); if self.panel.is_empty() { let t=&mut self.tabs[i]; if let Some(v)=&t.view { let z=if *step==0 {100} else {(i32::from(t.zoom)+i32::from(*step).signum()*10).clamp(50,200) as u16}; if v.zoom(f64::from(z)/100.).is_ok() {t.zoom=z;} } } self.sync(); return; }
             Command::Find { query, backwards, request } => { let p=self.proxy.clone(); let id=*request; let q=query.chars().take(300).collect::<String>(); let mut sent=false; if !q.is_empty() && self.panel.is_empty() {if let Some(v)=&self.tabs[self.current()].view {let encoded=serde_json::to_string(&q).unwrap_or_default();let js=format!("(()=>{{try{{return window.find({encoded},false,{backwards},true,false,false,false);}}catch(e){{return false;}}}})()");let callback=p.clone();sent=v.evaluate_script_with_callback(&js,move |result|{let _=callback.send_event(Event::FindResult(id,result.trim()=="true"));}).is_ok();}} if !sent {let _=p.send_event(Event::FindResult(id,false));} return; }
-            Command::Fullscreen => { self.set_main_menu(false); if let Some(w)=&self.window { if w.fullscreen().is_some(){w.set_fullscreen(None);}else{w.set_fullscreen(Some(Fullscreen::Borderless(None)));} } return; }
+            Command::Fullscreen => { if self.site_fullscreen.is_some(){self.leave_site_fullscreen();return;} self.set_main_menu(false); if let Some(w)=&self.window { if w.fullscreen().is_some(){w.set_fullscreen(None);}else{w.set_fullscreen(Some(Fullscreen::Borderless(None)));} } return; }
             _ => {}
         }
         self.set_omnibox(false);
@@ -644,7 +689,7 @@ impl App {
             Command::CursorGlow{enabled,size}=>{self.disk.settings.cursor_glow=enabled;self.disk.settings.cursor_glow_size=size.clamp(40,240);},
             Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
-            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.25"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
+            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.26"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
             Command::Navigate{text}=>self.navigate(&text), Command::Open{url}=>if allowed(&url){self.navigate(&url)}, Command::Home=>self.navigate(HOME),
             Command::Back=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_back();}}, Command::Forward=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_forward();}},
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
@@ -672,7 +717,7 @@ impl ApplicationHandler<Event> for App {
         let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(application_icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true);
         #[cfg(windows)] let attrs={use winit::platform::windows::WindowAttributesExtWindows;attrs.with_taskbar_icon(application_icon())};
         let w=el.create_window(attrs).expect("window creation"); self.window=Some(w);
-        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.25 startup\n");
+        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.26 startup\n");
         startup_log(&self.dir, "Native window created");
         let r=self.rect(false);let p=self.proxy.clone();let p_load=self.proxy.clone();
         let log_protocol=self.dir.clone();let log_nav=self.dir.clone();let log_ipc=self.dir.clone();
@@ -715,6 +760,7 @@ impl ApplicationHandler<Event> for App {
         if self.window.as_ref().is_some_and(|w|w.id()==window_id){match e{WindowEvent::CloseRequested=>self.close_main(el),WindowEvent::Focused(true) if self.panel=="settings"=>self.sync(),WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize(),_=>{}}}
     }
     fn user_event(&mut self,el:&ActiveEventLoop,e:Event){match e{
+        Event::SiteFullscreen(id,generation,on)=>self.site_fullscreen_changed(id,generation,on),
         Event::ExternalLaunchPending=>{
             #[cfg(windows)] if self.ready && self.window.is_some(){
                 let requests=instance::take(&self.dir);
@@ -734,7 +780,7 @@ impl ApplicationHandler<Event> for App {
         Event::PackageReady(result)=>{self.extension_busy=false;match result{Ok(m)=>{self.extension_pending=Some(m);self.extension_status="Developer signature checked. Review permissions before installing.".into();},Err(e)=>self.extension_status=e}self.sync();},
         Event::ExtensionList(result)=>{self.extension_busy=false;match result{Ok(rows)=>{self.extensions=rows;self.disk.extension_pins.retain(|id|self.extensions.iter().any(|e|&e.id==id));self.disk.extension_manifests.retain(|id,_|self.extensions.iter().any(|e|&e.id==id));if self.extensions.is_empty(){self.extension_host.take();}self.save();},Err(e)=>self.extension_status=e}self.sync();},
         Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>self.extension_status=e}self.extension_run(extensions::Operation::List);},
-        Event::Shortcut(id,generation,key)=>{if self.detached.contains_key(&id)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){match key.as_str(){"close"=>self.close_detached(el,id),"reload"=>self.detached_action(id,DetachedCommand::Reload),"address"=>{if let Some(d)=self.detached.get(&id){let _=d.toolbar.focus();let _=d.toolbar.evaluate_script("window.velocityDetachedFocus && window.velocityDetachedFocus()");}},_=>{}}}else if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
+        Event::Shortcut(id,generation,key)=>{if self.site_fullscreen.is_some_and(|(a,b,_)|a==id&&b==generation){self.leave_site_fullscreen();if key=="fullscreen"{return;}}if self.detached.get(&id).is_some_and(|d|d.site_fullscreen)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if key=="fullscreen"{if let Some(i)=self.index(id){if let Some(v)=&self.tabs[i].view{let _=v.evaluate_script("if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});");}}self.site_fullscreen_changed(id,generation,false);}return;}if self.detached.contains_key(&id)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){match key.as_str(){"close"=>self.close_detached(el,id),"reload"=>self.detached_action(id,DetachedCommand::Reload),"address"=>{if let Some(d)=self.detached.get(&id){let _=d.toolbar.focus();let _=d.toolbar.evaluate_script("window.velocityDetachedFocus && window.velocityDetachedFocus()");}},_=>{}}}else if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
         Event::LoginFocus(id,generation,source)=>{
             if self.disk.settings.vault_suggestions && self.panel.is_empty() && id==self.active{
                 let t=&self.tabs[self.current()];
