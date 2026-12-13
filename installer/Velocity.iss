@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.2.14"
+  #define AppVersion "0.2.15"
 #endif
 [Setup]
 AppId={{C593EC4C-3510-4BA7-BD88-8C5FD17A4C88}
@@ -19,6 +19,7 @@ SetupIconFile=..\assets\velocity.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+DisableWelcomePage=no
 CloseApplications=yes
 RestartApplications=no
 UninstallDisplayIcon={app}\Velocity.exe
@@ -31,7 +32,7 @@ Source: "..\dist\Velocity.exe"; DestDir: "{app}"; Flags: ignoreversion
 Name: "{autoprograms}\Velocity Browser"; Filename: "{app}\Velocity.exe"
 Name: "{autodesktop}\Velocity Browser"; Filename: "{app}\Velocity.exe"; Tasks: desktopicon
 [Run]
-Filename: "{app}\Velocity.exe"; Description: "Launch Velocity Browser"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\Velocity.exe"; Parameters: "--setup-after-install"; Description: "Launch Velocity Browser and complete first-time setup"; Flags: nowait postinstall skipifsilent
 [Code]
 function HasWebView2(): Boolean;
 var

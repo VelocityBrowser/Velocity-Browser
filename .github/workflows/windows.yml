@@ -2,7 +2,8 @@ name: Velocity Windows installer
 on:
   push:
     branches: [main]
-    tags: ['v*']
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
@@ -54,7 +55,10 @@ jobs:
           if-no-files-found: error
   release:
     needs: build
-    if: github.ref_type == 'tag'
+    concurrency:
+      group: velocity-stable-release
+      cancel-in-progress: false
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     runs-on: windows-latest
     permissions:
       contents: write
@@ -64,10 +68,50 @@ jobs:
         with:
           name: Velocity-Windows-Installer
           path: release
-      - name: Create draft release for publisher approval
+      - name: Publish a new stable version after tests pass
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$env:GITHUB_REF_NAME" release/Velocity-Setup.exe --verify-tag --draft --title "Velocity $env:GITHUB_REF_NAME" --notes-file RELEASE-NOTES.md
-          if ($LASTEXITCODE -ne 0) { throw 'Draft release creation failed' }
+          $ErrorActionPreference = 'Stop'
+          $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))"').Groups[1].Value
+          if (!$v) { throw 'Missing or invalid release version' }
+          $tag = "v$v"
+          $json = gh release list --limit 1000 --json tagName,isDraft,isPrerelease
+          if ($LASTEXITCODE -ne 0) { throw 'Could not query existing releases' }
+          $releases = @($json | ConvertFrom-Json)
+          $existing = $releases | Where-Object { $_.tagName -ceq $tag } | Select-Object -First 1
+          if ($existing) {
+            if ($existing.isDraft -or $existing.isPrerelease) { throw "A draft or prerelease already exists for $tag. Review it before publishing." }
+            Write-Host "$tag is already published. Increment the version for another update."
+            exit 0
+          }
+          foreach ($release in $releases) {
+            if (!$release.isDraft -and !$release.isPrerelease -and $release.tagName -cmatch '^v(\d+\.\d+\.\d+)$') {
+              if ([version]$Matches[1] -ge [version]$v) {
+                Write-Host 'A newer or equal stable version is already published; skipping.'
+                exit 0
+              }
+            }
+          }
+          # Never reuse a tag pointing to a different source commit.
+          $refs = @(git ls-remote --tags origin "refs/tags/$tag" "refs/tags/$tag^{}")
+          if ($LASTEXITCODE -ne 0) { throw 'Could not inspect existing tags' }
+          if ($refs.Count -gt 0) {
+            $peeled = @($refs | Where-Object { $_.EndsWith('^{}') })
+            $actual = if ($peeled.Count) { ($peeled[0] -split '\s+')[0] } else { ($refs[0] -split '\s+')[0] }
+            if ($actual -ne $env:GITHUB_SHA) { throw "Tag $tag points to a different commit" }
+          }
+          $asset = Get-Item release/Velocity-Setup.exe
+          if ($asset.Length -le 0 -or $asset.Length -gt 150MB) { throw 'Installer size is outside updater limits' }
+          # Upload to a draft first so clients never see a release without its installer.
+          gh release create $tag $asset.FullName --target $env:GITHUB_SHA --draft --title "Velocity $tag" --notes-file RELEASE-NOTES.md
+          if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed' }
+          $expected = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          $assetJson = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == `"$tag`") | .assets[] | select(.name == `"Velocity-Setup.exe`")"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not retrieve uploaded asset checksum' }
+          $remoteAsset = $assetJson | ConvertFrom-Json
+          if (!$remoteAsset -or $remoteAsset.state -ne 'uploaded' -or $remoteAsset.digest -ne "sha256:$expected" -or $remoteAsset.size -ne $asset.Length) { throw 'Uploaded asset checksum or size does not match' }
+          gh release edit $tag --draft=false --latest
+          if ($LASTEXITCODE -ne 0) { throw 'Stable release publication failed' }
+          Write-Host "Published $tag. Installed Velocity browsers can now discover this update."
