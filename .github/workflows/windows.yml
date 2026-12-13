@@ -71,8 +71,118 @@ jobs:
             dist/Velocity-Setup.exe
             dist/Velocity.exe
           if-no-files-found: error
-  release:
+  prepare-release:
     needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Velocity-Windows-Installer
+          path: dist
+      - name: Validate signing configuration
+        if: vars.VELOCITY_SIGNING_ENABLED == 'true'
+        shell: pwsh
+        env:
+          ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+        run: |
+          if (!$env:ENDPOINT -or !$env:ACCOUNT -or !$env:PROFILE) { throw 'Signing is enabled but the Azure signing configuration is incomplete.' }
+      - name: Azure login using federated identity
+        if: vars.VELOCITY_SIGNING_ENABLED == 'true'
+        uses: azure/login@v3
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+      - name: Sign Velocity executable
+        if: vars.VELOCITY_SIGNING_ENABLED == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\dist\Velocity.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+      - name: Repackage the signed browser
+        if: vars.VELOCITY_SIGNING_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ((Get-AuthenticodeSignature -LiteralPath dist/Velocity.exe).Status -ne 'Valid') { throw 'Browser signature is not trusted' }
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+            $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (!$iscc) { throw 'Inno Setup compiler not found' }
+          $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"').Groups[1].Value
+          if (!$v) { throw 'Missing version' }
+          Remove-Item -LiteralPath dist/Velocity-Setup.exe
+          & $iscc "/DAppVersion=$v" installer/Velocity.iss
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path dist/Velocity-Setup.exe)) { throw 'Signed browser packaging failed' }
+      - name: Sign Velocity installer
+        if: vars.VELOCITY_SIGNING_ENABLED == 'true'
+        uses: azure/artifact-signing-action@v2
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_SIGNING_PROFILE }}
+          files: ${{ github.workspace }}\dist\Velocity-Setup.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+          exclude-shared-token-cache-credential: true
+          exclude-visual-studio-credential: true
+          exclude-visual-studio-code-credential: true
+          exclude-azure-cli-credential: false
+          exclude-azure-powershell-credential: true
+          exclude-azure-developer-cli-credential: true
+          exclude-interactive-browser-credential: true
+      - name: Verify both public trust signatures
+        if: vars.VELOCITY_SIGNING_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          foreach ($path in @('dist/Velocity.exe','dist/Velocity-Setup.exe')) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $path
+            if ($sig.Status -ne 'Valid' -or !$sig.SignerCertificate -or !$sig.TimeStamperCertificate) { throw "Invalid or untimestamped signature: $path" }
+            Write-Host "$path signed by $($sig.SignerCertificate.Subject)"
+          }
+      - name: Report unsigned build
+        if: vars.VELOCITY_SIGNING_ENABLED != 'true'
+        run: Write-Host 'Signing is not enabled. Release assets remain unsigned.'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Velocity-Publication-Assets
+          path: |
+            dist/Velocity-Setup.exe
+            dist/Velocity.exe
+          if-no-files-found: error
+  release:
+    needs: prepare-release
     concurrency:
       group: velocity-stable-release
       cancel-in-progress: false
@@ -84,7 +194,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Velocity-Windows-Installer
+          name: Velocity-Publication-Assets
           path: release
       - name: Publish a new stable version after tests pass
         shell: pwsh
