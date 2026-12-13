@@ -1,7 +1,7 @@
 //! Per-user registration for HTTP/HTTPS links. Windows owns the user's default choice.
 #[cfg(windows)]
 mod platform {
-    use std::{io, path::Path};
+    use std::{ffi::c_void, io, path::Path, ptr::null};
     use winreg::{enums::HKEY_CURRENT_USER, RegKey};
     const NAME: &str = "Velocity Browser";
     const PROG_ID: &str = "VelocityBrowser.URL";
@@ -9,6 +9,20 @@ mod platform {
     const CAPABILITIES: &str = r"Software\Clients\StartMenuInternet\VelocityBrowser\Capabilities";
     const COMMAND: &str = r"Software\Classes\VelocityBrowser.URL\shell\open\command";
 
+    // ShellExecute invokes the registered URI handler, not explorer.exe's folder parser.
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteW(hwnd: *mut c_void, operation: *const u16, file: *const u16, parameters: *const u16, directory: *const u16, show: i32) -> *mut c_void;
+        fn SHChangeNotify(event: i32, flags: u32, item1: *const c_void, item2: *const c_void);
+    }
+    const DEFAULT_SETTINGS: &str = "ms-settings:defaultapps";
+    const VELOCITY_SETTINGS: &str = "ms-settings:defaultapps?registeredAppUser=Velocity%20Browser";
+    fn open_settings_uri(uri: &str) -> Result<(), String> {
+        let verb: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+        let target: Vec<u16> = uri.encode_utf16().chain(std::iter::once(0)).collect();
+        let result = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), target.as_ptr(), null(), null(), 1) } as isize;
+        if result > 32 { Ok(()) } else { Err(format!("Windows could not open Default apps (shell error {result}). Press Win+R and enter ms-settings:defaultapps.")) }
+    }
     fn command(exe: &Path) -> io::Result<String> {
         let path = exe.to_str().ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "Executable path is not valid Unicode"))?;
         if path.contains('"') || path.chars().any(char::is_control) {
@@ -40,15 +54,18 @@ mod platform {
             set(&root, &format!(r"{CAPABILITIES}\URLAssociations"), protocol, PROG_ID)?;
         }
         set(&root, r"Software\RegisteredApplications", NAME, CAPABILITIES)?;
+        // Notify Windows to refresh its association list after registration.
+        // SHCNE_ASSOCCHANGED, SHCNF_IDLIST | SHCNF_FLUSH.
+        unsafe { SHChangeNotify(0x08000000, 0x1000, null(), null()); }
         // No changes to UserChoice, other browsers, or the global HTTP/HTTPS classes.
         Ok(())
     }
     pub fn register_and_open() -> Result<(), String> {
         register().map_err(|e| format!("Could not register Velocity with Windows: {e}"))?;
-        std::process::Command::new("explorer.exe")
-            .arg("ms-settings:defaultapps?registeredAppUser=Velocity%20Browser")
-            .spawn().map_err(|e| format!("Open Windows Settings > Apps > Default apps manually: {e}"))?;
-        Ok(())
+        open_settings_uri(VELOCITY_SETTINGS).or_else(|_| open_settings_uri(DEFAULT_SETTINGS))
+    }
+    pub fn open_default_apps() -> Result<(), String> {
+        open_settings_uri(DEFAULT_SETTINGS)
     }
     pub fn status() -> &'static str {
         let root = RegKey::predef(HKEY_CURRENT_USER);
@@ -79,8 +96,11 @@ mod platform {
     }
 }
 #[cfg(windows)]
-pub use platform::{register_and_open, status};
+pub use platform::{register_and_open, open_default_apps, status};
 #[cfg(not(windows))]
 pub fn register_and_open() -> Result<(), String> { Err("Default browser integration is available on Windows.".into()) }
 #[cfg(not(windows))]
 pub fn status() -> &'static str { "unsupported" }
+
+#[cfg(not(windows))]
+pub fn open_default_apps() -> Result<(), String> { Err("Default browser integration is available on Windows.".into()) }
