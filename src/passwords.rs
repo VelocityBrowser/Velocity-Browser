@@ -67,3 +67,22 @@ const FILL_JS:&str=r#"function(p){
         let script=fill_script(&l,"https://accounts.google.com/signin","username").unwrap();assert!(script.contains("demo@example.com"));assert!(script.contains("location.href!==p.url"));
     }
 }
+
+ // Website messages are only untrusted focus hints. They cannot request or receive a secret.
+ pub const FOCUS_JS:&str=r#"(()=>{
+    if(window!==window.top || location.protocol!=='https:')return;
+    let last=0;
+    function hint(e){
+        if(!e.isTrusted || document.hidden)return;
+        const t=e.target;
+        if(!(t instanceof HTMLInputElement)||t.disabled||t.readOnly)return;
+        const a=(t.getAttribute('autocomplete')||'').toLowerCase();
+        const login=t.type==='password'&&!a.includes('new-password')&&!/new|confirm|repeat/i.test(t.name+' '+t.id)
+            || ['text','email','tel'].includes(t.type)&&!a.includes('one-time-code')&&(t.type==='email'||/username|email/.test(a)||/user(name)?|login|email|identifier/i.test(t.name+' '+t.id));
+        if(!login||Date.now()-last<500)return;
+        last=Date.now();
+        try{window.ipc?.postMessage('velocity-login-focus');}catch{}
+    }
+    document.addEventListener('focusin',hint,true);
+    document.addEventListener('click',hint,true);
+ })();"#;
