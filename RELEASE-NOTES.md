@@ -17,3 +17,5 @@
 - Show detected profile and imported entry counts, clearer history errors, password import results, and manual fallback instructions.
 - Accept semicolon-delimited password CSV exports in addition to standard comma-delimited files.
 - Save local profile changes using a temporary file and replacement; report persistence failures instead of silently ignoring them.
+
+- Browser-specific transfer instructions now cover Opera GX, Opera, Chrome, Edge, Brave and Vivaldi. A separate guide selector also explains Firefox password CSV export (Firefox profile import is not supported). The instructions adapt to the selected source and are available in setup and Settings.
