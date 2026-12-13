@@ -34,16 +34,60 @@ fn read_history(path:&Path)->Result<Vec<Entry>,String>{
 fn merge(target:&mut Vec<Entry>,items:Vec<Entry>)->usize{
     let mut seen:HashSet<String>=target.iter().map(|e|e.url.clone()).collect();let mut added=0;for item in items{if seen.insert(item.url.clone()){target.push(item);added+=1;}}added
 }
+#[derive(Clone,Debug,serde::Serialize)]
+pub struct SourceProfile { pub id:String, pub label:String, pub browser:String, pub bookmarks:bool, pub history:bool, #[serde(skip)] path:PathBuf }
 #[cfg(windows)]
-fn profile_hint(browser:&str)->Option<PathBuf>{let local=std::env::var_os("LOCALAPPDATA").map(PathBuf::from);let roaming=std::env::var_os("APPDATA").map(PathBuf::from);match browser{
-    "chrome"=>local.map(|p|p.join("Google/Chrome/User Data/Default")),"edge"=>local.map(|p|p.join("Microsoft/Edge/User Data/Default")),"brave"=>local.map(|p|p.join("BraveSoftware/Brave-Browser/User Data/Default")),"opera"=>roaming.map(|p|p.join("Opera Software/Opera Stable")),"operagx"=>roaming.map(|p|p.join("Opera Software/Opera GX Stable")),_=>None}.filter(|p|p.is_dir())}
+fn profile_roots()->Vec<(&'static str,&'static str,PathBuf)>{
+    let mut roots=Vec::new();
+    if let Some(p)=std::env::var_os("LOCALAPPDATA").map(PathBuf::from){
+        roots.extend([("chrome","Google Chrome",p.join("Google/Chrome/User Data")),("edge","Microsoft Edge",p.join("Microsoft/Edge/User Data")),("brave","Brave",p.join("BraveSoftware/Brave-Browser/User Data")),("vivaldi","Vivaldi",p.join("Vivaldi/User Data"))]);
+    }
+    if let Some(p)=std::env::var_os("APPDATA").map(PathBuf::from){
+        roots.extend([("opera","Opera",p.join("Opera Software/Opera Stable")),("operagx","Opera GX",p.join("Opera Software/Opera GX Stable"))]);
+    }
+    roots
+}
+#[cfg(windows)]
+pub fn detect_profiles()->Vec<SourceProfile>{
+    let mut found=Vec::new();
+    for (browser,label,root) in profile_roots(){
+        let mut candidates=vec![root.clone()];
+        if let Ok(rows)=fs::read_dir(&root){
+            candidates.extend(rows.filter_map(Result::ok).filter(|e|e.file_type().is_ok_and(|t|t.is_dir())).filter(|e|{let n=e.file_name();let n=n.to_string_lossy();n=="Default"||n.starts_with("Profile ")}).map(|e|e.path()).take(100));
+        }
+        candidates.sort();candidates.dedup();
+        for dir in candidates{
+            let bookmarks=dir.join("Bookmarks").is_file();let history=dir.join("History").is_file();
+            if !bookmarks&&!history{continue;}
+            let suffix=if dir==root{"Main profile".to_string()}else{dir.file_name().unwrap_or_default().to_string_lossy().into_owned()};
+            found.push(SourceProfile{id:format!("{browser}/{suffix}"),label:format!("{label} — {suffix}"),browser:browser.into(),bookmarks,history,path:dir});
+        }
+    }found
+}
+#[cfg(not(windows))]
+pub fn detect_profiles()->Vec<SourceProfile>{Vec::new()}
+#[cfg(windows)]
+fn import_directory(disk:&mut Disk,dir:&Path,bookmarks:bool,history:bool)->String{
+    if !bookmarks&&!history{return "Select at least one data type.".into();}
+    let mut results=Vec::new();
+    if bookmarks{results.push(match bounded_read(&dir.join("Bookmarks")).and_then(|b|parse_bookmarks(&b)){Ok(rows)=>format!("{} bookmarks imported",merge(&mut disk.bookmarks,rows)),Err(e)=>format!("Bookmarks: {e}")});}
+    if history{results.push(match read_history(&dir.join("History")){Ok(rows)=>format!("{} history entries imported",merge(&mut disk.history,rows)),Err(e)=>format!("History: {e}")});}
+    format!("{}. Existing entries kept; duplicate URLs skipped.",results.join(" · "))
+}
+#[cfg(windows)]
+pub fn import_detected(disk:&mut Disk,profiles:&[SourceProfile],id:&str,bookmarks:bool,history:bool)->String{
+    let Some(profile)=profiles.iter().find(|p|p.id==id) else{return "Choose a detected browser or browse for its profile folder.".into();};
+    import_directory(disk,&profile.path,bookmarks,history)
+}
+#[cfg(not(windows))]
+pub fn import_detected(_: &mut Disk,_:&[SourceProfile],_:&str,_:bool,_:bool)->String{"Browser import requires Windows.".into()}
 #[cfg(windows)]
 pub fn import_profile(disk:&mut Disk,browser:&str,bookmarks:bool,history:bool)->String{
     if !bookmarks&&!history{return "Select at least one data type.".into();}
-    let mut dialog=rfd::FileDialog::new().set_title("Select source browser profile folder");if let Some(hint)=profile_hint(browser){dialog=dialog.set_directory(hint);}
+    let mut dialog=rfd::FileDialog::new().set_title("Select source browser profile folder");
+    if let Some((_,_,root))=profile_roots().into_iter().find(|(id,_,_)|*id==browser){if root.is_dir(){dialog=dialog.set_directory(root);}}
     let Some(dir)=dialog.pick_folder() else{return "Import cancelled.".into();};
-    let mut results=Vec::new();if bookmarks{results.push(match bounded_read(&dir.join("Bookmarks")).and_then(|b|parse_bookmarks(&b)){Ok(rows)=>format!("{} bookmarks imported",merge(&mut disk.bookmarks,rows)),Err(e)=>format!("Bookmarks: {e}")});}
-    if history{results.push(match read_history(&dir.join("History")){Ok(rows)=>format!("{} history entries imported",merge(&mut disk.history,rows)),Err(e)=>format!("History: {e}")});}format!("{}. Existing entries kept; duplicate URLs skipped.",results.join(" · "))
+    import_directory(disk,&dir,bookmarks,history)
 }
 #[cfg(not(windows))]pub fn import_profile(_: &mut Disk,_:&str,_:bool,_:bool)->String{"Browser import requires Windows.".into()}
 fn password_origin(raw:&str)->Option<String>{let u=url::Url::parse(raw).ok()?;if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some(){return None;}Some(u.origin().ascii_serialization())}
