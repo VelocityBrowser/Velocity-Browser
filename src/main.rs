@@ -238,6 +238,7 @@ impl App {
         self.site_fullscreen=Some((id,generation,w.fullscreen().is_some()));
         w.set_fullscreen(Some(Fullscreen::Borderless(w.current_monitor())));
         self.main_menu=false;self.omnibox=false;self.overlay.clear();
+        if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityDismissPopups && window.velocityDismissPopups();");}
         self.resize();
         if let Some(v)=&self.tabs[i].view{let _=v.focus();}
     }
@@ -340,6 +341,7 @@ impl App {
         if self.main_hidden&&self.detached.is_empty(){self.normal_exit(el);}
     }
     fn close_main(&mut self,el:&ActiveEventLoop){
+        self.leave_site_fullscreen();
         if self.detached.is_empty(){self.normal_exit(el);}
         else{self.save();self.main_hidden=true;if let Some(w)=&self.window{w.set_visible(false);}}
     }
@@ -778,7 +780,7 @@ impl ApplicationHandler<Event> for App {
         Event::PackageReady(result)=>{self.extension_busy=false;match result{Ok(m)=>{self.extension_pending=Some(m);self.extension_status="Developer signature checked. Review permissions before installing.".into();},Err(e)=>self.extension_status=e}self.sync();},
         Event::ExtensionList(result)=>{self.extension_busy=false;match result{Ok(rows)=>{self.extensions=rows;self.disk.extension_pins.retain(|id|self.extensions.iter().any(|e|&e.id==id));self.disk.extension_manifests.retain(|id,_|self.extensions.iter().any(|e|&e.id==id));if self.extensions.is_empty(){self.extension_host.take();}self.save();},Err(e)=>self.extension_status=e}self.sync();},
         Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>self.extension_status=e}self.extension_run(extensions::Operation::List);},
-        Event::Shortcut(id,generation,key)=>{if key=="fullscreen"&&self.site_fullscreen.is_some_and(|(a,b,_)|a==id&&b==generation){self.leave_site_fullscreen();return;}if self.detached.get(&id).is_some_and(|d|d.site_fullscreen)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if key=="fullscreen"{if let Some(i)=self.index(id){if let Some(v)=&self.tabs[i].view{let _=v.evaluate_script("if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});");}}self.site_fullscreen_changed(id,generation,false);}return;}if self.detached.contains_key(&id)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){match key.as_str(){"close"=>self.close_detached(el,id),"reload"=>self.detached_action(id,DetachedCommand::Reload),"address"=>{if let Some(d)=self.detached.get(&id){let _=d.toolbar.focus();let _=d.toolbar.evaluate_script("window.velocityDetachedFocus && window.velocityDetachedFocus()");}},_=>{}}}else if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
+        Event::Shortcut(id,generation,key)=>{if self.site_fullscreen.is_some_and(|(a,b,_)|a==id&&b==generation){self.leave_site_fullscreen();if key=="fullscreen"{return;}}if self.detached.get(&id).is_some_and(|d|d.site_fullscreen)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if key=="fullscreen"{if let Some(i)=self.index(id){if let Some(v)=&self.tabs[i].view{let _=v.evaluate_script("if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});");}}self.site_fullscreen_changed(id,generation,false);}return;}if self.detached.contains_key(&id)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){match key.as_str(){"close"=>self.close_detached(el,id),"reload"=>self.detached_action(id,DetachedCommand::Reload),"address"=>{if let Some(d)=self.detached.get(&id){let _=d.toolbar.focus();let _=d.toolbar.evaluate_script("window.velocityDetachedFocus && window.velocityDetachedFocus()");}},_=>{}}}else if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
         Event::LoginFocus(id,generation,source)=>{
             if self.disk.settings.vault_suggestions && self.panel.is_empty() && id==self.active{
                 let t=&self.tabs[self.current()];
