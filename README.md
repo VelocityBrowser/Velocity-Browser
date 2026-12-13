@@ -18,6 +18,7 @@ Visit the [latest release page](https://github.com/VelocityBrowser/Velocity-Brow
 - **Privacy controls** — ad and tracker filtering, with configurable search suggestions.
 - **Browser migration** — import bookmarks and history from supported Chromium browsers, and passwords from a user-exported CSV.
 - **Extensions** — experimental support for compatible Chromium extensions.
+- **Default browser** — register Velocity for HTTP and HTTPS links in Windows Default apps.
 - **Automatic updates** — background downloads and in-place updates, with a one-click restart option.
 
 ## Getting started
