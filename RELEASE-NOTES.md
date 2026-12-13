@@ -1,10 +1,15 @@
-# Velocity 0.2.11
+# Velocity 0.2.13
 
-- Windows installation wizard, Start menu shortcut and uninstall entry.
-- Update checks on startup and every six hours while running.
-- New-release prompt with version and changelog.
-- Settings → Update and recovery includes manual checking and update downloads.
-- Installer download verified for SHA-256 and size before saving.
-- Previous cursor customisation, separate settings tabs, bookmarks, extension tools and browser preferences retained.
+## Improvements
+- New red V application, taskbar and installer icon.
+- GitHub Actions reuses cached Rust dependency artifacts between builds.
+- Installer tests and compilation share the release profile; tests remain required.
+- No change to browser runtime optimisation or update channel.
 
-Experimental release. Installers are unsigned unless the publisher separately signs them. Close Velocity before running an update installer. WebView2 Runtime required.
+## Also included from 0.2.12
+- Cleaner top-right VELOCITY label, without the permanent version number.
+- Bookmark and recent history import from compatible Chromium browser profiles.
+- Manual password CSV import into Windows Credential Manager; no automatic autofill of imported passwords.
+
+## Notes
+- Windows build and cache timing must be verified in CI. Cookies, sessions, passkeys and extensions are not migrated. The installer remains unsigned unless the publisher configures signing.

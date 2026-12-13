@@ -1,3 +1,11 @@
+# Velocity 0.2.13 — Red icon and faster release builds
+
+The approved red V is embedded in the executable, taskbar and installer. GitHub Actions now caches Rust dependencies and uses the same optimized profile for tests and packaging. The first build populates the cache; later builds may be faster. See `UPDATE-TO-0.2.13.md` and `PUBLISHING.md`.
+
+# Velocity 0.2.12 — Branding and browser import
+
+See `RELEASE-NOTES.md` for changes and `PUBLISHING.md` for release steps. Settings → Import browser data copies bookmarks and recent history from a selected Chromium profile, and imports user-exported CSV passwords into the existing local Windows Credential Manager vault. No encrypted password database access or cookie migration.
+
 # Velocity 0.2.11 — Windows installer and release updates
 
 See [PUBLISHING.md](PUBLISHING.md) for the Windows installer and GitHub Releases workflow. This ZIP contains source and build scripts, not a compiled or signed installer. End users use the generated installer, not Rust.

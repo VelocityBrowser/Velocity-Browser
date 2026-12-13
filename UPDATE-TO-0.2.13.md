@@ -1,0 +1,9 @@
+# Publish Velocity v0.2.13
+
+1. Leave your current installed version in place to test updates. Extract the ZIP and upload the files into the existing VelocityBrowser/Velocity-Browser repository, preserving folders. Never upload real profiles or password exports.
+2. IMPORTANT: Open `.github/workflows/windows.yml` on GitHub and verify that it contains the `Restore Rust build cache` step. If it is missing, edit the file directly using the supplied windows.yml. Also replace BUILD-INSTALLER.ps1, Cargo.toml, build.rs, assets/velocity.ico, assets/velocity.png, assets/velocity.rgba, src/main.rs, ui/index.html, installer/Velocity.iss and RELEASE-NOTES.md. Upload all source from the ZIP if you have not yet uploaded 0.2.12.
+3. Commit to main. GitHub Actions runs the build. The first cache run can still be slow; subsequent runs can reuse compiled dependencies. Look for a cache hit or restore in the job log. Do not publish if any test fails.
+4. Test the resulting Velocity-Windows-Installer artifact (preferably on a separate Windows test machine). After success create tag v0.2.13 on the tested commit, using Git from your local clone: `git tag v0.2.13` then `git push origin v0.2.13`. The workflow creates a draft release only for tags, not main pushes.
+5. Open Releases, test the exact draft installer, and publish the stable release as latest. Check for updates in your older installed Velocity copy. It must point to VelocityBrowser/Velocity-Browser. Download and run the installer after closing Velocity.
+
+Cache misses can occur when Rust or dependencies change, or when GitHub evicts the cache. No tests have been removed. The cache is for build speed only, not browser runtime. For reproducible dependency resolution, commit the generated Cargo.lock from a trusted local build before later releases.

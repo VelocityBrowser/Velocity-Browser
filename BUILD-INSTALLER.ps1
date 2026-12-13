@@ -11,10 +11,16 @@ $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\I
 if (!$iscc) { $cmd=Get-Command ISCC.exe -ErrorAction SilentlyContinue; if ($cmd) { $iscc=$cmd.Source } }
 if (!$iscc) { throw 'Install Inno Setup 6 or 7 from https://jrsoftware.org/isinfo.php and retry.' }
 if (!(Get-Command cargo -ErrorAction SilentlyContinue)) { throw 'Install Rust and the MSVC build tools first.' }
+# Generate a lockfile for local source-only builds, then use it for both commands.
+if (!(Test-Path Cargo.lock)) {
+  cargo generate-lockfile
+  if ($LASTEXITCODE -ne 0) { throw 'Cargo dependency resolution failed.' }
+}
+# Tests share the optimized dependency artifacts with the release build.
 # Tests fail the release rather than publishing a broken build.
-cargo test --target x86_64-pc-windows-msvc
+cargo test --release --locked --target x86_64-pc-windows-msvc
 if ($LASTEXITCODE -ne 0) { throw 'Rust tests failed.' }
-cargo build --release --target x86_64-pc-windows-msvc
+cargo build --release --locked --target x86_64-pc-windows-msvc
 if ($LASTEXITCODE -ne 0) { throw 'Rust build failed.' }
 New-Item -ItemType Directory -Force dist | Out-Null
 Copy-Item target/x86_64-pc-windows-msvc/release/velocity-browser.exe dist/Velocity.exe -Force

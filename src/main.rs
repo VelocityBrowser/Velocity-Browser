@@ -5,6 +5,7 @@ mod extensions;
 mod store;
 mod passwords;
 mod updates;
+mod browser_import;
 use std::time::{Instant, Duration};
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, collections::VecDeque, fs, io::Write, path::{Path, PathBuf}};
@@ -46,7 +47,7 @@ struct Tab { zoom: u16, id: u64, data: SavedTab, view: Option<WebView>, generati
 impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { zoom: 100, id, data, view: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
 #[serde(tag="cmd", rename_all="snake_case")]
-enum Command { UpdateCheck, UpdateDownload, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
+enum Command { ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, UpdateCheck, UpdateDownload, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
 enum Event { UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<String,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
@@ -277,6 +278,8 @@ impl App {
         if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityDismissPopups && window.velocityDismissPopups();");}
         self.notice.clear();
         match cmd {
+            Command::ImportProfile{browser,bookmarks,history}=>{if self.panel=="settings"{self.notice=browser_import::import_profile(&mut self.disk,&browser,bookmarks,history);}},
+            Command::ImportPasswords=>{if self.panel=="settings"{self.notice=browser_import::import_passwords(&mut self.disk);}},
             Command::PasswordSave{site,username,password}=>{if self.panel=="settings"{let origin=Url::parse(&site).ok().filter(|u|u.scheme()=="https"&&u.host_str().is_some()&&u.username().is_empty()&&u.password().is_none()).map(|u|u.origin().ascii_serialization());if let Some(site)=origin.filter(|_|!password.is_empty()&&password.len()<=1000&&username.len()<=300){let id=self.disk.logins.iter().find(|x|x.site==site&&x.username==username).map(|x|x.id.clone()).unwrap_or_else(||uuid::Uuid::new_v4().to_string());match passwords::save(&id,&password){Ok(())=>{self.disk.logins.retain(|x|x.id!=id);self.disk.logins.push(passwords::Login{id,site,username});self.notice="Login saved to Windows Credential Manager.".into();},Err(e)=>self.notice=format!("Could not save login: {e}")}}else{self.notice="Enter a valid HTTPS website and a nonempty password (max 1000 bytes).".into();}}},
             Command::PasswordCopy{id}=>{if self.panel=="settings"&&self.disk.logins.iter().any(|x|x.id==id){self.notice=match passwords::copy(&id){Ok(())=>"Password copied. Clear your clipboard after use.".into(),Err(e)=>format!("Copy failed: {e}")};}},
             Command::PasswordRemove{id}=>{if self.panel=="settings"&&self.disk.logins.iter().any(|x|x.id==id){match passwords::remove(&id){Ok(())=>{self.disk.logins.retain(|x|x.id!=id);self.notice="Login removed.".into();},Err(e)=>self.notice=format!("Remove failed: {e}")}}},
@@ -284,7 +287,7 @@ impl App {
             Command::CursorGlow{enabled,size}=>{self.disk.settings.cursor_glow=enabled;self.disk.settings.cursor_glow_size=size.clamp(40,240);},
             Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
-            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.11"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
+            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.13"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
             Command::Navigate{text}=>self.navigate(&text), Command::Open{url}=>if allowed(&url){self.navigate(&url)}, Command::Home=>self.navigate(HOME),
             Command::Back=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_back();}}, Command::Forward=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_forward();}},
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
@@ -309,8 +312,11 @@ impl App {
 impl ApplicationHandler<Event> for App {
     fn resumed(&mut self, el:&ActiveEventLoop) {
         if self.window.is_some(){return;}
-        let w=el.create_window(Window::default_attributes().with_title("Velocity Browser").with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.))).expect("window creation"); self.window=Some(w);
-        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.11 startup\n");
+        let icon = || winit::window::Icon::from_rgba(include_bytes!("../assets/velocity.rgba").to_vec(),64,64).ok();
+        let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.));
+        #[cfg(windows)] let attrs={use winit::platform::windows::WindowAttributesExtWindows;attrs.with_taskbar_icon(icon())};
+        let w=el.create_window(attrs).expect("window creation"); self.window=Some(w);
+        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.13 startup\n");
         startup_log(&self.dir, "Native window created");
         let r=self.rect(false);let p=self.proxy.clone();let p_load=self.proxy.clone();
         let log_protocol=self.dir.clone();let log_nav=self.dir.clone();let log_ipc=self.dir.clone();

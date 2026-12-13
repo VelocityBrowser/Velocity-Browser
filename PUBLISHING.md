@@ -6,17 +6,17 @@
 2. Extract this ZIP. Upload its contents to the root of that repository, including the hidden `.github` directory. Use GitHub Desktop, Git or GitHub's upload interface (verify that `.github/workflows/windows.yml` appears). Commit to `main`. In repository Settings → Actions, allow the workflow to run. No personal token is needed for the build; the release job requests the repository token's contents-write permission.
 3. Open Actions → Velocity Windows installer. A push to main or manual dispatch produces a downloadable `Velocity-Windows-Installer` artifact containing `Velocity-Setup.exe`. The executable contains the actual repository name as its fixed update channel. Wait for the green build result; if it fails, inspect the log rather than publishing.
 4. Test the installer on a Windows 10/11 x64 PC. The Evergreen WebView2 Runtime must already be installed (usually present on Windows 11; official download: https://developer.microsoft.com/microsoft-edge/webview2/). No Rust or C++ tools are required by end users. The installer registers the app with Windows and adds a Start menu shortcut. Optional desktop shortcut. Per-user install, no admin elevation requested.
-5. Create and push tag `v0.2.11` on the tested source commit. For example, using Git in your local clone:
+5. Create and push tag `v0.2.13` on the tested source commit. For example, using Git in your local clone:
    ```sh
-   git tag v0.2.11
-   git push origin v0.2.11
+   git tag v0.2.13
+   git push origin v0.2.13
    ```
 6. The tag workflow tests and builds again, then creates a **draft** GitHub release with the installer and `RELEASE-NOTES.md`. Download and test that exact installer. In GitHub → Releases, edit the draft, confirm the notes and installer, and click Publish release (stable, not prerelease; mark latest). Do not change the repository name after distribution.
 7. Share `https://github.com/YOUR-ACCOUNT/YOUR-REPOSITORY/releases/latest/download/Velocity-Setup.exe` on your website or Discord (substitute your real names). The URL always points to the published latest release's installer. The release page itself lists notes and downloads.
 
 ## Publish future versions
 
-Keep the same repository, installer AppId and profile location. Commit new source; increment `Cargo.toml` version, update version labels in `src/main.rs`, `ui/index.html` and `installer/Velocity.iss` (or use `SET-VERSION.ps1 -Version 0.2.12`). Replace `RELEASE-NOTES.md` with that version's changes, with exact first line `# Velocity 0.2.12`. Commit and push main, test its artifact, then push `v0.2.12`. Publish its draft after testing. Do not reuse tags or overwrite a published version. All already-installed builds pointing to that same repository check on startup and about every 6 hours while running. Settings → Update and recovery permits manual checking.
+Keep the same repository, installer AppId and profile location. Commit new source; increment `Cargo.toml` version, update version labels in `src/main.rs`, `ui/index.html` and `installer/Velocity.iss` (or use `SET-VERSION.ps1 -Version 0.2.13`). Replace `RELEASE-NOTES.md` with that version's changes, with exact first line `# Velocity 0.2.13`. Commit and push main, test its artifact, then push `v0.2.13`. Publish its draft after testing. Do not reuse tags or overwrite a published version. All already-installed builds pointing to that same repository check on startup and about every 6 hours while running. Settings → Update and recovery permits manual checking.
 
 ## What users see
 
