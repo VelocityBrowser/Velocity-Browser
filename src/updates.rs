@@ -4,10 +4,11 @@ use sha2::{Digest, Sha256};
 use std::{io::{Read, Write}, path::Path, time::Duration};
 const CURRENT: &str = env!("CARGO_PKG_VERSION");
 const ASSET: &str = "Velocity-Setup.exe";
+const DIRECT_ASSET: &str = "Velocity.exe";
 const MAX_BYTES: u64 = 150 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize)]
-pub struct Release { pub version: String, pub notes: String, pub url: String, pub sha256: String, pub size: u64 }
+pub struct Release { pub version: String, pub notes: String, pub url: String, pub sha256: String, pub size: u64, pub direct: bool }
 #[derive(Deserialize)]
 struct ApiRelease { tag_name: String, body: Option<String>, draft: bool, prerelease: bool, assets: Vec<Asset> }
 #[derive(Deserialize)]
@@ -23,11 +24,12 @@ fn select(r:ApiRelease,repo:&str,current:&str)->Result<Option<Release>,String>{
     if r.draft || r.prerelease{return Ok(None);}
     let v=r.tag_name.strip_prefix('v').ok_or("Release tag must be vMAJOR.MINOR.PATCH")?;
     if version(v).ok_or("Invalid release version")? <= version(current).ok_or("Invalid installed version")? {return Ok(None);}
-    let a=r.assets.into_iter().find(|a|a.name==ASSET && a.state=="uploaded").ok_or("New release does not contain its Windows installer")?;
-    let url=format!("https://github.com/{repo}/releases/download/{}/{}",r.tag_name,ASSET);
+    let a=r.assets.iter().find(|a|a.name==DIRECT_ASSET && a.state=="uploaded").or_else(||r.assets.iter().find(|a|a.name==ASSET && a.state=="uploaded")).ok_or("New release does not contain a Windows update")?;
+    let direct=a.name==DIRECT_ASSET;
+    let url=format!("https://github.com/{repo}/releases/download/{}/{}",r.tag_name,a.name);
     if a.browser_download_url!=url || a.size==0 || a.size>MAX_BYTES{return Err("Invalid release asset".into());}
     let digest=a.digest.as_deref().and_then(|s|s.strip_prefix("sha256:")).filter(|s|s.len()==64 && s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("Installer has no valid SHA-256 digest")?;
-    Ok(Some(Release{version:v.into(),notes:r.body.unwrap_or_default().chars().take(16000).collect(),url,sha256:digest.to_ascii_lowercase(),size:a.size}))
+    Ok(Some(Release{version:v.into(),notes:r.body.unwrap_or_default().chars().take(16000).collect(),url,sha256:digest.to_ascii_lowercase(),size:a.size,direct}))
 }
 pub fn check()->Result<Option<Release>,String>{
     let repo=repo().ok_or("No release channel configured. Use the publisher's installer.")?;
@@ -59,7 +61,7 @@ pub fn download(r:&Release,path:&Path)->Result<String,String>{
         }
         // Hard link publishes without replacing an existing destination. Same directory/volume.
         std::fs::hard_link(&temp,path).map_err(|e|format!("Could not save installer (choose a new filename on an NTFS drive): {e}"))?;
-        Ok(format!("Verified download saved: {}. Close Velocity, then run the installer to update.",path.display()))
+        Ok(format!("Verified update saved: {}",path.display()))
     })();let _=std::fs::remove_file(&temp);result
 }
 
@@ -74,7 +76,7 @@ pub fn stage(r:&Release,dir:&Path)->Result<std::path::PathBuf,String>{
     if version(&r.version).is_none()||r.sha256.len()!=64||!r.sha256.bytes().all(|b|b.is_ascii_hexdigit()){return Err("Invalid update metadata".into());}
     let folder=dir.join("updates").join(format!("{}-{}",r.version,r.sha256));
     std::fs::create_dir_all(&folder).map_err(|e|e.to_string())?;
-    let path=folder.join(ASSET);
+    let path=folder.join(if r.direct {DIRECT_ASSET}else{ASSET});
     if path.exists(){verify_file(r,&path)?;}else{download(r,&path)?;verify_file(r,&path)?;}
     Ok(path)
 }
@@ -86,12 +88,16 @@ pub fn install_after_exit(r:&Release,path:&Path)->Result<(),String>{
     use std::os::windows::process::CommandExt;
     verify_file(r,path)?;
     let exe=std::env::current_exe().map_err(|e|e.to_string())?;
+    if r.direct && exe.file_name().and_then(|n|n.to_str()).is_none_or(|n|!n.eq_ignore_ascii_case(DIRECT_ASSET)){return Err("Direct updates require an installed Velocity.exe. Use the official installer for this build.".into());}
     let ps=std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or("Missing Windows system directory")?).join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
     let script=r#"
 $ErrorActionPreference='Stop'
 $path=$env:VELOCITY_INSTALLER
 $browser=$env:VELOCITY_BROWSER_EXE
 $exited=$false
+$replaced=$false
+$next=$null
+$backup=$null
 try {
   $parent=Get-Process -Id ([int]$env:VELOCITY_PARENT_PID) -ErrorAction SilentlyContinue
   if ($parent -and !$parent.WaitForExit(60000)) { throw 'Velocity is still running. Close it and try again.' }
@@ -105,6 +111,25 @@ try {
     $sha=[Security.Cryptography.SHA256]::Create()
     try { $fingerprint=[BitConverter]::ToString($sha.ComputeHash($sig.SignerCertificate.RawData)).Replace('-','') } finally { $sha.Dispose() }
     if ($fingerprint -ne $pin) { throw 'Update publisher certificate does not match.' }
+  }
+  if ($env:VELOCITY_DIRECT -eq '1') {
+    # Use a same-volume replacement with a rollback copy; never touch profile files.
+    $suffix=[Guid]::NewGuid().ToString('N')
+    $next="$browser.$suffix.pending"
+    $backup="$browser.$suffix.previous"
+    [IO.File]::Copy($path,$next,$false)
+    if ((Get-Item -LiteralPath $next).Length -ne [long]$env:VELOCITY_EXPECTED_SIZE -or
+        (Get-FileHash -LiteralPath $next -Algorithm SHA256).Hash -ne $env:VELOCITY_EXPECTED_SHA) { throw 'Staged executable failed integrity check.' }
+    # Ensure Windows retains the internet origin and applies its normal security policy.
+    Set-Content -LiteralPath $next -Stream Zone.Identifier -Value ("[ZoneTransfer]`r`nZoneId=3") -ErrorAction Stop
+    [IO.File]::Replace($next,$browser,$backup)
+    $replaced=$true
+    Set-Content -LiteralPath $browser -Stream Zone.Identifier -Value ("[ZoneTransfer]`r`nZoneId=3") -ErrorAction Stop
+    $p=Start-Process -FilePath $browser -PassThru -ErrorAction Stop
+    if ($p.WaitForExit(5000) -and $p.ExitCode -ne 0) { throw 'Updated browser exited with an error.' }
+    Remove-Item -LiteralPath $backup -ErrorAction SilentlyContinue
+    $replaced=$false
+  } elseif ($pin) {
     $p=Start-Process -FilePath $path -ArgumentList '/SILENT','/NORESTART','/SP-' -Wait -PassThru
     if ($p.ExitCode -ne 0) { throw ('Installer returned exit code '+$p.ExitCode) }
     Start-Process -FilePath $browser
@@ -115,8 +140,14 @@ try {
   }
   Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue
 } catch {
-  try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Velocity update') } catch {}
-  if ($exited) { try { Start-Process -FilePath $browser } catch {} }
+  $message=$_.Exception.Message
+  if ($replaced -and $backup -and (Test-Path -LiteralPath $backup)) {
+    try { $failed="$browser.$suffix.failed"; [IO.File]::Replace($backup,$browser,$failed); $replaced=$false; Remove-Item -LiteralPath $failed -ErrorAction SilentlyContinue } catch { $message += " Rollback failed; previous executable: $backup" }
+  }
+  try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show($message,'Velocity update') } catch {}
+  if ($exited -and !$replaced) { try { Start-Process -FilePath $browser } catch {} }
+} finally {
+  if ($next) { Remove-Item -LiteralPath $next -ErrorAction SilentlyContinue }
 }
 "#;
     let pin=if signed_updates_configured(){option_env!("VELOCITY_UPDATE_SIGNER_SHA256").unwrap_or("")}else{""};
@@ -124,7 +155,7 @@ try {
         .env("VELOCITY_INSTALLER",path).env("VELOCITY_BROWSER_EXE",exe)
         .env("VELOCITY_PARENT_PID",std::process::id().to_string())
         .env("VELOCITY_EXPECTED_SHA",&r.sha256).env("VELOCITY_EXPECTED_SIZE",r.size.to_string())
-        .env("VELOCITY_SIGNER_PIN",pin).creation_flags(0x08000000).spawn().map_err(|e|e.to_string())?;
+        .env("VELOCITY_SIGNER_PIN",pin).env("VELOCITY_DIRECT",if r.direct{"1"}else{"0"}).creation_flags(0x08000000).spawn().map_err(|e|e.to_string())?;
     Ok(())
 }
 #[cfg(not(windows))]
@@ -133,5 +164,6 @@ pub fn install_after_exit(_: &Release,_:&Path)->Result<(),String>{Err("In-place 
 #[test]fn versions(){assert!(version("0.2.11")>version("0.2.9"));assert!(version("0.3.0")>version("0.2.99"));assert_eq!(version("0.2.11-beta"),None);assert_eq!(version("0.02.11"),None);assert!(!valid_repo("../x"));assert!(valid_repo("owner/velocity"));}
 #[test]fn verifies_cached_installer(){let path=std::env::temp_dir().join(format!("velocity-test-{}",uuid::Uuid::new_v4()));let bytes=b"test installer";std::fs::write(&path,bytes).unwrap();let mut r=select(sample(),"owner/velocity","0.2.11").unwrap().unwrap();r.size=bytes.len() as u64;r.sha256=format!("{:x}",Sha256::digest(bytes));assert!(verify_file(&r,&path).is_ok());std::fs::write(&path,b"bad").unwrap();assert!(verify_file(&r,&path).is_err());let _=std::fs::remove_file(path);}
 fn sample()->ApiRelease{ApiRelease{tag_name:"v0.2.12".into(),body:Some("New features".into()),draft:false,prerelease:false,assets:vec![Asset{name:ASSET.into(),state:"uploaded".into(),size:100,digest:Some(format!("sha256:{}","a".repeat(64))),browser_download_url:"https://github.com/owner/velocity/releases/download/v0.2.12/Velocity-Setup.exe".into()}]}}
+#[test]fn direct_asset_preferred(){let mut x=sample();x.assets.push(Asset{name:DIRECT_ASSET.into(),state:"uploaded".into(),size:101,digest:Some(format!("sha256:{}","b".repeat(64))),browser_download_url:"https://github.com/owner/velocity/releases/download/v0.2.12/Velocity.exe".into()});let r=select(x,"owner/velocity","0.2.11").unwrap().unwrap();assert!(r.direct);assert_eq!(r.size,101);assert!(!select(sample(),"owner/velocity","0.2.11").unwrap().unwrap().direct);}
 #[test]fn release_rules(){assert!(select(sample(),"owner/velocity","0.2.11").unwrap().is_some());assert!(select(sample(),"owner/velocity","0.2.12").unwrap().is_none());assert!(select(sample(),"owner/velocity","0.3.0").unwrap().is_none());let mut x=sample();x.prerelease=true;assert!(select(x,"owner/velocity","0.2.11").unwrap().is_none());let mut x=sample();x.assets[0].digest=None;assert!(select(x,"owner/velocity","0.2.11").is_err());assert!(select(sample(),"other/velocity","0.2.11").is_err());}
 }

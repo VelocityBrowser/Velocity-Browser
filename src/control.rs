@@ -8,7 +8,7 @@ use crate::Event;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Control { pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub trackers: bool, pub background: bool, pub gaming: bool }
-impl Default for Control { fn default() -> Self { Self { youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 5, ads: true, youtube_ads: true, trackers: true, background: true, gaming: true } } }
+impl Default for Control { fn default() -> Self { Self { youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, trackers: true, background: true, gaming: true } } }
 impl Control {
     pub fn normalize(&mut self) { self.memory_mb = match self.memory_mb {0|512|1024|2048|4096=>self.memory_mb,_=>512}; self.sleep_minutes = match self.sleep_minutes {0|1|5|15|30=>self.sleep_minutes,_=>5}; }
     // Dedicated YouTube policy: independent of general sleep delay; keep music and calls exempt.
@@ -18,6 +18,7 @@ impl Control {
     pub fn flags(&self) -> u8 { self.ads as u8 | ((self.trackers as u8)<<1) }
     pub fn low(&self, idle: Duration, pressure: bool) -> bool { (self.background || self.gaming || pressure) && idle.as_secs() >= if self.gaming || pressure {0} else {30} }
     pub fn due(&self, idle: Duration) -> bool { self.sleep_minutes > 0 && idle >= Duration::from_secs(u64::from(self.sleep_minutes)*60) }
+    pub fn discard_due(&self, idle: Duration, pressure: bool) -> bool { self.sleep_minutes > 0 && ((pressure && idle >= Duration::from_secs(30)) || (self.gaming && self.due(idle))) }
 }
 #[derive(Clone, Default)]
 pub struct Filter { pub flags: Arc<AtomicU8>, pub ads: Arc<AtomicU64>, pub trackers: Arc<AtomicU64>, lists: Arc<std::sync::RwLock<(std::collections::HashSet<String>,std::collections::HashSet<String>)>> }
@@ -93,7 +94,7 @@ mod native {
 #[cfg(not(windows))] pub fn suspend(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->bool{false}
 #[cfg(not(windows))] pub fn resume(_: &wry::WebView){}
 #[cfg(not(windows))] pub fn low(_: &wry::WebView,_:bool){}
-#[cfg(test)] mod tests {use super::*;#[test]fn domain_rules(){assert_eq!(classify("https://ads.doubleclick.net/foo",3),1);assert_eq!(classify("https://www.google-analytics.com/collect",3),2);assert_eq!(classify("https://doubleclick.net.evil.com/",3),0);assert_eq!(classify("https://notdoubleclick.net/",3),0);assert_eq!(classify("https://doubleclick.net/",2),0);assert_eq!(classify("https://www.youtube.com/watch?v=x",3),0);}#[test]fn policy(){let c=Control::default();assert!(!c.due(Duration::from_secs(299)));assert!(c.due(Duration::from_secs(300)));assert!(c.low(Duration::ZERO,false));assert!(protected_site("https://discord.com/channels/1"));assert!(!protected_site("https://discord.com.example.org"));}}
+#[cfg(test)] mod tests {use super::*;#[test]fn domain_rules(){assert_eq!(classify("https://ads.doubleclick.net/foo",3),1);assert_eq!(classify("https://www.google-analytics.com/collect",3),2);assert_eq!(classify("https://doubleclick.net.evil.com/",3),0);assert_eq!(classify("https://notdoubleclick.net/",3),0);assert_eq!(classify("https://doubleclick.net/",2),0);assert_eq!(classify("https://www.youtube.com/watch?v=x",3),0);}#[test]fn policy(){let c=Control::default();assert!(!c.due(Duration::from_secs(59)));assert!(c.due(Duration::from_secs(60)));assert!(c.discard_due(Duration::from_secs(30),true));assert!(!c.discard_due(Duration::from_secs(29),true));let mut disabled=c.clone();disabled.sleep_minutes=0;assert!(!disabled.discard_due(Duration::from_secs(300),true));assert!(c.low(Duration::ZERO,false));assert!(protected_site("https://discord.com/channels/1"));assert!(!protected_site("https://discord.com.example.org"));}}
 
 // Import only unconditional hostname rules; unsupported ABP syntax is ignored.
 fn parse_domains(body:&str)->std::collections::HashSet<String>{body.lines().filter_map(|line|{let d=line.trim().strip_prefix("||")?.strip_suffix('^')?;if d.contains('.') && d.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'.'||b==b'-'){Some(d.to_ascii_lowercase())}else{None}}).collect()}

@@ -307,15 +307,16 @@ impl App {
             }
             let eligible=t.id!=self.active && !t.data.pinned && !t.loading && !control::protected_site(&t.data.url);
             if !eligible || c.sleep_minutes==0 {if t.sleeping || t.pending {control::resume(v);changed|=t.sleeping;t.sleeping=false;}}
-            if t.sleeping || t.pending {continue;}
             let idle=t.last_active.elapsed();
+            if t.sleeping && eligible && c.discard_due(idle,pressure) {control::resume(v);t.sleeping=false;changed=true;}
+            if t.sleeping || t.pending {continue;}
             let quiet=eligible && control::quiet(v);
             let low=quiet && c.low(idle,pressure);
             if low!=t.low{control::low(v,low);t.low=low;}
-            if quiet && c.due(idle) && t.last_probe.is_none_or(|x|x.elapsed()>=Duration::from_secs(30)) {
+            if quiet && (c.due(idle) || c.discard_due(idle,pressure)) && t.last_probe.is_none_or(|x|x.elapsed()>=Duration::from_secs(15)) {
                 t.last_probe=Some(Instant::now());let p=self.proxy.clone();let id=t.id;let gen=t.generation;
                 // Guard against ongoing muted video, forms and known WebRTC/media use.
-                let _=v.evaluate_script_with_callback("Boolean(window.__velocityCanSleep && window.__velocityCanSleep())",move |s|{let _=p.send_event(Event::SleepProbe(id,gen,s.trim()=="true"));});
+                let _=v.evaluate_script_with_callback("Boolean(document.hidden && window.__velocityCanSleep && window.__velocityCanSleep())",move |s|{let _=p.send_event(Event::SleepProbe(id,gen,s.trim()=="true"));});
             }
         }
         if changed {self.sync();}
@@ -334,8 +335,18 @@ impl App {
     }
     fn finish_probe(&mut self,id:u64,generation:u64,safe:bool) {
         if !safe || id==self.active{return;}let Some(i)=self.index(id) else{return};let t=&mut self.tabs[i];
-        if t.view.is_none() || t.generation!=generation || t.pending || t.sleeping || t.data.pinned || t.loading || control::protected_site(&t.data.url) || !self.disk.settings.control.due(t.last_active.elapsed()){return;}
-        if let Some(v)=&t.view {if control::quiet(v){t.pending=control::suspend(v,self.proxy.clone(),id,generation);}}
+        let c=&self.disk.settings.control;
+        let pressure=self.usage.available && c.memory_mb>0 && self.usage.memory_mb>u64::from(c.memory_mb);
+        let idle=t.last_active.elapsed();
+        if t.view.is_none() || t.generation!=generation || t.pending || t.sleeping || t.data.pinned || t.loading || control::protected_site(&t.data.url) || !(c.due(idle)||c.discard_due(idle,pressure)){return;}
+        if let Some(v)=&t.view {if control::quiet(v){
+            if c.discard_due(idle,pressure) {
+                let Ok(url)=v.url() else{return;};
+                if !allowed(&url) || control::protected_site(&url){return;}
+                t.data.url=url;t.view.take();t.generation=0;t.loading=false;t.back=false;t.forward=false;t.sleeping=false;t.pending=false;t.low=false;t.last_probe=None;
+                self.save();self.sync();
+            } else {t.pending=control::suspend(v,self.proxy.clone(),id,generation);}
+        }}
     }
     fn extension_run(&mut self,op:extensions::Operation){
         if self.extension_busy{return;}
@@ -472,7 +483,7 @@ impl App {
             Command::CursorGlow{enabled,size}=>{self.disk.settings.cursor_glow=enabled;self.disk.settings.cursor_glow_size=size.clamp(40,240);},
             Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
-            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.15"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
+            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.16"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
             Command::Navigate{text}=>self.navigate(&text), Command::Open{url}=>if allowed(&url){self.navigate(&url)}, Command::Home=>self.navigate(HOME),
             Command::Back=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_back();}}, Command::Forward=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_forward();}},
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
@@ -501,7 +512,7 @@ impl ApplicationHandler<Event> for App {
         let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true);
         #[cfg(windows)] let attrs={use winit::platform::windows::WindowAttributesExtWindows;attrs.with_taskbar_icon(icon())};
         let w=el.create_window(attrs).expect("window creation"); self.window=Some(w);
-        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.15 startup\n");
+        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.16 startup\n");
         startup_log(&self.dir, "Native window created");
         let r=self.rect(false);let p=self.proxy.clone();let p_load=self.proxy.clone();
         let log_protocol=self.dir.clone();let log_nav=self.dir.clone();let log_ipc=self.dir.clone();
@@ -542,7 +553,7 @@ impl ApplicationHandler<Event> for App {
         Event::UpdateDownloaded(result)=>{self.update_busy=false;self.update_status=match result{Ok(path)=>{self.update_staged=Some(path);"Update ready. Restart when convenient.".into()},Err(e)=>format!("Download failed: {e}")};self.sync();},
         Event::Ui(Command::UpdateInstall)=>{if !self.update_busy{if let (Some(r),Some(path))=(&self.update_release,&self.update_staged){match updates::install_after_exit(r,path){Ok(())=>{self.save();el.exit();},Err(e)=>{self.update_status=format!("Could not start update: {e}");self.sync();}}}}},
         Event::PackageReady(result)=>{self.extension_busy=false;match result{Ok(m)=>{self.extension_pending=Some(m);self.extension_status="Developer signature checked. Review permissions before installing.".into();},Err(e)=>self.extension_status=e}self.sync();},
-        Event::ExtensionList(result)=>{self.extension_busy=false;match result{Ok(rows)=>{self.extensions=rows;self.disk.extension_pins.retain(|id|self.extensions.iter().any(|e|&e.id==id));self.disk.extension_manifests.retain(|id,_|self.extensions.iter().any(|e|&e.id==id));self.save();},Err(e)=>self.extension_status=e}self.sync();},
+        Event::ExtensionList(result)=>{self.extension_busy=false;match result{Ok(rows)=>{self.extensions=rows;self.disk.extension_pins.retain(|id|self.extensions.iter().any(|e|&e.id==id));self.disk.extension_manifests.retain(|id,_|self.extensions.iter().any(|e|&e.id==id));if self.extensions.is_empty(){self.extension_host.take();}self.save();},Err(e)=>self.extension_status=e}self.sync();},
         Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>self.extension_status=e}self.extension_run(extensions::Operation::List);},
         Event::Shortcut(id,generation,key)=>{if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
         Event::LoginFocus(id,generation,source)=>{

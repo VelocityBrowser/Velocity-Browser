@@ -51,7 +51,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Velocity-Windows-Installer
-          path: dist/Velocity-Setup.exe
+          path: |
+            dist/Velocity-Setup.exe
+            dist/Velocity.exe
           if-no-files-found: error
   release:
     needs: build
@@ -102,16 +104,28 @@ jobs:
             $actual = if ($peeled.Count) { ($peeled[0] -split '\s+')[0] } else { ($refs[0] -split '\s+')[0] }
             if ($actual -ne $env:GITHUB_SHA) { throw "Tag $tag points to a different commit" }
           }
-          $asset = Get-Item release/Velocity-Setup.exe
-          if ($asset.Length -le 0 -or $asset.Length -gt 150MB) { throw 'Installer size is outside updater limits' }
-          # Upload to a draft first so clients never see a release without its installer.
-          gh release create $tag $asset.FullName --target $env:GITHUB_SHA --draft --title "Velocity $tag" --notes-file RELEASE-NOTES.md
+          $assets = @(Get-Item release/Velocity-Setup.exe, release/Velocity.exe)
+          foreach ($asset in $assets) {
+            if ($asset.Length -le 0 -or $asset.Length -gt 150MB) { throw "Invalid update asset size: $($asset.Name)" }
+          }
+          # Keep the installer for first-time users and legacy updaters; newer clients use Velocity.exe.
+          gh release create $tag $assets[0].FullName $assets[1].FullName --target $env:GITHUB_SHA --draft --title "Velocity $tag" --notes-file RELEASE-NOTES.md
           if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed' }
-          $expected = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          $assetJson = gh api --paginate "repos/$env:GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.tag_name == `"$tag`") | .assets[] | select(.name == `"Velocity-Setup.exe`")"
-          if ($LASTEXITCODE -ne 0) { throw 'Could not retrieve uploaded asset checksum' }
-          $remoteAsset = $assetJson | ConvertFrom-Json
-          if (!$remoteAsset -or $remoteAsset.state -ne 'uploaded' -or $remoteAsset.digest -ne "sha256:$expected" -or $remoteAsset.size -ne $asset.Length) { throw 'Uploaded asset checksum or size does not match' }
+          $pagesJson = gh api --paginate --slurp "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not retrieve uploaded asset checksums' }
+          $pages = ConvertFrom-Json -InputObject ($pagesJson -join "`n") -NoEnumerate
+          $draft = $null
+          foreach ($page in $pages) {
+            foreach ($entry in $page) {
+              if ($entry.tag_name -ceq $tag -and $entry.draft) { $draft = $entry }
+            }
+          }
+          if (!$draft) { throw 'Could not find the draft release' }
+          foreach ($asset in $assets) {
+            $expected = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+            $remote = @($draft.assets | Where-Object { $_.name -ceq $asset.Name })
+            if ($remote.Count -ne 1 -or $remote[0].state -ne 'uploaded' -or $remote[0].digest -ne "sha256:$expected" -or $remote[0].size -ne $asset.Length) { throw "Uploaded asset checksum or size does not match: $($asset.Name)" }
+          }
           gh release edit $tag --draft=false --latest
           if ($LASTEXITCODE -ne 0) { throw 'Stable release publication failed' }
           Write-Host "Published $tag. Installed Velocity browsers can now discover this update."
