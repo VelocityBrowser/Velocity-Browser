@@ -23,6 +23,11 @@ fn base_panel(url: &str) -> String { match url { SETTINGS_URL => "settings".into
 const SHELL_URL: &str = "velocityui://localhost/index.html";
 const SHELL_WINDOWS_URL: &str = "http://velocityui.localhost/index.html";
 const SHELL: &str = include_str!("../ui/index.html");
+const BRAND_PNG: &[u8] = include_bytes!("../assets/velocity.png");
+fn branded_html(html:&str)->String {
+    let logo=base64::Engine::encode(&base64::engine::general_purpose::STANDARD,BRAND_PNG);
+    html.replace("__VELOCITY_LOGO_DATA__",&logo)
+}
 const TOP: f64 = 91.;
 const DETACHED_HTML: &str = include_str!("../ui/detached.html");
 const DETACHED_URL: &str = "velocityui://localhost/detached.html";
@@ -238,7 +243,7 @@ impl App {
         let toolbar=WebViewBuilder::new_with_web_context(&mut self.chrome_context)
             .with_custom_protocol("velocityui".into(),move |_,req|{
                 let valid=req.method()==wry::http::Method::GET&&req.uri().path()=="/detached.html";
-                wry::http::Response::builder().status(if valid{200}else{404}).header("Content-Type","text/html; charset=utf-8").header("Cache-Control","no-store").body(if valid{Cow::Borrowed(DETACHED_HTML.as_bytes())}else{Cow::Borrowed(&b"Not found"[..])}).expect("static response")
+                wry::http::Response::builder().status(if valid{200}else{404}).header("Content-Type","text/html; charset=utf-8").header("Cache-Control","no-store").body(if valid{Cow::Owned(branded_html(DETACHED_HTML).into_bytes())}else{Cow::Borrowed(&b"Not found"[..])}).expect("static response")
             }).with_url(DETACHED_URL).with_bounds(Self::detached_rect(&window,true)).with_visible(true).with_focused(false)
             .with_navigation_handler(|u|detached_url(&u)||u=="about:blank")
             .with_new_window_req_handler(|_,_|NewWindowResponse::Deny)
@@ -623,7 +628,7 @@ impl App {
             Command::CursorGlow{enabled,size}=>{self.disk.settings.cursor_glow=enabled;self.disk.settings.cursor_glow_size=size.clamp(40,240);},
             Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
-            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.20"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
+            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.21"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
             Command::Navigate{text}=>self.navigate(&text), Command::Open{url}=>if allowed(&url){self.navigate(&url)}, Command::Home=>self.navigate(HOME),
             Command::Back=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_back();}}, Command::Forward=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_forward();}},
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
@@ -652,7 +657,7 @@ impl ApplicationHandler<Event> for App {
         let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true);
         #[cfg(windows)] let attrs={use winit::platform::windows::WindowAttributesExtWindows;attrs.with_taskbar_icon(icon())};
         let w=el.create_window(attrs).expect("window creation"); self.window=Some(w);
-        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.20 startup\n");
+        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.21 startup\n");
         startup_log(&self.dir, "Native window created");
         let r=self.rect(false);let p=self.proxy.clone();let p_load=self.proxy.clone();
         let log_protocol=self.dir.clone();let log_nav=self.dir.clone();let log_ipc=self.dir.clone();
@@ -664,7 +669,7 @@ impl ApplicationHandler<Event> for App {
                     .status(if valid {200} else {404})
                     .header("Content-Type", "text/html; charset=utf-8")
                     .header("Cache-Control", "no-store")
-                    .body(if valid {Cow::Borrowed(SHELL.as_bytes())} else {Cow::Borrowed(&b"Not found"[..])})
+                    .body(if valid {Cow::Owned(branded_html(SHELL).into_bytes())} else {Cow::Borrowed(&b"Not found"[..])})
                     .expect("static response")
             })
             .with_url(SHELL_URL).with_bounds(r).with_visible(true).with_focused(true)
@@ -778,3 +783,16 @@ mod cursor_settings_tests {
 }
 
 #[cfg(test)] mod speed_dial_tests{use super::*;#[test] fn defaults_and_empty_are_distinct(){let old:Disk=serde_json::from_str("{}").unwrap();assert!(old.speed_dials.is_none());assert_eq!(default_dials().len(),6);let empty:Disk=serde_json::from_str(r#"{"speed_dials":[]}"#).unwrap();assert_eq!(empty.speed_dials.unwrap().len(),0);}#[test]fn validates_links_and_colour(){assert_eq!(dial_values("Example","example.com","#FF0000").unwrap().1,"https://example.com/");assert!(dial_values("bad","javascript://example.com","#ff0000").is_err());assert!(dial_values("bad","https://user:secret@example.com","#ff0000").is_err());assert!(dial_values("bad","example.com","#💚💚").is_err());}}
+
+#[cfg(test)]
+mod branding_tests {
+    use super::*;
+    #[test] fn transparent_brand_assets_are_embedded() {
+        assert!(BRAND_PNG.starts_with(b"\x89PNG\r\n\x1a\n"));
+        assert_eq!(include_bytes!("../assets/velocity.rgba").len(),64*64*4);
+        assert_eq!(include_bytes!("../assets/velocity.rgba")[3],0);
+        assert!(branded_html(SHELL).contains("data:image/png;base64,iVBOR"));
+        assert!(branded_html(DETACHED_HTML).contains("data:image/png;base64,iVBOR"));
+        assert!(!branded_html(SHELL).contains("__VELOCITY_LOGO_DATA__"));
+    }
+}
