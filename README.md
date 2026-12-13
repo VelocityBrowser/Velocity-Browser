@@ -4,7 +4,7 @@
 
 Velocity is built in Rust and uses Microsoft Edge WebView2 (Chromium) to render websites. It focuses on giving users control over performance, appearance and their browsing experience.
 
-[**Download Velocity for Windows**](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest/download/Velocity-Setup.exe) · [Latest release](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest) · [Report an issue](https://github.com/VelocityBrowser/Velocity-Browser/issues)
+[**Download Velocity for Windows**](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest/download/Velocity.exe) · [Latest release](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest) · [Report an issue](https://github.com/VelocityBrowser/Velocity-Browser/issues)
 
 ## Latest release
 
@@ -20,11 +20,11 @@ Visit the [latest release page](https://github.com/VelocityBrowser/Velocity-Brow
 - **Extensions** — experimental support for compatible Chromium extensions.
 - **Automatic updates** — background downloads and in-place updates, with a one-click restart option.
 
-## Installation
+## Getting started
 
 Velocity supports 64-bit Windows 10 and 11 with the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
-Download `Velocity-Setup.exe` from the latest release and run the installer. Existing compatible installations can update directly from the browser.
+Download `Velocity.exe`, move it to a permanent writable folder and open it. No setup wizard is required. Keep the filename `Velocity.exe` so automatic updates work. You can create a desktop shortcut yourself. Existing compatible installations can continue to update directly from the browser. Users of older installer-only updaters can obtain the transition build from [v0.2.22](https://github.com/VelocityBrowser/Velocity-Browser/releases/tag/v0.2.22).
 
 Velocity is experimental and has not been security-audited. Current unsigned builds may display Windows publisher or security warnings.
 
