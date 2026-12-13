@@ -16,6 +16,20 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: x86_64-pc-windows-msvc
+      - name: Resolve Cargo dependencies
+        shell: pwsh
+        run: |
+          if (!(Test-Path Cargo.lock)) {
+            cargo generate-lockfile
+            if ($LASTEXITCODE -ne 0) { throw 'Cargo dependency resolution failed' }
+          }
+      - name: Restore Rust build cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          prefix-key: velocity-windows-v1
+          shared-key: x64-release
+          cache-bin: false
+          cache-on-failure: false
       - name: Check release versions
         shell: pwsh
         run: |
