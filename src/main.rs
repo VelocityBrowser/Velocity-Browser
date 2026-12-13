@@ -24,6 +24,17 @@ const SHELL_URL: &str = "velocityui://localhost/index.html";
 const SHELL_WINDOWS_URL: &str = "http://velocityui.localhost/index.html";
 const SHELL: &str = include_str!("../ui/index.html");
 const BRAND_PNG: &[u8] = include_bytes!("../assets/velocity.png");
+// Load the compiled ICO through Windows, preserving its alpha channel and AND mask.
+// Avoid the runtime RGBA-to-HICON conversion on Windows.
+#[cfg(windows)]
+fn application_icon()->Option<winit::window::Icon>{
+    use winit::platform::windows::IconExtWindows;
+    winit::window::Icon::from_resource(1,None).ok()
+}
+#[cfg(not(windows))]
+fn application_icon()->Option<winit::window::Icon>{
+    winit::window::Icon::from_rgba(include_bytes!("../assets/velocity.rgba").to_vec(),64,64).ok()
+}
 fn branded_html(html:&str)->String {
     let logo=base64::Engine::encode(&base64::engine::general_purpose::STANDARD,BRAND_PNG);
     html.replace("__VELOCITY_LOGO_DATA__",&logo)
@@ -233,8 +244,8 @@ impl App {
         }
         self.ensure(i);
         if self.tabs[i].view.is_none(){return Err("Website renderer is unavailable.".into());}
-        let icon=||winit::window::Icon::from_rgba(include_bytes!("../assets/velocity.rgba").to_vec(),64,64).ok();
-        let mut attrs=Window::default_attributes().with_title("Velocity").with_window_icon(icon()).with_inner_size(LogicalSize::new(1050.,720.)).with_min_inner_size(LogicalSize::new(480.,320.)).with_visible(false);
+        use winit::platform::windows::WindowAttributesExtWindows;
+        let mut attrs=Window::default_attributes().with_title("Velocity").with_window_icon(application_icon()).with_taskbar_icon(application_icon()).with_inner_size(LogicalSize::new(1050.,720.)).with_min_inner_size(LogicalSize::new(480.,320.)).with_visible(false);
         if has_cursor{attrs=attrs.with_position(PhysicalPosition::new(cursor.x.saturating_sub(120),cursor.y.saturating_sub(24)));}
         let window=el.create_window(attrs).map_err(|e|e.to_string())?;
         let handle=window.window_handle().map_err(|e|e.to_string())?;
@@ -628,7 +639,7 @@ impl App {
             Command::CursorGlow{enabled,size}=>{self.disk.settings.cursor_glow=enabled;self.disk.settings.cursor_glow_size=size.clamp(40,240);},
             Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
-            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.21"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
+            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.22"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
             Command::Navigate{text}=>self.navigate(&text), Command::Open{url}=>if allowed(&url){self.navigate(&url)}, Command::Home=>self.navigate(HOME),
             Command::Back=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_back();}}, Command::Forward=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_forward();}},
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
@@ -653,11 +664,10 @@ impl App {
 impl ApplicationHandler<Event> for App {
     fn resumed(&mut self, el:&ActiveEventLoop) {
         if self.window.is_some(){return;}
-        let icon = || winit::window::Icon::from_rgba(include_bytes!("../assets/velocity.rgba").to_vec(),64,64).ok();
-        let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true);
-        #[cfg(windows)] let attrs={use winit::platform::windows::WindowAttributesExtWindows;attrs.with_taskbar_icon(icon())};
+        let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(application_icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true);
+        #[cfg(windows)] let attrs={use winit::platform::windows::WindowAttributesExtWindows;attrs.with_taskbar_icon(application_icon())};
         let w=el.create_window(attrs).expect("window creation"); self.window=Some(w);
-        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.21 startup\n");
+        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.22 startup\n");
         startup_log(&self.dir, "Native window created");
         let r=self.rect(false);let p=self.proxy.clone();let p_load=self.proxy.clone();
         let log_protocol=self.dir.clone();let log_nav=self.dir.clone();let log_ipc=self.dir.clone();
@@ -787,6 +797,32 @@ mod cursor_settings_tests {
 #[cfg(test)]
 mod branding_tests {
     use super::*;
+    #[test] fn windows_icon_frames_have_transparent_corners() {
+        let ico=include_bytes!("../assets/velocity.ico");
+        let u16le=|offset:usize| u16::from_le_bytes(ico[offset..offset+2].try_into().unwrap()) as usize;
+        let u32le=|offset:usize| u32::from_le_bytes(ico[offset..offset+4].try_into().unwrap()) as usize;
+        assert_eq!(u16le(2),1);
+        let mut tested=0;
+        for frame in 0..u16le(4) {
+            let entry=6+frame*16;
+            let size=ico[entry] as usize;
+            if ![16,24,32,48,64].contains(&size){continue;}
+            let offset=u32le(entry+12);
+            assert_eq!(u32le(offset),40);
+            assert_eq!(u16le(offset+14),32);
+            for (x,y) in [(0,0),(size-1,0),(0,size-1),(size-1,size-1)] {
+                assert_eq!(ico[offset+40+(y*size+x)*4+3],0,"nontransparent icon corner at {size}px");
+                let mask=offset+40+size*size*4+y*((size+31)/32*4)+x/8;
+                assert_ne!(ico[mask] & (128>>(x%8)),0,"missing transparent AND mask at {size}px");
+            }
+            tested+=1;
+        }
+        assert_eq!(tested,5);
+    }
+    #[cfg(windows)]
+    #[test] fn embedded_native_icon_loads() {
+        assert!(application_icon().is_some(),"Windows could not load the compiled icon resource");
+    }
     #[test] fn transparent_brand_assets_are_embedded() {
         assert!(BRAND_PNG.starts_with(b"\x89PNG\r\n\x1a\n"));
         assert_eq!(include_bytes!("../assets/velocity.rgba").len(),64*64*4);
