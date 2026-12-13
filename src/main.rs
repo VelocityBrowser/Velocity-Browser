@@ -39,8 +39,8 @@ struct Easy { appearance: String, wallpaper: String, dial_position: String, dial
 impl Default for Easy { fn default() -> Self { Self { appearance:"dark".into(), wallpaper:"none".into(), dial_position:"auto".into(), dial_names:true, big_tiles:false, speed_dial:true, widgets:false } } }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
-struct Settings { auto_updates: bool, cursor_glow: bool, cursor_glow_size: u16, password_autosave: bool, general_autofill: bool, easy: Easy, search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }
-impl Default for Settings { fn default() -> Self { Self { auto_updates:true,cursor_glow:true,cursor_glow_size:110,password_autosave:false,general_autofill:false,easy: Easy::default(), search: "google".into(), restore: true, accent: "red".into(), sidebar: true, online_suggestions: true, reduce_motion: true, control: control::Control::default() } } }
+struct Settings { auto_updates: bool, cursor_glow: bool, cursor_glow_size: u16, password_autosave: bool, general_autofill: bool, vault_suggestions: bool, easy: Easy, search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }
+impl Default for Settings { fn default() -> Self { Self { auto_updates:true,cursor_glow:true,cursor_glow_size:110,password_autosave:true,general_autofill:true,vault_suggestions:true,easy: Easy::default(), search: "google".into(), restore: true, accent: "red".into(), sidebar: true, online_suggestions: true, reduce_motion: true, control: control::Control::default() } } }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct SpeedDial { id:String, title:String, url:String, colour:String }
 fn default_dials()->Vec<SpeedDial>{
@@ -63,9 +63,9 @@ struct Tab { zoom: u16, id: u64, data: SavedTab, view: Option<WebView>, generati
 impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { zoom: 100, id, data, view: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
 #[serde(tag="cmd", rename_all="snake_case")]
-enum Command { OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
+enum Command { VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
-enum Event { UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,bool), YouTubeProbe(u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
+enum Event { LoginFocus(u64,u64,String), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,bool), YouTubeProbe(u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
 struct App {
     // Webviews must be dropped before their contexts and parent window.
@@ -219,8 +219,22 @@ impl App {
         #[cfg(target_os = "windows")]
         let builder = builder.with_additional_browser_args("").with_browser_extensions_enabled(true);
         let init = format!("{PERF}\n{ADS_JS}\nwindow.__velocityAds && window.__velocityAds({});window.__velocityMotion && window.__velocityMotion({});", self.disk.settings.control.ads && self.disk.settings.control.youtube_ads, self.disk.settings.reduce_motion);
+        let focus_proxy=self.proxy.clone();
+        let last_hint=std::sync::Mutex::new(None::<Instant>);
         let result = builder
             .with_initialization_script(init)
+            .with_initialization_script(passwords::FOCUS_JS)
+            .with_ipc_handler(move |request| {
+                // Untrusted website bridge accepts only a fixed, non-secret focus hint.
+                if request.body()!="velocity-login-focus"{return;}
+                let source=request.uri().to_string();
+                if source.len()>4096||passwords::https_origin(&source).is_none(){return;}
+                if let Ok(mut last)=last_hint.lock(){
+                    if last.is_some_and(|t|t.elapsed()<Duration::from_millis(600)){return;}
+                    *last=Some(Instant::now());
+                    let _=focus_proxy.send_event(Event::LoginFocus(id,generation,source));
+                }
+            })
             .with_url("about:blank").with_bounds(r).with_visible(false).with_focused(false)
             .with_navigation_handler(|u| allowed(&u) || u == "about:blank")
             .with_document_title_changed_handler(move |title| { let _ = p1.send_event(Event::Title(id,generation,title)); })
@@ -352,9 +366,25 @@ impl App {
             std::thread::spawn(move||{let _=p.send_event(Event::UpdateDownloaded(updates::stage(&r,&dir)));});
         }
     }
+    fn vault_result(&self,message:&str){
+        if let Some(c)=&self.chrome{if let Ok(s)=serde_json::to_string(message){let _=c.evaluate_script(&format!("window.velocityVaultResult && window.velocityVaultResult({s});"));}}
+    }
+    fn vault_fill(&self,tab:u64,id:&str,origin:&str,field:&str)->Result<(),String>{
+        if !self.panel.is_empty()||tab!=self.active{return Err("Select the website tab first.".into());}
+        let t=&self.tabs[self.current()];
+        if t.loading||t.error.is_some(){return Err("Wait for the website to finish loading.".into());}
+        let v=t.view.as_ref().ok_or("The website is not loaded.")?;
+        let url=v.url().map_err(|_|"Cannot verify the current website.")?;
+        if passwords::https_origin(&url).as_deref()!=Some(origin){return Err("The website has changed. Reopen saved logins.".into());}
+        let login=self.disk.logins.iter().find(|l|l.id==id&&l.site==origin).ok_or("No matching saved login.")?;
+        let script=passwords::fill_script(login,&url,field)?;
+        let p=self.proxy.clone();let generation=t.generation;
+        v.evaluate_script_with_callback(&script,move |result|{let _=p.send_event(Event::VaultFilled(tab,generation,result.trim()=="true"));}).map_err(|_|"Could not fill the selected field.".into())
+    }
     fn action(&mut self, cmd:Command) {
         // Keystrokes and dropdown geometry do not trigger state saves or full UI redraws.
         match &cmd {
+            Command::VaultFill{tab,id,origin,field}=>{if let Err(e)=self.vault_fill(*tab,id,origin,field){self.vault_result(&e);}return;},
             Command::HistoryPage{page,query}=>{if self.panel=="history"{self.history_page=(*page).min(self.disk.history.len()/100);self.history_query=query.chars().take(200).collect();self.sync();}return;},
             Command::UpdateCheck=>{if self.update_last.is_some_and(|t|t.elapsed()<Duration::from_secs(10)){return;}self.check_updates();return;},
             Command::UpdateDownload=>{self.stage_update();return;},
@@ -415,7 +445,7 @@ impl App {
             Command::DialReset=>{self.disk.speed_dials=Some(default_dials());},
             Command::SetupOpen=>self.open_setup(),
             Command::SetupSkip=>{if self.panel=="setup"{self.finish_setup();}},
-            Command::SetupFinish{accent,appearance,search,ads,trackers,memory_mb,youtube_saver,youtube_pause_background,cursor_glow,auto_updates}=>{
+            Command::SetupFinish{accent,appearance,search,ads,trackers,memory_mb,youtube_saver,youtube_pause_background,cursor_glow,auto_updates,password_autosave,general_autofill,vault_suggestions}=>{
                 if self.panel=="setup"{
                     if ["red","purple","blue","green"].contains(&accent.as_str()){self.disk.settings.accent=accent;}
                     if ["dark","light","auto"].contains(&appearance.as_str()){self.disk.settings.easy.appearance=appearance;}
@@ -423,6 +453,7 @@ impl App {
                     self.disk.settings.control.ads=ads;self.disk.settings.control.trackers=trackers;self.disk.settings.control.memory_mb=memory_mb;
                     self.disk.settings.control.youtube_saver=youtube_saver;self.disk.settings.control.youtube_pause_background=youtube_pause_background&&youtube_saver;
                     self.disk.settings.control.normalize();self.disk.settings.cursor_glow=cursor_glow;self.disk.settings.auto_updates=auto_updates;
+                    self.disk.settings.password_autosave=password_autosave;self.disk.settings.general_autofill=general_autofill;self.disk.settings.vault_suggestions=vault_suggestions;self.configure_passwords();
                     self.filter.configure(&self.disk.settings.control);self.apply_policy();self.finish_setup();
                 }
             },
@@ -437,7 +468,7 @@ impl App {
             Command::PasswordSave{site,username,password}=>{if self.panel=="settings"{let origin=Url::parse(&site).ok().filter(|u|u.scheme()=="https"&&u.host_str().is_some()&&u.username().is_empty()&&u.password().is_none()).map(|u|u.origin().ascii_serialization());if let Some(site)=origin.filter(|_|!password.is_empty()&&password.len()<=1000&&username.len()<=300){let id=self.disk.logins.iter().find(|x|x.site==site&&x.username==username).map(|x|x.id.clone()).unwrap_or_else(||uuid::Uuid::new_v4().to_string());match passwords::save(&id,&password){Ok(())=>{self.disk.logins.retain(|x|x.id!=id);self.disk.logins.push(passwords::Login{id,site,username});self.notice="Login saved to Windows Credential Manager.".into();},Err(e)=>self.notice=format!("Could not save login: {e}")}}else{self.notice="Enter a valid HTTPS website and a nonempty password (max 1000 bytes).".into();}}},
             Command::PasswordCopy{id}=>{if self.panel=="settings"&&self.disk.logins.iter().any(|x|x.id==id){self.notice=match passwords::copy(&id){Ok(())=>"Password copied. Clear your clipboard after use.".into(),Err(e)=>format!("Copy failed: {e}")};}},
             Command::PasswordRemove{id}=>{if self.panel=="settings"&&self.disk.logins.iter().any(|x|x.id==id){match passwords::remove(&id){Ok(())=>{self.disk.logins.retain(|x|x.id!=id);self.notice="Login removed.".into();},Err(e)=>self.notice=format!("Remove failed: {e}")}}},
-            Command::PasswordOptions{autosave,autofill}=>{self.disk.settings.password_autosave=autosave;self.disk.settings.general_autofill=autofill;self.configure_passwords();},
+            Command::PasswordOptions{autosave,autofill,vault_suggestions}=>{self.disk.settings.password_autosave=autosave;self.disk.settings.general_autofill=autofill;self.disk.settings.vault_suggestions=vault_suggestions;self.configure_passwords();},
             Command::CursorGlow{enabled,size}=>{self.disk.settings.cursor_glow=enabled;self.disk.settings.cursor_glow_size=size.clamp(40,240);},
             Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
@@ -456,7 +487,7 @@ impl App {
             Command::DownloadsFolder=>{#[cfg(windows)] {if let Err(e)=std::process::Command::new("explorer.exe").arg("shell:Downloads").spawn(){startup_log(&self.dir,&format!("Downloads folder: {e}"));}}},
             Command::Downloads=>{let i=self.current();if self.tabs[i].view.is_some(){self.panel.clear();self.show(false);if let Some(v)=&self.tabs[i].view{if let Err(e)=control::downloads(v){startup_log(&self.dir,&format!("Download dialog unavailable: {e}"));}}}else{self.panel="downloads".into();self.show(false);}},
             Command::Print=>{if self.panel.is_empty(){if let Some(v)=&self.tabs[self.current()].view{let _=v.print();}}},
-            Command::HistoryPage{..}|Command::UpdateCheck|Command::UpdateDownload|Command::UpdatePreference{..}|Command::UpdateInstall|Command::ExtensionDownload{..}|Command::ExtensionCrx|Command::ExtensionRefresh|Command::ExtensionChoose|Command::ExtensionCancel|Command::ExtensionInstall|Command::ExtensionEnable{..}|Command::ExtensionRemove{..}|Command::ExtensionPin{..}|Command::ExtensionManager|Command::EasySetup{..}|Command::Overlay{..}|Command::Suggest{..}|Command::Omnibox{..}|Command::MainMenu{..}|Command::Zoom{..}|Command::Find{..}|Command::Fullscreen|Command::Exit=>{},
+            Command::VaultFill{..}|Command::HistoryPage{..}|Command::UpdateCheck|Command::UpdateDownload|Command::UpdatePreference{..}|Command::UpdateInstall|Command::ExtensionDownload{..}|Command::ExtensionCrx|Command::ExtensionRefresh|Command::ExtensionChoose|Command::ExtensionCancel|Command::ExtensionInstall|Command::ExtensionEnable{..}|Command::ExtensionRemove{..}|Command::ExtensionPin{..}|Command::ExtensionManager|Command::EasySetup{..}|Command::Overlay{..}|Command::Suggest{..}|Command::Omnibox{..}|Command::MainMenu{..}|Command::Zoom{..}|Command::Find{..}|Command::Fullscreen|Command::Exit=>{},
             Command::Settings{search,restore,accent,sidebar,online_suggestions,reduce_motion}=>{if ["google","bing","duck"].contains(&search.as_str()){self.disk.settings.search=search;}if ["red","purple","blue","green"].contains(&accent.as_str()){self.disk.settings.accent=accent;}self.disk.settings.restore=restore;self.disk.settings.sidebar=sidebar;self.disk.settings.online_suggestions=online_suggestions;self.set_motion(reduce_motion);self.resize();},
             Command::CloseOthers{id}=>{if self.index(id).is_some(){let ids:Vec<_>=self.tabs.iter().filter(|t|t.id!=id&&!t.data.pinned).map(|t|t.id).collect();self.select(id);for other in ids{self.close(other);}}},
         }
@@ -514,6 +545,20 @@ impl ApplicationHandler<Event> for App {
         Event::ExtensionList(result)=>{self.extension_busy=false;match result{Ok(rows)=>{self.extensions=rows;self.disk.extension_pins.retain(|id|self.extensions.iter().any(|e|&e.id==id));self.disk.extension_manifests.retain(|id,_|self.extensions.iter().any(|e|&e.id==id));self.save();},Err(e)=>self.extension_status=e}self.sync();},
         Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>self.extension_status=e}self.extension_run(extensions::Operation::List);},
         Event::Shortcut(id,generation,key)=>{if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
+        Event::LoginFocus(id,generation,source)=>{
+            if self.disk.settings.vault_suggestions && self.panel.is_empty() && id==self.active{
+                let t=&self.tabs[self.current()];
+                if t.generation==generation&&!t.loading&&t.error.is_none(){
+                    if let Some(origin)=passwords::https_origin(&source){
+                        let matches=t.view.as_ref().and_then(|v|v.url().ok()).and_then(|u|passwords::https_origin(&u)).as_deref()==Some(origin.as_str());
+                        if matches&&self.disk.logins.iter().any(|l|l.site==origin){
+                            if let Some(c)=&self.chrome{let site=serde_json::to_string(&origin).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityLoginFocus && window.velocityLoginFocus({id},{site});"));}
+                        }
+                    }
+                }
+            }
+        },
+        Event::VaultFilled(id,generation,ok)=>{if id==self.active&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){self.vault_result(if ok{"Field filled. Review the form before signing in."}else{"No single matching empty sign-in field found. Click the correct field and try again."});}},
         Event::FindResult(request,found)=>{if let Some(c)=&self.chrome {let _=c.evaluate_script(&format!("window.velocityFindResult && window.velocityFindResult({request},{found});"));}},
         Event::Ui(Command::Exit)=>{self.save();el.exit();},
         Event::Usage(usage)=>{if self.ready&&updates::repo().is_some()&&self.update_last.is_some_and(|t|t.elapsed()>=Duration::from_secs(21600)){self.check_updates();}self.usage=usage;self.apply_policy();let (ads,trackers)=self.filter.counts();if let Some(v)=&self.chrome{let d=serde_json::json!({"usage":usage,"ads":ads,"trackers":trackers,"filter_errors":self.filter_errors});let _=v.evaluate_script(&format!("window.velocityUsage && window.velocityUsage({d});"));}},
