@@ -49,7 +49,7 @@ impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { zoom: 100, id, data,
 #[serde(tag="cmd", rename_all="snake_case")]
 enum Command { ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
-enum Event { UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
+enum Event { UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,bool), YouTubeProbe(u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
 struct App {
     // Webviews must be dropped before their contexts and parent window.
@@ -179,7 +179,7 @@ impl App {
         self.layer();
         self.sync();
     }
-    fn select(&mut self,id:u64) { if self.index(id).is_some() { self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear(); if id!=self.active {let old=self.current();self.tabs[old].last_active=Instant::now();self.active=id;}let i=self.current();self.tabs[i].last_active=Instant::now(); self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
+    fn select(&mut self,id:u64) { if self.index(id).is_some() { self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear(); if id!=self.active {let old=self.current();self.tabs[old].last_active=Instant::now();self.active=id;}let i=self.current();self.tabs[i].last_active=Instant::now();self.tabs[i].last_probe=None; self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
     fn new_tab(&mut self, url: String) { if self.tabs.len() >= 200 { self.notice="Tab limit reached (200).".into(); return; } let mut d=SavedTab::home(); if url != HOME { d.title=if url==SETTINGS_URL {"Settings".into()} else {url.clone()}; d.url=url; } let id=self.insert(d); self.select(id); }
     fn close(&mut self,id:u64) { if let Some(i)=self.index(id) { let t=self.tabs.remove(i); self.closed.push_front(t.data); self.closed.truncate(30); if self.tabs.is_empty() { self.active=self.insert(SavedTab::home()); } else if id==self.active { self.active=self.tabs[i.min(self.tabs.len()-1)].id;let a=self.current();self.tabs[a].last_active=Instant::now(); } self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
     fn open_settings(&mut self) {
@@ -201,6 +201,24 @@ impl App {
         let pressure=self.usage.available && c.memory_mb>0 && self.usage.memory_mb>u64::from(c.memory_mb);
         for t in &mut self.tabs {
             let Some(v)=&t.view else{continue};
+            let youtube = c.youtube_saver && t.id!=self.active && !t.data.pinned && !t.loading && control::youtube_video_site(&t.data.url);
+            if youtube {
+                if t.sleeping || t.pending {control::resume(v);t.sleeping=false;continue;}
+                let idle=t.last_active.elapsed();
+                let quiet=control::quiet(v);
+                let low=quiet && c.low(idle,pressure);
+                if low!=t.low{control::low(v,low);t.low=low;}
+                if c.youtube_due(idle,pressure) && (quiet || c.youtube_pause_background) && t.last_probe.is_none_or(|x|x.elapsed()>=Duration::from_secs(5)) {
+                    if let Ok(url)=v.url(){if control::youtube_video_site(&url){
+                        t.last_probe=Some(Instant::now());let p=self.proxy.clone();let id=t.id;let gen=t.generation;
+                        let js=if c.youtube_pause_background {
+                            "(()=>{if(!document.hidden)return false;for(const v of document.querySelectorAll('video,audio')){if(!v.srcObject)v.pause();}return Boolean(window.__velocityCanSleep && window.__velocityCanSleep());})()"
+                        }else{"Boolean(document.hidden && window.__velocityCanSleep && window.__velocityCanSleep())"};
+                        let _=v.evaluate_script_with_callback(js,move |s|{let _=p.send_event(Event::YouTubeProbe(id,gen,url.clone(),s.trim()=="true"));});
+                    }}
+                }
+                continue;
+            }
             let eligible=t.id!=self.active && !t.data.pinned && !t.loading && !control::protected_site(&t.data.url);
             if !eligible || c.sleep_minutes==0 {if t.sleeping || t.pending {control::resume(v);changed|=t.sleeping;t.sleeping=false;}}
             if t.sleeping || t.pending {continue;}
@@ -215,6 +233,18 @@ impl App {
             }
         }
         if changed {self.sync();}
+    }
+    fn finish_youtube_probe(&mut self,id:u64,generation:u64,url:String,safe:bool) {
+        if !safe || id==self.active{return;}
+        let Some(i)=self.index(id) else{return;};let c=&self.disk.settings.control;
+        let pressure=self.usage.available && c.memory_mb>0 && self.usage.memory_mb>u64::from(c.memory_mb);
+        let t=&mut self.tabs[i];
+        if t.generation!=generation || t.pending || t.sleeping || t.data.pinned || t.loading || !c.youtube_due(t.last_active.elapsed(),pressure){return;}
+        let Some(v)=&t.view else{return;};
+        if !control::youtube_video_site(&url) || v.url().ok().as_deref()!=Some(url.as_str()) || !control::quiet(v){return;}
+        // Save the live URL (including YouTube SPA navigation) before releasing the native view.
+        t.data.url=url;t.view.take();t.generation=0;t.loading=false;t.back=false;t.forward=false;t.sleeping=false;t.pending=false;t.low=false;t.last_probe=None;
+        self.save();self.sync();
     }
     fn finish_probe(&mut self,id:u64,generation:u64,safe:bool) {
         if !safe || id==self.active{return;}let Some(i)=self.index(id) else{return};let t=&mut self.tabs[i];
@@ -372,6 +402,7 @@ impl ApplicationHandler<Event> for App {
         Event::Ui(Command::Exit)=>{self.save();el.exit();},
         Event::Usage(usage)=>{if self.ready&&updates::repo().is_some()&&self.update_last.is_some_and(|t|t.elapsed()>=Duration::from_secs(21600)){self.check_updates();}self.usage=usage;self.apply_policy();let (ads,trackers)=self.filter.counts();if let Some(v)=&self.chrome{let d=serde_json::json!({"usage":usage,"ads":ads,"trackers":trackers,"filter_errors":self.filter_errors});let _=v.evaluate_script(&format!("window.velocityUsage && window.velocityUsage({d});"));}},
         Event::SleepProbe(id,generation,safe)=>self.finish_probe(id,generation,safe),
+        Event::YouTubeProbe(id,generation,url,safe)=>self.finish_youtube_probe(id,generation,url,safe),
         Event::SuspendDone(id,generation)=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];if t.generation==generation {t.pending=false;if let Some(v)=&t.view {if id==self.active || t.data.pinned || self.disk.settings.control.sleep_minutes==0{control::resume(v);t.sleeping=false;}else{t.sleeping=control::suspended(v);}}}}self.sync();},
         Event::Ui(c)=>self.action(c),
         Event::Suggestions(id, query, suggestions)=>{if self.omnibox && self.disk.settings.online_suggestions && self.disk.settings.search=="google" {if let Some(c)=&self.chrome {let payload=serde_json::json!({"id":id,"query":query,"items":suggestions});let _=c.evaluate_script(&format!("window.velocitySuggestions && window.velocitySuggestions({payload});"));}}},
