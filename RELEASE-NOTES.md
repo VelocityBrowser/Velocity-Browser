@@ -1,8 +1,9 @@
-# Velocity 0.2.21
+# Velocity 0.2.22
 
-## Updated branding
-- Use the new rounded red Velocity icon with transparent outer edges in the Windows executable, taskbar, window icons, installer and desktop or Start menu shortcuts.
-- Use the matching artwork in browser menus, startup and new-tab pages, detached-window navigation and the official website/favicon.
-- Windows icon sizes are generated with transparency; the original design is preserved in resized assets. Existing installations can receive the new executable through the automatic updater. Windows may cache old shortcut icons until Explorer refreshes them.
+## Windows application icon
+- Load the existing transparent multi-size ICO directly from the executable's native Windows icon resource instead of converting raw RGBA pixels at runtime.
+- Apply the native icon to the title bar and taskbar for both main and detached windows.
+- Add regression checks for small icon frame alpha values, transparency masks and Windows resource loading.
+- The approved logo artwork, website branding, update mechanism and existing browser data are unchanged.
 
-Browser features and previous improvements remain unchanged. Code signing is pending SignPath approval.
+Windows taskbar rendering still requires visual confirmation on a running installation.
