@@ -208,7 +208,7 @@ impl App {
     }
     fn ready_update_message(&self)->String {
         if self.disk.settings.auto_updates && self.update_release.as_ref().is_some_and(|r|r.direct) {
-            "Update ready. It will apply automatically when you close Velocity.".into()
+            "Update ready. Restart now or close Velocity to apply it automatically.".into()
         } else {"Update ready. Restart when convenient.".into()}
     }
     fn sync(&self) {
@@ -504,7 +504,7 @@ impl App {
             Command::CursorGlow{enabled,size}=>{self.disk.settings.cursor_glow=enabled;self.disk.settings.cursor_glow_size=size.clamp(40,240);},
             Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
-            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.18"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
+            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.19"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
             Command::Navigate{text}=>self.navigate(&text), Command::Open{url}=>if allowed(&url){self.navigate(&url)}, Command::Home=>self.navigate(HOME),
             Command::Back=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_back();}}, Command::Forward=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_forward();}},
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
@@ -533,7 +533,7 @@ impl ApplicationHandler<Event> for App {
         let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true);
         #[cfg(windows)] let attrs={use winit::platform::windows::WindowAttributesExtWindows;attrs.with_taskbar_icon(icon())};
         let w=el.create_window(attrs).expect("window creation"); self.window=Some(w);
-        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.18 startup\n");
+        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.19 startup\n");
         startup_log(&self.dir, "Native window created");
         let r=self.rect(false);let p=self.proxy.clone();let p_load=self.proxy.clone();
         let log_protocol=self.dir.clone();let log_nav=self.dir.clone();let log_ipc=self.dir.clone();
