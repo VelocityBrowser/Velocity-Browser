@@ -18,9 +18,11 @@
 (()=>{
   if (typeof window.__velocityCanSleep === 'function') return;
   let edited=false, mediaAccess=false;
-  document.addEventListener('input',e=>{if(e.isTrusted&&e.target?.matches?.('input,textarea,select,[contenteditable], [contenteditable] *'))edited=true;},true);
+  document.addEventListener('input',e=>{if(e.isTrusted)edited=true;},true);
+  document.addEventListener('change',e=>{if(e.isTrusted)edited=true;},true);
+  document.addEventListener('submit',()=>{edited=true;},true);
   // Observe calls to capture APIs without changing their return values. If wrapping is unavailable,
   // mark this page conservatively when it already exposes live media in the DOM.
   try{const devices=navigator.mediaDevices;for(const name of ['getUserMedia','getDisplayMedia']){const original=devices?.[name];if(typeof original==='function'){devices[name]=function(...args){mediaAccess=true;return Reflect.apply(original,this,args);};}}}catch{}
-  window.__velocityCanSleep=()=>!edited&&!mediaAccess&&!document.querySelector('iframe[src*="meet.google.com"],iframe[src*="zoom.us"],iframe[src*="youtube.com"],iframe[src*="player.vimeo.com"]')&&![...document.querySelectorAll('video,audio')].some(v=>!v.paused&&!v.ended||v.srcObject);
+  window.__velocityCanSleep=()=>!edited&&!mediaAccess&&!document.querySelector('iframe, [contenteditable="true"], canvas, input[type="file"]')&&![...document.querySelectorAll('video,audio')].some(v=>!v.paused&&!v.ended||v.srcObject);
 })();
