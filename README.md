@@ -1,3 +1,17 @@
+# Velocity Browser
+
+Velocity is an experimental Windows browser built in Rust using Microsoft WebView2, with tab management, local browser migration, memory-saving controls and in-app updates.
+
+- [Download the latest release](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest)
+- [Proposed MIT licence](LICENSE)
+- [Code signing policy](CODE-SIGNING.md) — SignPath approval is not yet granted.
+- [Privacy notice](PRIVACY.md)
+- [Build and release instructions](PUBLISHING.md)
+
+Third-party components retain their respective licences. The experimental browser has not been security-audited.
+
+---
+
 # Velocity 0.2.13 — Red icon and faster release builds
 
 The approved red V is embedded in the executable, taskbar and installer. GitHub Actions now caches Rust dependencies and uses the same optimized profile for tests and packaging. The first build populates the cache; later builds may be faster. See `UPDATE-TO-0.2.13.md` and `PUBLISHING.md`.
