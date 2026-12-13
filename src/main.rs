@@ -24,6 +24,10 @@ const SHELL_URL: &str = "velocityui://localhost/index.html";
 const SHELL_WINDOWS_URL: &str = "http://velocityui.localhost/index.html";
 const SHELL: &str = include_str!("../ui/index.html");
 const TOP: f64 = 91.;
+const DETACHED_HTML: &str = include_str!("../ui/detached.html");
+const DETACHED_URL: &str = "velocityui://localhost/detached.html";
+fn detached_url(s:&str)->bool{s==DETACHED_URL||s=="http://velocityui.localhost/detached.html"}
+const DETACHED_TOP:f64=48.;
 const SIDE: f64 = 57.;
 const ADS_JS: &str = include_str!("../ui/adblock.js");
 const PERF: &str = include_str!("../ui/performance.js");
@@ -63,13 +67,17 @@ struct Tab { zoom: u16, id: u64, data: SavedTab, view: Option<WebView>, generati
 impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { zoom: 100, id, data, view: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
 #[serde(tag="cmd", rename_all="snake_case")]
-enum Command { VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
+enum Command { VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
-enum Event { LoginFocus(u64,u64,String), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,bool), YouTubeProbe(u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
+enum Event { DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,bool), YouTubeProbe(u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
+#[derive(Debug,Deserialize)]
+#[serde(tag="cmd",rename_all="snake_case")]
+enum DetachedCommand { Ready, Back, Forward, Reload, Navigate{text:String}, Return }
+struct DetachedWindow { toolbar:WebView, window:Window }
 struct App {
     // Webviews must be dropped before their contexts and parent window.
-    tabs: Vec<Tab>, chrome: Option<WebView>, extension_host: Option<WebView>, context: WebContext, chrome_context: WebContext, window: Option<Window>,
+    tabs: Vec<Tab>, detached: std::collections::HashMap<u64,DetachedWindow>, chrome: Option<WebView>, extension_host: Option<WebView>, context: WebContext, chrome_context: WebContext, window: Option<Window>,
     proxy: EventLoopProxy<Event>, dir: PathBuf, disk: Disk, active: u64, next: u64, ready: bool,
     panel: String, closed: VecDeque<SavedTab>, notice: String,
     filter: control::Filter, usage: control::Usage, filter_errors: u64,
@@ -147,7 +155,7 @@ impl App {
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
         let suggest_tx = suggestion_worker(proxy.clone());
         control::monitor(proxy.clone());
-        let mut app = Self { source_profiles:browser_import::detect_profiles(),history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], chrome: None, extension_host:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false, context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, panel: String::new(), closed: VecDeque::new(), notice: String::new(), main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
+        let mut app = Self { source_profiles:browser_import::detect_profiles(),history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false, context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, panel: String::new(), closed: VecDeque::new(), notice: String::new(), main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
         let restore = if app.disk.settings.restore { app.disk.tabs.clone() } else { vec![] };
         for tab in restore.into_iter().take(200) { if internal(&tab.url) || allowed(&tab.url) { app.insert(tab); } }
         if app.tabs.is_empty() { app.insert(SavedTab::home()); }
@@ -181,7 +189,108 @@ impl App {
     }
     fn set_omnibox(&mut self, open: bool) { self.omnibox=open; }
     fn set_main_menu(&mut self, open: bool) { self.main_menu=open; }
-    fn resize(&self) { if let Some(c) = &self.chrome { let _ = c.set_bounds(self.rect(false)); } let r = self.rect(true); for t in &self.tabs { if let Some(v) = &t.view { let _ = v.set_bounds(r); } } self.layer(); }
+    fn resize(&self) { if let Some(c) = &self.chrome { let _ = c.set_bounds(self.rect(false)); } let r = self.rect(true); for t in &self.tabs { if !self.detached.contains_key(&t.id){if let Some(v) = &t.view { let _ = v.set_bounds(r); }} } self.layer(); }
+    fn sync_detached(&self){
+        for (id,d) in &self.detached {
+            if let Some(i)=self.index(*id){let t=&self.tabs[i];
+                d.window.set_title(&format!("{} — Velocity",t.data.title));
+                let data=serde_json::json!({"url":t.data.url,"back":t.back,"forward":t.forward});
+                let _=d.toolbar.evaluate_script(&format!("window.velocityDetached && window.velocityDetached({data});"));
+            }
+        }
+    }
+    fn detached_rect(w:&Window,toolbar:bool)->Rect{
+        let size=w.inner_size();let top=(DETACHED_TOP*w.scale_factor()).round() as u32;
+        Rect{position:PhysicalPosition::new(0,if toolbar{0}else{top as i32}).into(),size:PhysicalSize::new(size.width.max(1),if toolbar{top.min(size.height).max(1)}else{size.height.saturating_sub(top).max(1)}).into()}
+    }
+    fn resize_detached(&self,id:u64){
+        if let (Some(d),Some(i))=(self.detached.get(&id),self.index(id)){
+            let _=d.toolbar.set_bounds(Self::detached_rect(&d.window,true));
+            if let Some(v)=&self.tabs[i].view{let _=v.set_bounds(Self::detached_rect(&d.window,false));}
+        }
+    }
+    #[cfg(windows)]
+    fn detach_tab(&mut self,el:&ActiveEventLoop,id:u64,drag:bool)->Result<(),String>{
+        use wry::{WebViewExtWindows,raw_window_handle::{HasWindowHandle,RawWindowHandle}};
+        use windows::Win32::{Foundation::POINT,UI::WindowsAndMessaging::GetCursorPos};
+        if self.detached.contains_key(&id){return Ok(());}
+        let i=self.index(id).ok_or("Tab no longer exists.")?;
+        if !allowed(&self.tabs[i].data.url){return if drag{Ok(())}else{Err("Open a website before moving this tab into a new window.".into())};}
+        if self.detached.len()>=12{return Err("Close a detached window before opening another.".into());}
+        let main=self.window.as_ref().ok_or("Main window not ready.")?;
+        let mut cursor=POINT::default();
+        let has_cursor=unsafe{GetCursorPos(&mut cursor)}.is_ok();
+        if drag {
+            if !has_cursor{return Ok(());}
+            let origin=main.inner_position().map_err(|e|e.to_string())?;let size=main.inner_size();let scale=main.scale_factor();
+            let x=i64::from(cursor.x)-i64::from(origin.x);let y=i64::from(cursor.y)-i64::from(origin.y);let pad=(24.*scale).round() as i64;
+            if x>=-pad && x<=i64::from(size.width)+pad && y>=-pad && y<=(45.*scale).round() as i64+pad{return Ok(());}
+        }
+        self.ensure(i);
+        if self.tabs[i].view.is_none(){return Err("Website renderer is unavailable.".into());}
+        let icon=||winit::window::Icon::from_rgba(include_bytes!("../assets/velocity.rgba").to_vec(),64,64).ok();
+        let mut attrs=Window::default_attributes().with_title("Velocity").with_window_icon(icon()).with_inner_size(LogicalSize::new(1050.,720.)).with_min_inner_size(LogicalSize::new(480.,320.)).with_visible(false);
+        if has_cursor{attrs=attrs.with_position(PhysicalPosition::new(cursor.x.saturating_sub(120),cursor.y.saturating_sub(24)));}
+        let window=el.create_window(attrs).map_err(|e|e.to_string())?;
+        let handle=window.window_handle().map_err(|e|e.to_string())?;
+        let RawWindowHandle::Win32(hwnd)=handle.as_raw() else{return Err("Unsupported window handle.".into());};
+        let p=self.proxy.clone();
+        let toolbar=WebViewBuilder::new_with_web_context(&mut self.chrome_context)
+            .with_custom_protocol("velocityui".into(),move |_,req|{
+                let valid=req.method()==wry::http::Method::GET&&req.uri().path()=="/detached.html";
+                wry::http::Response::builder().status(if valid{200}else{404}).header("Content-Type","text/html; charset=utf-8").header("Cache-Control","no-store").body(if valid{Cow::Borrowed(DETACHED_HTML.as_bytes())}else{Cow::Borrowed(&b"Not found"[..])}).expect("static response")
+            }).with_url(DETACHED_URL).with_bounds(Self::detached_rect(&window,true)).with_visible(true).with_focused(false)
+            .with_navigation_handler(|u|detached_url(&u)||u=="about:blank")
+            .with_new_window_req_handler(|_,_|NewWindowResponse::Deny)
+            .with_ipc_handler(move |req|{if detached_url(&req.uri().to_string())&&req.body().len()<8192{if let Ok(cmd)=serde_json::from_str::<DetachedCommand>(req.body()){let _=p.send_event(Event::DetachedUi(id,cmd));}}})
+            .build_as_child(&window).map_err(|e|e.to_string())?;
+        let t=&mut self.tabs[i];
+        let v=t.view.as_ref().ok_or("Website renderer is unavailable.")?;
+        v.reparent(hwnd.hwnd.get()).map_err(|e|e.to_string())?;
+        control::resume(v);control::low(v,false);t.sleeping=false;t.pending=false;t.low=false;t.last_active=Instant::now();t.last_probe=None;
+        let _=v.set_bounds(Self::detached_rect(&window,false));let _=v.set_visible(true);
+        self.detached.insert(id,DetachedWindow{toolbar,window});
+        if id==self.active{
+            let other=self.tabs.iter().find(|t|!self.detached.contains_key(&t.id)).map(|t|t.id);
+            self.active=match other{Some(id)=>id,None=>self.insert(SavedTab::home())};
+            self.panel=base_panel(&self.tabs[self.current()].data.url);
+        }
+        self.show(false);self.save();self.sync();
+        if let Some(d)=self.detached.get(&id){d.window.set_visible(true);d.window.focus_window();}
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    fn detach_tab(&mut self,_:&ActiveEventLoop,_:u64,_:bool)->Result<(),String>{Err("Detached tabs currently require Windows.".into())}
+    #[cfg(windows)]
+    fn return_tab(&mut self,id:u64)->Result<(),String>{
+        use wry::{WebViewExtWindows,raw_window_handle::{HasWindowHandle,RawWindowHandle}};
+        let i=self.index(id).ok_or("Tab no longer exists.")?;
+        let main=self.window.as_ref().ok_or("Main window not ready.")?;
+        let handle=main.window_handle().map_err(|e|e.to_string())?;
+        let RawWindowHandle::Win32(hwnd)=handle.as_raw() else{return Err("Unsupported window handle.".into());};
+        self.tabs[i].view.as_ref().ok_or("Website renderer unavailable.")?.reparent(hwnd.hwnd.get()).map_err(|e|e.to_string())?;
+        self.detached.remove(&id);
+        self.select(id);self.resize();self.save();self.sync();
+        if let Some(w)=&self.window{w.focus_window();}
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    fn return_tab(&mut self,_:u64)->Result<(),String>{Err("Detached tabs currently require Windows.".into())}
+    fn detached_action(&mut self,id:u64,cmd:DetachedCommand){
+        if !self.detached.contains_key(&id){return;}
+        if matches!(&cmd,DetachedCommand::Return){if let Err(e)=self.return_tab(id){self.notice=e;self.sync();}return;}
+        if let Some(i)=self.index(id){
+            if let Some(v)=&self.tabs[i].view{match cmd{
+                DetachedCommand::Ready=>{},
+                DetachedCommand::Back=>{let _=v.go_back();},
+                DetachedCommand::Forward=>{let _=v.go_forward();},
+                DetachedCommand::Reload=>{let _=v.reload();},
+                DetachedCommand::Navigate{text}=>{if let Some(url)=target(&text,&self.disk.settings.search).filter(|u|allowed(u)){let _=v.load_url(&url);}},
+                DetachedCommand::Return=>{},
+            }}
+        }
+        self.sync_detached();
+    }
     fn save(&mut self) { let _=self.save_checked(); }
     fn save_checked(&mut self)->bool {
         self.disk.active = self.current(); self.disk.tabs = self.tabs.iter().map(|t| t.data.clone()).collect();
@@ -214,7 +323,8 @@ impl App {
     fn sync(&self) {
         if !self.ready { return; }
         let Some(c) = &self.chrome else { return; };
-        let tabs: Vec<_> = self.tabs.iter().map(|t| serde_json::json!({"id":t.id,"zoom":t.zoom,"url":t.data.url,"title":t.data.title,"pinned":t.data.pinned,"loading":t.loading,"sleeping":t.sleeping || (t.view.is_none() && !internal(&t.data.url)),"suspended":t.sleeping,"back":t.back,"forward":t.forward,"error":t.error})).collect();
+        self.sync_detached();
+        let tabs: Vec<_> = self.tabs.iter().filter(|t|!self.detached.contains_key(&t.id)).map(|t| serde_json::json!({"id":t.id,"zoom":t.zoom,"url":t.data.url,"title":t.data.title,"pinned":t.data.pinned,"loading":t.loading,"sleeping":t.sleeping || (t.view.is_none() && !internal(&t.data.url)),"suspended":t.sleeping,"back":t.back,"forward":t.forward,"error":t.error})).collect();
         let (ads,trackers)=self.filter.counts();
         let mut history_total=0usize;
         let mut history_rows=Vec::new();
@@ -267,14 +377,14 @@ impl App {
     fn show(&mut self, focus: bool) {
         let i = self.current();
         if self.panel.is_empty() { self.ensure(i); }
-        for t in &mut self.tabs { if let Some(v) = &t.view { let visible = t.id == self.active && self.panel.is_empty(); if t.id==self.active {if t.sleeping || t.pending {control::resume(v);t.sleeping=false;}if t.low {control::low(v,false);t.low=false;}} let _ = v.set_visible(visible); if visible {let _=v.evaluate_script(&format!("window.__velocityAds && window.__velocityAds({});window.__velocityMotion && window.__velocityMotion({});",self.disk.settings.control.ads && self.disk.settings.control.youtube_ads,self.disk.settings.reduce_motion));} if visible && focus { let _ = v.focus(); } } }
+        for t in &mut self.tabs { if self.detached.contains_key(&t.id){continue;} if let Some(v) = &t.view { let visible = t.id == self.active && self.panel.is_empty(); if t.id==self.active {if t.sleeping || t.pending {control::resume(v);t.sleeping=false;}if t.low {control::low(v,false);t.low=false;}} let _ = v.set_visible(visible); if visible {let _=v.evaluate_script(&format!("window.__velocityAds && window.__velocityAds({});window.__velocityMotion && window.__velocityMotion({});",self.disk.settings.control.ads && self.disk.settings.control.youtube_ads,self.disk.settings.reduce_motion));} if visible && focus { let _ = v.focus(); } } }
         if focus && (!self.panel.is_empty() || self.tabs[i].view.is_none()) { if let Some(c) = &self.chrome { let _ = c.focus(); } }
         self.layer();
         self.sync();
     }
-    fn select(&mut self,id:u64) { if self.index(id).is_some() { self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear(); if id!=self.active {let old=self.current();self.tabs[old].last_active=Instant::now();self.active=id;}let i=self.current();self.tabs[i].last_active=Instant::now();self.tabs[i].last_probe=None; self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
+    fn select(&mut self,id:u64) { if let Some(d)=self.detached.get(&id){d.window.focus_window();return;} if self.index(id).is_some() { self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear(); if id!=self.active {let old=self.current();self.tabs[old].last_active=Instant::now();self.active=id;}let i=self.current();self.tabs[i].last_active=Instant::now();self.tabs[i].last_probe=None; self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
     fn new_tab(&mut self, url: String) { if self.tabs.len() >= 200 { self.notice="Tab limit reached (200).".into(); return; } let mut d=SavedTab::home(); if url != HOME { d.title=match url.as_str(){SETTINGS_URL=>"Settings".into(),SETUP_URL=>"Welcome to Velocity".into(),_=>url.clone()}; d.url=url; } let id=self.insert(d); self.select(id); }
-    fn close(&mut self,id:u64) { if let Some(i)=self.index(id) { let t=self.tabs.remove(i); self.closed.push_front(t.data); self.closed.truncate(30); if self.tabs.is_empty() { self.active=self.insert(SavedTab::home()); } else if id==self.active { self.active=self.tabs[i.min(self.tabs.len()-1)].id;let a=self.current();self.tabs[a].last_active=Instant::now(); } self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
+    fn close(&mut self,id:u64) { if let Some(i)=self.index(id) { let t=self.tabs.remove(i); self.closed.push_front(t.data.clone()); self.closed.truncate(30); drop(t); self.detached.remove(&id); if !self.tabs.iter().any(|t|!self.detached.contains_key(&t.id)) { self.active=self.insert(SavedTab::home()); } else if id==self.active { self.active=self.tabs.iter().skip(i).chain(self.tabs.iter().take(i)).find(|t|!self.detached.contains_key(&t.id)).unwrap().id;let a=self.current();self.tabs[a].last_active=Instant::now(); } self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
     fn open_settings(&mut self) {
         if let Some(id)=self.tabs.iter().find(|t| t.data.url==SETTINGS_URL).map(|t|t.id) { self.select(id); } else { self.new_tab(SETTINGS_URL.into()); }
     }
@@ -307,6 +417,7 @@ impl App {
         let c=&self.disk.settings.control;
         let pressure=self.usage.available && c.memory_mb>0 && self.usage.memory_mb>u64::from(c.memory_mb);
         for t in &mut self.tabs {
+            if self.detached.contains_key(&t.id){continue;}
             let Some(v)=&t.view else{continue};
             let youtube = c.youtube_saver && t.id!=self.active && !t.data.pinned && !t.loading && control::youtube_video_site(&t.data.url);
             if youtube {
@@ -343,7 +454,7 @@ impl App {
         if changed {self.sync();}
     }
     fn finish_youtube_probe(&mut self,id:u64,generation:u64,url:String,safe:bool) {
-        if !safe || id==self.active{return;}
+        if !safe || id==self.active||self.detached.contains_key(&id){return;}
         let Some(i)=self.index(id) else{return;};let c=&self.disk.settings.control;
         let pressure=self.usage.available && c.memory_mb>0 && self.usage.memory_mb>u64::from(c.memory_mb);
         let t=&mut self.tabs[i];
@@ -355,7 +466,7 @@ impl App {
         self.save();self.sync();
     }
     fn finish_probe(&mut self,id:u64,generation:u64,safe:bool) {
-        if !safe || id==self.active{return;}let Some(i)=self.index(id) else{return};let t=&mut self.tabs[i];
+        if !safe || id==self.active||self.detached.contains_key(&id){return;}let Some(i)=self.index(id) else{return};let t=&mut self.tabs[i];
         let c=&self.disk.settings.control;
         let pressure=self.usage.available && c.memory_mb>0 && self.usage.memory_mb>u64::from(c.memory_mb);
         let idle=t.last_active.elapsed();
@@ -504,7 +615,7 @@ impl App {
             Command::CursorGlow{enabled,size}=>{self.disk.settings.cursor_glow=enabled;self.disk.settings.cursor_glow_size=size.clamp(40,240);},
             Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
-            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.19"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
+            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.20"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
             Command::Navigate{text}=>self.navigate(&text), Command::Open{url}=>if allowed(&url){self.navigate(&url)}, Command::Home=>self.navigate(HOME),
             Command::Back=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_back();}}, Command::Forward=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_forward();}},
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
@@ -512,16 +623,16 @@ impl App {
             Command::Bookmark=>{let d=self.tabs[self.current()].data.clone();if allowed(&d.url){if let Some(i)=self.disk.bookmarks.iter().position(|b|b.url==d.url){self.disk.bookmarks.remove(i);self.notice="Bookmark removed".into();}else{self.disk.bookmarks.insert(0,Entry{url:d.url,title:d.title});self.notice="Bookmark saved".into();}}},
             Command::RemoveBookmark{url}=>self.disk.bookmarks.retain(|b|b.url!=url), Command::ClearHistory=>{self.disk.history.clear();self.history_page=0;self.history_query.clear();},
             Command::Panel{name}=>{if name=="settings"{self.open_settings();}else if ["history","bookmarks","performance","about","downloads"].contains(&name.as_str()){if self.panel==name{self.panel=base_panel(&self.tabs[self.current()].data.url);}else{if name=="history"{self.history_page=0;self.history_query.clear();}self.panel=name;}self.show(false);}else if name==""{self.panel=base_panel(&self.tabs[self.current()].data.url);self.show(false);}},
-            Command::Sleep=>{let mut n=0;for t in &mut self.tabs{if t.id!=self.active && !t.data.pinned && t.view.as_ref().is_some_and(control::quiet) && !control::protected_site(&t.data.url) && t.view.take().is_some(){t.generation=0;t.loading=false;t.back=false;t.forward=false;t.sleeping=false;t.pending=false;t.low=false;n+=1;}}self.notice=format!("Unloaded {n} inactive tab(s)." );},
+            Command::Sleep=>{let mut n=0;for t in &mut self.tabs{if t.id!=self.active && !self.detached.contains_key(&t.id) && !t.data.pinned && t.view.as_ref().is_some_and(control::quiet) && !control::protected_site(&t.data.url) && t.view.take().is_some(){t.generation=0;t.loading=false;t.back=false;t.forward=false;t.sleeping=false;t.pending=false;t.low=false;n+=1;}}self.notice=format!("Unloaded {n} inactive tab(s)." );},
             Command::Pin{id}=>{if let Some(i)=self.index(id){self.tabs[i].data.pinned=!self.tabs[i].data.pinned;self.tabs.sort_by_key(|t|!t.data.pinned);self.apply_policy();}},
             Command::Duplicate{id}=>{if let Some(i)=self.index(id){let url=self.tabs[i].data.url.clone();self.new_tab(url);}},
             Command::MoveTab{id,target}=>{if let (Some(a),Some(b))=(self.index(id),self.index(target)){if a!=b && self.tabs[a].data.pinned==self.tabs[b].data.pinned{let t=self.tabs.remove(a);self.tabs.insert(b,t);}}},
             Command::DownloadsFolder=>{#[cfg(windows)] {if let Err(e)=std::process::Command::new("explorer.exe").arg("shell:Downloads").spawn(){startup_log(&self.dir,&format!("Downloads folder: {e}"));}}},
             Command::Downloads=>{let i=self.current();if self.tabs[i].view.is_some(){self.panel.clear();self.show(false);if let Some(v)=&self.tabs[i].view{if let Err(e)=control::downloads(v){startup_log(&self.dir,&format!("Download dialog unavailable: {e}"));}}}else{self.panel="downloads".into();self.show(false);}},
             Command::Print=>{if self.panel.is_empty(){if let Some(v)=&self.tabs[self.current()].view{let _=v.print();}}},
-            Command::VaultFill{..}|Command::HistoryPage{..}|Command::UpdateCheck|Command::UpdateDownload|Command::UpdatePreference{..}|Command::UpdateInstall|Command::ExtensionDownload{..}|Command::ExtensionCrx|Command::ExtensionRefresh|Command::ExtensionChoose|Command::ExtensionCancel|Command::ExtensionInstall|Command::ExtensionEnable{..}|Command::ExtensionRemove{..}|Command::ExtensionPin{..}|Command::ExtensionManager|Command::EasySetup{..}|Command::Overlay{..}|Command::Suggest{..}|Command::Omnibox{..}|Command::MainMenu{..}|Command::Zoom{..}|Command::Find{..}|Command::Fullscreen|Command::Exit=>{},
+            Command::DetachTab{..}|Command::VaultFill{..}|Command::HistoryPage{..}|Command::UpdateCheck|Command::UpdateDownload|Command::UpdatePreference{..}|Command::UpdateInstall|Command::ExtensionDownload{..}|Command::ExtensionCrx|Command::ExtensionRefresh|Command::ExtensionChoose|Command::ExtensionCancel|Command::ExtensionInstall|Command::ExtensionEnable{..}|Command::ExtensionRemove{..}|Command::ExtensionPin{..}|Command::ExtensionManager|Command::EasySetup{..}|Command::Overlay{..}|Command::Suggest{..}|Command::Omnibox{..}|Command::MainMenu{..}|Command::Zoom{..}|Command::Find{..}|Command::Fullscreen|Command::Exit=>{},
             Command::Settings{search,restore,accent,sidebar,online_suggestions,reduce_motion}=>{if ["google","bing","duck"].contains(&search.as_str()){self.disk.settings.search=search;}if ["red","purple","blue","green"].contains(&accent.as_str()){self.disk.settings.accent=accent;}self.disk.settings.restore=restore;self.disk.settings.sidebar=sidebar;self.disk.settings.online_suggestions=online_suggestions;self.set_motion(reduce_motion);self.resize();},
-            Command::CloseOthers{id}=>{if self.index(id).is_some(){let ids:Vec<_>=self.tabs.iter().filter(|t|t.id!=id&&!t.data.pinned).map(|t|t.id).collect();self.select(id);for other in ids{self.close(other);}}},
+            Command::CloseOthers{id}=>{if self.index(id).is_some(){let ids:Vec<_>=self.tabs.iter().filter(|t|t.id!=id&&!t.data.pinned&&!self.detached.contains_key(&t.id)).map(|t|t.id).collect();self.select(id);for other in ids{self.close(other);}}},
         }
         self.save();self.sync();
     }
@@ -533,7 +644,7 @@ impl ApplicationHandler<Event> for App {
         let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true);
         #[cfg(windows)] let attrs={use winit::platform::windows::WindowAttributesExtWindows;attrs.with_taskbar_icon(icon())};
         let w=el.create_window(attrs).expect("window creation"); self.window=Some(w);
-        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.19 startup\n");
+        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.20 startup\n");
         startup_log(&self.dir, "Native window created");
         let r=self.rect(false);let p=self.proxy.clone();let p_load=self.proxy.clone();
         let log_protocol=self.dir.clone();let log_nav=self.dir.clone();let log_ipc=self.dir.clone();
@@ -568,15 +679,23 @@ impl ApplicationHandler<Event> for App {
         }
         let p=self.proxy.clone();std::thread::spawn(move || {std::thread::sleep(std::time::Duration::from_secs(8));let _=p.send_event(Event::ShellTimeout);});
     }
-    fn window_event(&mut self, el:&ActiveEventLoop, _:WindowId, e:WindowEvent){match e{WindowEvent::CloseRequested=>self.normal_exit(el),WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize(),_=>{}}}
+    fn window_event(&mut self, el:&ActiveEventLoop, window_id:WindowId, e:WindowEvent){
+        if let Some(id)=self.detached.iter().find(|(_,d)|d.window.id()==window_id).map(|(id,_)|*id){
+            match e{WindowEvent::CloseRequested=>{self.close(id);self.save();self.sync();},WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize_detached(id),_=>{}}
+            return;
+        }
+        if self.window.as_ref().is_some_and(|w|w.id()==window_id){match e{WindowEvent::CloseRequested=>self.normal_exit(el),WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize(),_=>{}}}
+    }
     fn user_event(&mut self,el:&ActiveEventLoop,e:Event){match e{
+        Event::Ui(Command::DetachTab{id,drag})=>{if let Err(e)=self.detach_tab(el,id,drag){self.notice=e;self.sync();}},
+        Event::DetachedUi(id,cmd)=>self.detached_action(id,cmd),
         Event::UpdateChecked(result)=>{self.update_busy=false;match result{Ok(r)=>{if self.update_release.as_ref().map(|v|(&v.version,&v.sha256))!=r.as_ref().map(|v|(&v.version,&v.sha256)){self.update_staged=None;}self.update_release=r;self.update_status=if self.update_staged.is_some(){self.ready_update_message()}else if self.update_release.is_some(){"A new version is available.".into()}else{"You are up to date.".into()};},Err(e)=>{self.update_status=e;}}self.sync();if self.disk.settings.auto_updates{self.stage_update();}},
         Event::UpdateDownloaded(result)=>{self.update_busy=false;self.update_status=match result{Ok(path)=>{self.update_staged=Some(path);self.ready_update_message()},Err(e)=>format!("Download failed: {e}")};self.sync();},
         Event::Ui(Command::UpdateInstall)=>{if !self.update_busy && self.update_staged.is_some() && self.update_release.is_some(){if !self.save_checked(){self.update_status="Update deferred: could not save browser data.".into();self.sync();}else if let (Some(r),Some(path))=(&self.update_release,&self.update_staged){match updates::install_after_exit(r,path,true){Ok(())=>el.exit(),Err(e)=>{self.update_status=format!("Could not start update: {e}");self.sync();}}}}},
         Event::PackageReady(result)=>{self.extension_busy=false;match result{Ok(m)=>{self.extension_pending=Some(m);self.extension_status="Developer signature checked. Review permissions before installing.".into();},Err(e)=>self.extension_status=e}self.sync();},
         Event::ExtensionList(result)=>{self.extension_busy=false;match result{Ok(rows)=>{self.extensions=rows;self.disk.extension_pins.retain(|id|self.extensions.iter().any(|e|&e.id==id));self.disk.extension_manifests.retain(|id,_|self.extensions.iter().any(|e|&e.id==id));if self.extensions.is_empty(){self.extension_host.take();}self.save();},Err(e)=>self.extension_status=e}self.sync();},
         Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>self.extension_status=e}self.extension_run(extensions::Operation::List);},
-        Event::Shortcut(id,generation,key)=>{if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
+        Event::Shortcut(id,generation,key)=>{if self.detached.contains_key(&id)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){match key.as_str(){"close"=>{self.close(id);self.save();self.sync();},"reload"=>self.detached_action(id,DetachedCommand::Reload),"address"=>{if let Some(d)=self.detached.get(&id){let _=d.toolbar.focus();let _=d.toolbar.evaluate_script("window.velocityDetachedFocus && window.velocityDetachedFocus()");}},_=>{}}}else if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
         Event::LoginFocus(id,generation,source)=>{
             if self.disk.settings.vault_suggestions && self.panel.is_empty() && id==self.active{
                 let t=&self.tabs[self.current()];
@@ -596,7 +715,7 @@ impl ApplicationHandler<Event> for App {
         Event::Usage(usage)=>{if self.ready&&updates::repo().is_some()&&self.update_last.is_some_and(|t|t.elapsed()>=Duration::from_secs(900)){self.check_updates();}self.usage=usage;self.apply_policy();let (ads,trackers)=self.filter.counts();if let Some(v)=&self.chrome{let d=serde_json::json!({"usage":usage,"ads":ads,"trackers":trackers,"filter_errors":self.filter_errors});let _=v.evaluate_script(&format!("window.velocityUsage && window.velocityUsage({d});"));}},
         Event::SleepProbe(id,generation,safe)=>self.finish_probe(id,generation,safe),
         Event::YouTubeProbe(id,generation,url,safe)=>self.finish_youtube_probe(id,generation,url,safe),
-        Event::SuspendDone(id,generation)=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];if t.generation==generation {t.pending=false;if let Some(v)=&t.view {if id==self.active || t.data.pinned || self.disk.settings.control.sleep_minutes==0{control::resume(v);t.sleeping=false;}else{t.sleeping=control::suspended(v);}}}}self.sync();},
+        Event::SuspendDone(id,generation)=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];if t.generation==generation {t.pending=false;if let Some(v)=&t.view {if id==self.active || self.detached.contains_key(&id) || t.data.pinned || self.disk.settings.control.sleep_minutes==0{control::resume(v);t.sleeping=false;}else{t.sleeping=control::suspended(v);}}}}self.sync();},
         Event::Ui(c)=>self.action(c),
         Event::Suggestions(id, query, suggestions)=>{if self.omnibox && self.disk.settings.online_suggestions && self.disk.settings.search=="google" {if let Some(c)=&self.chrome {let payload=serde_json::json!({"id":id,"query":query,"items":suggestions});let _=c.evaluate_script(&format!("window.velocitySuggestions && window.velocitySuggestions({payload});"));}}},
         Event::ShellLoaded=>{startup_log(&self.dir,"Interface navigation completed");if let Some(c)=&self.chrome { let _=c.evaluate_script("window.velocityHandshake && window.velocityHandshake();"); }},
