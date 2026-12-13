@@ -29,3 +29,8 @@
 - Imported and manually saved accounts can now be suggested in a browser-owned chooser when a sign-in field is clicked, or opened using the toolbar key. Fill the selected username or password into its exact HTTPS website only; no automatic form submission. Two-step logins require choosing the field on each step. The website focus bridge accepts no credential requests.
 - Add a ChatGPT shortcut to both the toolbar and sidebar. Opens chatgpt.com in a new tab or focuses an existing tab without a background service.
 - Google may restrict OAuth sign-in in embedded WebView2; no authentication protections are bypassed. Test with non-sensitive accounts before release; the experimental vault has not been security-audited.
+
+## Automatic updates
+- GitHub Actions tests and builds pull requests. Merging a new version into main automatically publishes a stable release only after the Windows tests, installer build and uploaded asset checksum verification succeed.
+- Installed Velocity browsers check at startup and every 15 minutes while running, download verified updates in the background when enabled, and offer installation from the browser without a manual Setup.exe download. Unsigned packages retain Windows installation and security prompts.
+- Use the official ChatGPT knot icon in the toolbar and sidebar, matching the active theme.
