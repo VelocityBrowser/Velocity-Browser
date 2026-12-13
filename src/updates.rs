@@ -142,7 +142,7 @@ try {
 } catch {
   $message=$_.Exception.Message
   if ($replaced -and $backup -and (Test-Path -LiteralPath $backup)) {
-    try { [IO.File]::Replace($backup,$browser,$null); $replaced=$false } catch { $message += " Rollback failed; previous executable: $backup" }
+    try { $failed="$browser.$suffix.failed"; [IO.File]::Replace($backup,$browser,$failed); $replaced=$false; Remove-Item -LiteralPath $failed -ErrorAction SilentlyContinue } catch { $message += " Rollback failed; previous executable: $backup" }
   }
   try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show($message,'Velocity update') } catch {}
   if ($exited -and !$replaced) { try { Start-Process -FilePath $browser } catch {} }
