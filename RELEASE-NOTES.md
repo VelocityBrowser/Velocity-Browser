@@ -23,3 +23,9 @@
 ## Customisable Speed Dial and installer launch
 - Add, edit, remove and reorder up to 100 Speed Dial website shortcuts. Choose a custom tile colour, drag tiles to reorder, or use Settings → Speed Dial. Restore the six default shortcuts if desired. Changes persist locally, including an intentionally empty list.
 - The installer’s checked-by-default Launch Velocity option passes a first-install setup flag. New profiles and existing profiles that have never completed the new wizard see onboarding on launch; completed profiles retain their data and skip repeated setup. Skipping or completing onboarding persists the choice.
+
+## Password autofill and ChatGPT
+- Enable WebView2 native password-save prompts, password suggestions and general form autofill by default for fresh profiles; existing preferences are retained. Configure these in setup or Settings → Autofill and passwords.
+- Imported and manually saved accounts can now be suggested in a browser-owned chooser when a sign-in field is clicked, or opened using the toolbar key. Fill the selected username or password into its exact HTTPS website only; no automatic form submission. Two-step logins require choosing the field on each step. The website focus bridge accepts no credential requests.
+- Add a ChatGPT shortcut to both the toolbar and sidebar. Opens chatgpt.com in a new tab or focuses an existing tab without a background service.
+- Google may restrict OAuth sign-in in embedded WebView2; no authentication protections are bypassed. Test with non-sensitive accounts before release; the experimental vault has not been security-audited.
