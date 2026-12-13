@@ -56,7 +56,7 @@ fn profile_roots()->Vec<(&'static str,&'static str,PathBuf)>{
 fn profile_candidates(root:&Path,opera:bool)->Vec<PathBuf>{
     let mut candidates=vec![root.to_path_buf(),root.join("Default")];
     if let Ok(rows)=fs::read_dir(root){
-        candidates.extend(rows.filter_map(Result::ok).filter(|e|e.file_type().is_ok_and(|t|t.is_dir())).filter(|e|{let n=e.file_name();let n=n.to_string_lossy();n.starts_with("Profile ")||n.starts_with("Default.")}).map(|e|e.path()).take(100));
+        candidates.extend(rows.filter_map(Result::ok).filter(|e|e.file_type().is_ok_and(|t|t.is_dir())).filter(|e|{let n=e.file_name();let n=n.to_string_lossy();n.starts_with("Profile ")}).map(|e|e.path()).take(100));
     }
     if opera{
         let mut side_roots=vec![root.join("_side_profiles")];
@@ -82,8 +82,9 @@ pub fn detect_profiles()->Vec<SourceProfile>{
             if !seen.insert(canonical){continue;}
             let bookmarks=dir.join("Bookmarks").is_file();let history=dir.join("History").is_file();
             let suffix=if dir==root{"Main profile".to_string()}else{dir.strip_prefix(&root).unwrap_or(&dir).to_string_lossy().into_owned()};
-            // Index distinguishes profiles with the same names in different roots. Paths stay native.
-            let id=format!("{browser}/{}",found.len());
+            // Stable opaque identifier; profile paths stay native.
+            use sha2::{Digest,Sha256};
+            let id=format!("{browser}/{:x}",Sha256::digest(dir.to_string_lossy().as_bytes()));
             found.push(SourceProfile{id,label:format!("{label} — {suffix}"),browser:browser.into(),bookmarks,history,path:dir});
         }
     }found
