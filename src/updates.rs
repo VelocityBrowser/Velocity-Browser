@@ -136,7 +136,8 @@ try {
       # Preserve the immediate previous executable; remove older recovery copies.
       $dir=Split-Path -Parent $browser
       $name=[IO.Path]::GetFileName($browser)
-      Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match ('^' + [regex]::Escape($name) + '[.][a-f0-9]{32}[.]previous
+      Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match ('^' + [regex]::Escape($name) + '[.][a-f0-9]{32}[.]previous$') -and $_.FullName -ne $backup } | Remove-Item -ErrorAction SilentlyContinue
+    }
     $replaced=$false
   } elseif ($pin) {
     $p=Start-Process -FilePath $path -ArgumentList '/SILENT','/NORESTART','/SP-' -Wait -PassThru
