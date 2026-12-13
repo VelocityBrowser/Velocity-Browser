@@ -1,4 +1,4 @@
-name: Velocity Windows installer
+name: Velocity Windows release
 on:
   push:
     branches: [main]
@@ -38,13 +38,6 @@ jobs:
           if (!$v) { throw 'Missing package version' }
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$v") { throw 'Release tag and Cargo version differ' }
           if (!(Select-String -Path RELEASE-NOTES.md -Pattern "^# Velocity $([regex]::Escape($v))$" -Quiet)) { throw 'Update RELEASE-NOTES.md for this version' }
-      - name: Install Inno Setup if necessary
-        shell: pwsh
-        run: |
-          if (!(Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe") -and !(Test-Path "$env:ProgramFiles\Inno Setup 7\ISCC.exe") -and !(Get-Command ISCC.exe -ErrorAction SilentlyContinue)) {
-            choco install innosetup --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
-          }
       - name: Validate embedded Windows update helper syntax
         shell: pwsh
         run: |
@@ -61,15 +54,13 @@ jobs:
           $errors = $null
           [void][System.Management.Automation.Language.Parser]::ParseInput($helper, [ref]$tokens, [ref]$errors)
           if ($errors.Count -gt 0) { throw ($errors | Out-String) }
-      - name: Build installer
+      - name: Build standalone executable
         shell: pwsh
-        run: ./BUILD-INSTALLER.ps1
+        run: ./BUILD-RELEASE.ps1
       - uses: actions/upload-artifact@v4
         with:
-          name: Velocity-Windows-Installer
-          path: |
-            dist/Velocity-Setup.exe
-            dist/Velocity.exe
+          name: Velocity-Windows-Executable
+          path: dist/Velocity.exe
           if-no-files-found: error
   prepare-release:
     needs: build
@@ -84,7 +75,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: Velocity-Windows-Installer
+          name: Velocity-Windows-Executable
           path: dist
       - name: Upload unsigned browser
         if: vars.VELOCITY_SIGNPATH_ENABLED == 'true'
@@ -107,53 +98,12 @@ jobs:
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 21600
           output-artifact-directory: signed-browser
-      - name: Package signed browser
-        if: vars.VELOCITY_SIGNPATH_ENABLED == 'true'
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $sig = Get-AuthenticodeSignature -LiteralPath signed-browser/Velocity.exe
-          if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') { throw 'Invalid browser signature' }
-          Copy-Item -LiteralPath signed-browser/Velocity.exe -Destination dist/Velocity.exe -Force
-          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-          if (!$iscc) {
-            choco install innosetup --yes --no-progress
-            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
-            $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
-          }
-          if (!$iscc) { throw 'Inno Setup compiler not found' }
-          $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"').Groups[1].Value
-          if (!$v) { throw 'Missing version' }
-          Remove-Item -LiteralPath dist/Velocity-Setup.exe
-          & $iscc "/DAppVersion=$v" installer/Velocity.iss
-          if ($LASTEXITCODE -ne 0 -or !(Test-Path dist/Velocity-Setup.exe)) { throw 'Signed browser packaging failed' }
-      - name: Upload unsigned installer
-        if: vars.VELOCITY_SIGNPATH_ENABLED == 'true'
-        id: unsigned-installer
-        uses: actions/upload-artifact@v4
-        with:
-          name: Velocity-Unsigned-Installer
-          path: dist/Velocity-Setup.exe
-          if-no-files-found: error
-      - name: Request installer signing and await approval
-        if: vars.VELOCITY_SIGNPATH_ENABLED == 'true'
-        uses: signpath/github-action-submit-signing-request@v3
-        with:
-          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
-          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
-          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
-          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
-          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_SLUG }}
-          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
-          wait-for-completion: true
-          wait-for-completion-timeout-in-seconds: 21600
-          output-artifact-directory: signed-installer
       - name: Verify publication signatures
         if: vars.VELOCITY_SIGNPATH_ENABLED == 'true'
         shell: pwsh
         run: |
-          Copy-Item -LiteralPath signed-installer/Velocity-Setup.exe -Destination dist/Velocity-Setup.exe -Force
-          foreach ($path in @('dist/Velocity.exe','dist/Velocity-Setup.exe')) {
+          Copy-Item -LiteralPath signed-browser/Velocity.exe -Destination dist/Velocity.exe -Force
+          foreach ($path in @('dist/Velocity.exe')) {
             $sig = Get-AuthenticodeSignature -LiteralPath $path
             if ($sig.Status -ne 'Valid' -or !$sig.SignerCertificate -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') { throw "Invalid signature: $path" }
           }
@@ -163,9 +113,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Velocity-Publication-Assets
-          path: |
-            dist/Velocity-Setup.exe
-            dist/Velocity.exe
+          path: dist/Velocity.exe
           if-no-files-found: error
   release:
     needs: prepare-release
@@ -216,12 +164,12 @@ jobs:
             $actual = if ($peeled.Count) { ($peeled[0] -split '\s+')[0] } else { ($refs[0] -split '\s+')[0] }
             if ($actual -ne $env:GITHUB_SHA) { throw "Tag $tag points to a different commit" }
           }
-          $assets = @(Get-Item release/Velocity-Setup.exe, release/Velocity.exe)
+          $assets = @(Get-Item release/Velocity.exe)
           foreach ($asset in $assets) {
             if ($asset.Length -le 0 -or $asset.Length -gt 150MB) { throw "Invalid update asset size: $($asset.Name)" }
           }
-          # Keep the installer for first-time users and legacy updaters; newer clients use Velocity.exe.
-          gh release create $tag $assets[0].FullName $assets[1].FullName --target $env:GITHUB_SHA --draft --title "Velocity $tag" --notes-file RELEASE-NOTES.md
+          # Publish only the standalone executable. Older releases retain their original assets.
+          gh release create $tag $assets[0].FullName --target $env:GITHUB_SHA --draft --title "Velocity $tag" --notes-file RELEASE-NOTES.md
           if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed' }
           $pagesJson = gh api --paginate --slurp "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
           if ($LASTEXITCODE -ne 0) { throw 'Could not retrieve uploaded asset checksums' }
