@@ -1,10 +1,10 @@
-# Velocity 0.2.17
+# Velocity 0.2.18
 
-## Automatic updates
-- With automatic updates enabled, download verified direct executable updates in the background and apply them automatically when Velocity is closed normally.
-- No Run, Install or Restart to update action in Velocity is required for subsequent direct updates. The browser stays closed until the user next opens it. There is no forced restart during browsing.
-- Keep manual download and installation controls when automatic updates are disabled, and for legacy installer-only releases.
-- Preserve the existing browser profile, verify SHA-256 and size before replacement, and keep the immediately previous executable for recovery. Defer updates if the profile cannot be saved, the download is incomplete or replacement fails.
-- Windows security protections remain enabled; unsigned executables may still display Windows security warnings. Version 0.2.16 requires a final manual in-app update to obtain this feature.
+## Browser import
+- The manual profile-folder picker opens at the selected browser's existing data root, using the current Windows account's AppData paths.
+- Supports Opera GX, Opera, Chrome, Edge, Brave and Vivaldi; checks alternate known locations and prefers roots containing a usable profile.
+- Select the root folder directly when it contains one discoverable profile, including Default. Multiple profiles still require explicit selection.
+- If no standard location exists, use the relevant AppData directory as a starting point. Other Chromium browsers can still be located manually.
+- Import errors now show the selected browser's own profile-path instructions.
 
-The memory saver improvements from 0.2.16 are retained.
+Automatic updates and memory saver improvements from earlier versions are retained.
