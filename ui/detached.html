@@ -1,0 +1,12 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; form-action 'none'; base-uri 'none'"><title>Velocity detached tab</title><style>
+:root{color-scheme:dark;font:13px 'Segoe UI',sans-serif;background:#19191f;color:#ededf1}*{box-sizing:border-box}body{margin:0;height:48px}form{display:flex;align-items:center;gap:6px;padding:7px 8px;height:48px;border-bottom:1px solid #303038}button,input{font:inherit;color:inherit;border:1px solid #303038;background:#24242c;border-radius:6px;height:32px}button{padding:0 10px;cursor:pointer;white-space:nowrap}button:hover{background:#363640}button:disabled{opacity:.45;cursor:default}input{flex:1;min-width:40px;padding:0 10px}input:focus{outline:1px solid #ff385c}#return{border-color:#ff385c}#title{color:#ff385c;font-weight:700;font-size:17px}
+</style></head><body><form id="nav"><span id="title" aria-hidden="true">V</span><button type="button" id="back" title="Back" aria-label="Back">←</button><button type="button" id="forward" title="Forward" aria-label="Forward">→</button><button type="button" id="reload" title="Reload" aria-label="Reload">↻</button><input id="address" aria-label="Address and search" autocomplete="off" spellcheck="false"><button type="button" id="return" title="Move tab back to the main window">Return tab</button></form><script>
+const $=id=>document.getElementById(id);
+const send=(cmd,fields={})=>window.ipc.postMessage(JSON.stringify({cmd,...fields}));
+for(const id of ['back','forward','reload','return'])$(id).onclick=()=>send(id);
+$('nav').onsubmit=e=>{e.preventDefault();send('navigate',{text:$('address').value});$('address').blur()};
+window.velocityDetached=state=>{if(document.activeElement!==$('address'))$('address').value=state.url;$('back').disabled=!state.back;$('forward').disabled=!state.forward;};
+window.velocityDetachedFocus=()=>$('address').focus();
+$('address').onfocus=()=>$('address').select();
+window.addEventListener('DOMContentLoaded',()=>send('ready'));
+</script></body></html>
