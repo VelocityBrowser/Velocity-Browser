@@ -28,11 +28,11 @@ fn select(r:ApiRelease,repo:&str,current:&str)->Result<Option<Release>,String>{
     let direct=a.name==DIRECT_ASSET;
     let url=format!("https://github.com/{repo}/releases/download/{}/{}",r.tag_name,a.name);
     if a.browser_download_url!=url || a.size==0 || a.size>MAX_BYTES{return Err("Invalid release asset".into());}
-    let digest=a.digest.as_deref().and_then(|s|s.strip_prefix("sha256:")).filter(|s|s.len()==64 && s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("Installer has no valid SHA-256 digest")?;
+    let digest=a.digest.as_deref().and_then(|s|s.strip_prefix("sha256:")).filter(|s|s.len()==64 && s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("Update has no valid SHA-256 digest")?;
     Ok(Some(Release{version:v.into(),notes:r.body.unwrap_or_default().chars().take(16000).collect(),url,sha256:digest.to_ascii_lowercase(),size:a.size,direct}))
 }
 pub fn check()->Result<Option<Release>,String>{
-    let repo=repo().ok_or("No release channel configured. Use the publisher's installer.")?;
+    let repo=repo().ok_or("No release channel configured. Use the publisher's official download.")?;
     let agent:ureq::Agent=ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).https_only(true).build().into();
     let api=format!("https://api.github.com/repos/{repo}/releases/latest");
     let mut response=agent.get(api.as_str()).header("User-Agent","Velocity-Browser").header("Accept","application/vnd.github+json").call().map_err(|e|format!("Update check failed: {e}"))?;
@@ -40,7 +40,7 @@ pub fn check()->Result<Option<Release>,String>{
     if data.len()>1024*1024{return Err("Release metadata too large".into());}
     select(serde_json::from_slice(&data).map_err(|e|e.to_string())?,repo,CURRENT)
 }
-#[cfg(windows)] pub fn choose(r:&Release)->Option<std::path::PathBuf>{rfd::FileDialog::new().set_title("Save verified Velocity installer").set_file_name(format!("Velocity-{}-Setup.exe",r.version)).add_filter("Windows installer",&["exe"]).save_file()}
+#[cfg(windows)] pub fn choose(r:&Release)->Option<std::path::PathBuf>{rfd::FileDialog::new().set_title("Save verified Velocity update").set_file_name(if r.direct{DIRECT_ASSET.to_string()}else{format!("Velocity-{}-Setup.exe",r.version)}).add_filter("Windows executable",&["exe"]).save_file()}
 #[cfg(not(windows))] pub fn choose(_: &Release)->Option<std::path::PathBuf>{None}
 pub fn download(r:&Release,path:&Path)->Result<String,String>{
     if path.exists(){return Err("Choose a new filename; existing files are not overwritten.".into());}
@@ -50,8 +50,8 @@ pub fn download(r:&Release,path:&Path)->Result<String,String>{
         let mut response=agent.get(r.url.as_str()).header("User-Agent","Velocity-Browser").call().map_err(|e|e.to_string())?;
         let mut file=std::fs::OpenOptions::new().write(true).create_new(true).open(&temp).map_err(|e|e.to_string())?;
         let mut reader=response.body_mut().as_reader();let mut hash=Sha256::new();let mut total=0u64;let mut buf=[0u8;65536];
-        loop{let n=reader.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break;}total+=n as u64;if total>r.size || total>MAX_BYTES{return Err("Installer exceeds expected size".into());}hash.update(&buf[..n]);file.write_all(&buf[..n]).map_err(|e|e.to_string())?;}
-        if total!=r.size || format!("{:x}",hash.finalize())!=r.sha256{return Err("Installer checksum or size mismatch; download rejected".into());}
+        loop{let n=reader.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break;}total+=n as u64;if total>r.size || total>MAX_BYTES{return Err("Update exceeds expected size".into());}hash.update(&buf[..n]);file.write_all(&buf[..n]).map_err(|e|e.to_string())?;}
+        if total!=r.size || format!("{:x}",hash.finalize())!=r.sha256{return Err("Update checksum or size mismatch; download rejected".into());}
         file.sync_all().map_err(|e|e.to_string())?;drop(file);
         // Preserve Windows internet-origin warning / SmartScreen checks.
         #[cfg(windows)] {
@@ -60,17 +60,17 @@ pub fn download(r:&Release,path:&Path)->Result<String,String>{
             std::fs::write(std::path::PathBuf::from(zone),format!("[ZoneTransfer]\r\nZoneId=3\r\nHostUrl={}\r\n",r.url)).map_err(|e|format!("Could not mark internet download: {e}"))?;
         }
         // Hard link publishes without replacing an existing destination. Same directory/volume.
-        std::fs::hard_link(&temp,path).map_err(|e|format!("Could not save installer (choose a new filename on an NTFS drive): {e}"))?;
+        std::fs::hard_link(&temp,path).map_err(|e|format!("Could not save update (choose a new filename on an NTFS drive): {e}"))?;
         Ok(format!("Verified update saved: {}",path.display()))
     })();let _=std::fs::remove_file(&temp);result
 }
 
 fn verify_file(r:&Release,path:&Path)->Result<(),String>{
     let mut file=std::fs::File::open(path).map_err(|e|e.to_string())?;
-    if file.metadata().map_err(|e|e.to_string())?.len()!=r.size{return Err("Installer size mismatch".into());}
+    if file.metadata().map_err(|e|e.to_string())?.len()!=r.size{return Err("Update size mismatch".into());}
     let mut hash=Sha256::new();let mut buf=[0u8;65536];let mut total=0u64;
-    loop{let n=file.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break;}total+=n as u64;if total>r.size{return Err("Installer size mismatch".into());}hash.update(&buf[..n]);}
-    if total!=r.size || format!("{:x}",hash.finalize())!=r.sha256{return Err("Installer checksum mismatch".into());}Ok(())
+    loop{let n=file.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break;}total+=n as u64;if total>r.size{return Err("Update size mismatch".into());}hash.update(&buf[..n]);}
+    if total!=r.size || format!("{:x}",hash.finalize())!=r.sha256{return Err("Update checksum mismatch".into());}Ok(())
 }
 pub fn stage(r:&Release,dir:&Path)->Result<std::path::PathBuf,String>{
     if version(&r.version).is_none()||r.sha256.len()!=64||!r.sha256.bytes().all(|b|b.is_ascii_hexdigit()){return Err("Invalid update metadata".into());}
