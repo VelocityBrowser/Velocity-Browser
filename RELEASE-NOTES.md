@@ -11,3 +11,9 @@
 - A five-step welcome wizard opens automatically on a fresh profile after installation. Choose theme, search engine, cursor lighting, privacy controls, memory target and automatic update downloads.
 - Detect local Opera GX, Opera, Chrome, Edge, Brave and Vivaldi profiles; import selected bookmarks and history without manually locating the folder. Manual folder selection, password CSV and tab URL-list imports remain available.
 - Skip setup or reopen it from Settings → On startup / Import browser data. Existing installations keep their preferences and do not automatically repeat onboarding.
+
+## Migration reliability fixes
+- Detect additional Opera GX profile locations, including nested side profiles; choose an exact folder if multiple profiles are present.
+- Show detected profile and imported entry counts, clearer history errors, password import results, and manual fallback instructions.
+- Accept semicolon-delimited password CSV exports in addition to standard comma-delimited files.
+- Save local profile changes using a temporary file and replacement; report persistence failures instead of silently ignoring them.
