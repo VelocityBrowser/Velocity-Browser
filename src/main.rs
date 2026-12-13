@@ -41,14 +41,29 @@ impl Default for Easy { fn default() -> Self { Self { appearance:"dark".into(), 
 #[serde(default)]
 struct Settings { auto_updates: bool, cursor_glow: bool, cursor_glow_size: u16, password_autosave: bool, general_autofill: bool, easy: Easy, search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }
 impl Default for Settings { fn default() -> Self { Self { auto_updates:true,cursor_glow:true,cursor_glow_size:110,password_autosave:false,general_autofill:false,easy: Easy::default(), search: "google".into(), restore: true, accent: "red".into(), sidebar: true, online_suggestions: true, reduce_motion: true, control: control::Control::default() } } }
+#[derive(Clone,Debug,Serialize,Deserialize)]
+struct SpeedDial { id:String, title:String, url:String, colour:String }
+fn default_dials()->Vec<SpeedDial>{
+    [("youtube","YouTube","https://www.youtube.com/","#e52335"),("discord","Discord","https://discord.com/app","#5865f2"),("google","Google","https://www.google.com/","#4285f4"),("twitch","Twitch","https://www.twitch.tv/","#9146ff"),("github","GitHub","https://github.com/","#444453"),("reddit","Reddit","https://www.reddit.com/","#ff4500")].into_iter().map(|(id,title,url,colour)|SpeedDial{id:id.into(),title:title.into(),url:url.into(),colour:colour.into()}).collect()
+}
+fn dial_values(title:&str,raw:&str,colour:&str)->Result<(String,String,String),String>{
+    let title=title.trim();let raw=raw.trim();
+    if title.is_empty()||title.chars().count()>80{return Err("Enter a shortcut name of 1–80 characters.".into());}
+    if raw.is_empty()||raw.len()>4096{return Err("Enter a valid website address.".into());}
+    let input=if raw.contains("://"){raw.to_owned()}else{format!("https://{raw}")};
+    let u=Url::parse(&input).map_err(|_|"Enter a valid website address.")?;
+    if !matches!(u.scheme(),"https"|"http")||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some(){return Err("Only HTTP and HTTPS website links are supported.".into());}
+    if colour.len()!=7||!colour.starts_with('#')||!colour[1..].bytes().all(|b|b.is_ascii_hexdigit()){return Err("Choose a valid shortcut colour.".into());}
+    Ok((title.to_owned(),u.to_string(),colour.to_ascii_lowercase()))
+}
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Disk { setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
+struct Disk { speed_dials: Option<Vec<SpeedDial>>, setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
 struct Tab { zoom: u16, id: u64, data: SavedTab, view: Option<WebView>, generation: u64, loading: bool, back: bool, forward: bool, error: Option<String>, last_active: Instant, sleeping: bool, pending: bool, low: bool, last_probe: Option<Instant> }
 impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { zoom: 100, id, data, view: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
 #[serde(tag="cmd", rename_all="snake_case")]
-enum Command { SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
+enum Command { DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
 enum Event { UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,bool), YouTubeProbe(u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
@@ -125,7 +140,8 @@ impl App {
         let existing=previous.is_some();
         let mut disk=previous.unwrap_or_default();
         // Upgrades from older versions must not be mistaken for new installations.
-        if disk.setup_completed.is_none(){disk.setup_completed=Some(existing);}
+        if disk.setup_completed.is_none(){disk.setup_completed=Some(existing && !std::env::args_os().any(|arg|arg=="--setup-after-install"));}
+        if disk.speed_dials.is_none(){disk.speed_dials=Some(default_dials());}
         disk.settings.control.normalize();
         disk.settings.cursor_glow_size=disk.settings.cursor_glow_size.clamp(40,240);
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
@@ -191,7 +207,7 @@ impl App {
                 }
             }
         }
-        let data = serde_json::json!({"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"history_page":self.history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>(),"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_status":self.extension_status,"extension_busy":self.extension_busy,"logins":self.disk.logins,"update":{"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"repo":updates::repo(),"version":env!("CARGO_PKG_VERSION")}});
+        let data = serde_json::json!({"speed_dials":self.disk.speed_dials,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"history_page":self.history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>(),"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_status":self.extension_status,"extension_busy":self.extension_busy,"logins":self.disk.logins,"update":{"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"repo":updates::repo(),"version":env!("CARGO_PKG_VERSION")}});
         if let Err(e) = c.evaluate_script(&format!("window.renderState && window.renderState({data});")) { startup_log(&self.dir, &format!("Interface update failed: {e}")); }
     }
     fn ensure(&mut self, i: usize) {
@@ -373,6 +389,26 @@ impl App {
         if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityDismissPopups && window.velocityDismissPopups();");}
         self.notice.clear();
         match cmd {
+            Command::DialSave{id,title,url,colour}=>{
+                match dial_values(&title,&url,&colour){
+                    Ok((title,url,colour))=>{
+                        let dials=self.disk.speed_dials.get_or_insert_with(default_dials);
+                        if let Some(id)=id{
+                            if let Some(d)=dials.iter_mut().find(|d|d.id==id){d.title=title;d.url=url;d.colour=colour;self.notice="Shortcut updated.".into();}
+                            else{self.notice="Shortcut not found.".into();}
+                        }else if dials.len()<100{
+                            dials.push(SpeedDial{id:uuid::Uuid::new_v4().to_string(),title,url,colour});self.notice="Shortcut added.".into();
+                        }else{self.notice="Speed Dial supports up to 100 shortcuts.".into();}
+                    },
+                    Err(e)=>self.notice=e,
+                }
+            },
+            Command::DialRemove{id}=>{self.disk.speed_dials.get_or_insert_with(default_dials).retain(|d|d.id!=id);},
+            Command::DialMove{id,target}=>{
+                let dials=self.disk.speed_dials.get_or_insert_with(default_dials);
+                if let (Some(from),Some(to))=(dials.iter().position(|d|d.id==id),dials.iter().position(|d|d.id==target)){if from!=to{let d=dials.remove(from);dials.insert(to,d);}}
+            },
+            Command::DialReset=>{self.disk.speed_dials=Some(default_dials());},
             Command::SetupOpen=>self.open_setup(),
             Command::SetupSkip=>{if self.panel=="setup"{self.finish_setup();}},
             Command::SetupFinish{accent,appearance,search,ads,trackers,memory_mb,youtube_saver,youtube_pause_background,cursor_glow,auto_updates}=>{
@@ -532,3 +568,5 @@ mod cursor_settings_tests {
         fs::remove_dir_all(dir).unwrap();
     }
 }
+
+#[cfg(test)] mod speed_dial_tests{use super::*;#[test] fn defaults_and_empty_are_distinct(){let old:Disk=serde_json::from_str("{}").unwrap();assert!(old.speed_dials.is_none());assert_eq!(default_dials().len(),6);let empty:Disk=serde_json::from_str(r#"{"speed_dials":[]}"#).unwrap();assert_eq!(empty.speed_dials.unwrap().len(),0);}#[test]fn validates_links_and_colour(){assert_eq!(dial_values("Example","example.com","#FF0000").unwrap().1,"https://example.com/");assert!(dial_values("bad","javascript://example.com","#ff0000").is_err());assert!(dial_values("bad","https://user:secret@example.com","#ff0000").is_err());assert!(dial_values("bad","example.com","#💚💚").is_err());}}
