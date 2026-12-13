@@ -1,4 +1,4 @@
-//! Fixed, build-time GitHub release channel. No remote commands or auto-execution.
+//! Fixed, build-time GitHub release channel. Verified staging and user-confirmed in-place upgrades.
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{io::{Read, Write}, path::Path, time::Duration};
@@ -62,8 +62,76 @@ pub fn download(r:&Release,path:&Path)->Result<String,String>{
         Ok(format!("Verified download saved: {}. Close Velocity, then run the installer to update.",path.display()))
     })();let _=std::fs::remove_file(&temp);result
 }
+
+fn verify_file(r:&Release,path:&Path)->Result<(),String>{
+    let mut file=std::fs::File::open(path).map_err(|e|e.to_string())?;
+    if file.metadata().map_err(|e|e.to_string())?.len()!=r.size{return Err("Installer size mismatch".into());}
+    let mut hash=Sha256::new();let mut buf=[0u8;65536];let mut total=0u64;
+    loop{let n=file.read(&mut buf).map_err(|e|e.to_string())?;if n==0{break;}total+=n as u64;if total>r.size{return Err("Installer size mismatch".into());}hash.update(&buf[..n]);}
+    if total!=r.size || format!("{:x}",hash.finalize())!=r.sha256{return Err("Installer checksum mismatch".into());}Ok(())
+}
+pub fn stage(r:&Release,dir:&Path)->Result<std::path::PathBuf,String>{
+    if version(&r.version).is_none()||r.sha256.len()!=64||!r.sha256.bytes().all(|b|b.is_ascii_hexdigit()){return Err("Invalid update metadata".into());}
+    let folder=dir.join("updates").join(format!("{}-{}",r.version,r.sha256));
+    std::fs::create_dir_all(&folder).map_err(|e|e.to_string())?;
+    let path=folder.join(ASSET);
+    if path.exists(){verify_file(r,&path)?;}else{download(r,&path)?;verify_file(r,&path)?;}
+    Ok(path)
+}
+pub fn signed_updates_configured()->bool {
+    option_env!("VELOCITY_UPDATE_SIGNER_SHA256").is_some_and(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))
+}
+#[cfg(windows)]
+pub fn install_after_exit(r:&Release,path:&Path)->Result<(),String>{
+    use std::os::windows::process::CommandExt;
+    verify_file(r,path)?;
+    let exe=std::env::current_exe().map_err(|e|e.to_string())?;
+    let ps=std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or("Missing Windows system directory")?).join("System32").join("WindowsPowerShell").join("v1.0").join("powershell.exe");
+    let script=r#"
+$ErrorActionPreference='Stop'
+$path=$env:VELOCITY_INSTALLER
+$browser=$env:VELOCITY_BROWSER_EXE
+$exited=$false
+try {
+  $parent=Get-Process -Id ([int]$env:VELOCITY_PARENT_PID) -ErrorAction SilentlyContinue
+  if ($parent -and !$parent.WaitForExit(60000)) { throw 'Velocity is still running. Close it and try again.' }
+  $exited=$true
+  if ((Get-Item -LiteralPath $path).Length -ne [long]$env:VELOCITY_EXPECTED_SIZE -or
+      (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $env:VELOCITY_EXPECTED_SHA) { throw 'Installer integrity check failed.' }
+  $pin=$env:VELOCITY_SIGNER_PIN
+  if ($pin) {
+    $sig=Get-AuthenticodeSignature -LiteralPath $path
+    if ($sig.Status -ne 'Valid' -or !$sig.SignerCertificate) { throw 'The update is not signed by a trusted publisher.' }
+    $sha=[Security.Cryptography.SHA256]::Create()
+    try { $fingerprint=[BitConverter]::ToString($sha.ComputeHash($sig.SignerCertificate.RawData)).Replace('-','') } finally { $sha.Dispose() }
+    if ($fingerprint -ne $pin) { throw 'Update publisher certificate does not match.' }
+    $p=Start-Process -FilePath $path -ArgumentList '/SILENT','/NORESTART','/SP-' -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw ('Installer returned exit code '+$p.ExitCode) }
+    Start-Process -FilePath $browser
+  } else {
+    # Unsigned releases use the normal Windows installer and security prompts.
+    $p=Start-Process -FilePath $path -Wait -PassThru
+    if ($p.ExitCode -ne 0) { throw ('Installer returned exit code '+$p.ExitCode) }
+  }
+  Remove-Item -LiteralPath $path -ErrorAction SilentlyContinue
+} catch {
+  try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show($_.Exception.Message,'Velocity update') } catch {}
+  if ($exited) { try { Start-Process -FilePath $browser } catch {} }
+}
+"#;
+    let pin=if signed_updates_configured(){option_env!("VELOCITY_UPDATE_SIGNER_SHA256").unwrap_or("")}else{""};
+    std::process::Command::new(ps).args(["-NoProfile","-NonInteractive","-Command",script])
+        .env("VELOCITY_INSTALLER",path).env("VELOCITY_BROWSER_EXE",exe)
+        .env("VELOCITY_PARENT_PID",std::process::id().to_string())
+        .env("VELOCITY_EXPECTED_SHA",&r.sha256).env("VELOCITY_EXPECTED_SIZE",r.size.to_string())
+        .env("VELOCITY_SIGNER_PIN",pin).creation_flags(0x08000000).spawn().map_err(|e|e.to_string())?;
+    Ok(())
+}
+#[cfg(not(windows))]
+pub fn install_after_exit(_: &Release,_:&Path)->Result<(),String>{Err("In-place installation requires Windows.".into())}
 #[cfg(test)] mod tests {use super::*;
 #[test]fn versions(){assert!(version("0.2.11")>version("0.2.9"));assert!(version("0.3.0")>version("0.2.99"));assert_eq!(version("0.2.11-beta"),None);assert_eq!(version("0.02.11"),None);assert!(!valid_repo("../x"));assert!(valid_repo("owner/velocity"));}
+#[test]fn verifies_cached_installer(){let path=std::env::temp_dir().join(format!("velocity-test-{}",uuid::Uuid::new_v4()));let bytes=b"test installer";std::fs::write(&path,bytes).unwrap();let mut r=select(sample(),"owner/velocity","0.2.11").unwrap().unwrap();r.size=bytes.len() as u64;r.sha256=format!("{:x}",Sha256::digest(bytes));assert!(verify_file(&r,&path).is_ok());std::fs::write(&path,b"bad").unwrap();assert!(verify_file(&r,&path).is_err());let _=std::fs::remove_file(path);}
 fn sample()->ApiRelease{ApiRelease{tag_name:"v0.2.12".into(),body:Some("New features".into()),draft:false,prerelease:false,assets:vec![Asset{name:ASSET.into(),state:"uploaded".into(),size:100,digest:Some(format!("sha256:{}","a".repeat(64))),browser_download_url:"https://github.com/owner/velocity/releases/download/v0.2.12/Velocity-Setup.exe".into()}]}}
 #[test]fn release_rules(){assert!(select(sample(),"owner/velocity","0.2.11").unwrap().is_some());assert!(select(sample(),"owner/velocity","0.2.12").unwrap().is_none());assert!(select(sample(),"owner/velocity","0.3.0").unwrap().is_none());let mut x=sample();x.prerelease=true;assert!(select(x,"owner/velocity","0.2.11").unwrap().is_none());let mut x=sample();x.assets[0].digest=None;assert!(select(x,"owner/velocity","0.2.11").is_err());assert!(select(sample(),"other/velocity","0.2.11").is_err());}
 }
