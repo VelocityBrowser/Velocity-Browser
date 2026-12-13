@@ -2,6 +2,7 @@
 name = "velocity-browser"
 version = "0.2.20"
 edition = "2021"
+license = "MIT"
 
 [dependencies]
 wry = "=0.58.2"

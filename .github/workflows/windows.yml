@@ -71,8 +71,104 @@ jobs:
             dist/Velocity-Setup.exe
             dist/Velocity.exe
           if-no-files-found: error
-  release:
+  prepare-release:
     needs: build
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Velocity-Windows-Installer
+          path: dist
+      - name: Upload unsigned browser
+        if: vars.VELOCITY_SIGNPATH_ENABLED == 'true'
+        id: unsigned-browser
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velocity-Unsigned-Browser
+          path: dist/Velocity.exe
+          if-no-files-found: error
+      - name: Request browser signing and await approval
+        if: vars.VELOCITY_SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_BROWSER_ARTIFACT_SLUG }}
+          github-artifact-id: ${{ steps.unsigned-browser.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 21600
+          output-artifact-directory: signed-browser
+      - name: Package signed browser
+        if: vars.VELOCITY_SIGNPATH_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $sig = Get-AuthenticodeSignature -LiteralPath signed-browser/Velocity.exe
+          if ($sig.Status -ne 'Valid' -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') { throw 'Invalid browser signature' }
+          Copy-Item -LiteralPath signed-browser/Velocity.exe -Destination dist/Velocity.exe -Force
+          $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (!$iscc) {
+            choco install innosetup --yes --no-progress
+            if ($LASTEXITCODE -ne 0) { throw 'Inno Setup installation failed' }
+            $iscc = @("${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:ProgramFiles\Inno Setup 7\ISCC.exe", "$env:ProgramFiles\Inno Setup 6\ISCC.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
+          }
+          if (!$iscc) { throw 'Inno Setup compiler not found' }
+          $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"').Groups[1].Value
+          if (!$v) { throw 'Missing version' }
+          Remove-Item -LiteralPath dist/Velocity-Setup.exe
+          & $iscc "/DAppVersion=$v" installer/Velocity.iss
+          if ($LASTEXITCODE -ne 0 -or !(Test-Path dist/Velocity-Setup.exe)) { throw 'Signed browser packaging failed' }
+      - name: Upload unsigned installer
+        if: vars.VELOCITY_SIGNPATH_ENABLED == 'true'
+        id: unsigned-installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velocity-Unsigned-Installer
+          path: dist/Velocity-Setup.exe
+          if-no-files-found: error
+      - name: Request installer signing and await approval
+        if: vars.VELOCITY_SIGNPATH_ENABLED == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY_SLUG }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER_ARTIFACT_SLUG }}
+          github-artifact-id: ${{ steps.unsigned-installer.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 21600
+          output-artifact-directory: signed-installer
+      - name: Verify publication signatures
+        if: vars.VELOCITY_SIGNPATH_ENABLED == 'true'
+        shell: pwsh
+        run: |
+          Copy-Item -LiteralPath signed-installer/Velocity-Setup.exe -Destination dist/Velocity-Setup.exe -Force
+          foreach ($path in @('dist/Velocity.exe','dist/Velocity-Setup.exe')) {
+            $sig = Get-AuthenticodeSignature -LiteralPath $path
+            if ($sig.Status -ne 'Valid' -or !$sig.SignerCertificate -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') { throw "Invalid signature: $path" }
+          }
+      - name: Report unsigned release
+        if: vars.VELOCITY_SIGNPATH_ENABLED != 'true'
+        run: Write-Host 'SignPath is not configured. Release assets remain unsigned.'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Velocity-Publication-Assets
+          path: |
+            dist/Velocity-Setup.exe
+            dist/Velocity.exe
+          if-no-files-found: error
+  release:
+    needs: prepare-release
     concurrency:
       group: velocity-stable-release
       cancel-in-progress: false
@@ -84,7 +180,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          name: Velocity-Windows-Installer
+          name: Velocity-Publication-Assets
           path: release
       - name: Publish a new stable version after tests pass
         shell: pwsh
