@@ -85,7 +85,7 @@ struct App {
     source_profiles: Vec<browser_import::SourceProfile>,
     history_page: usize, history_query: String,
     update_staged: Option<PathBuf>, update_release: Option<updates::Release>, update_status: String, update_busy: bool, update_last: Option<Instant>,
-    main_menu: bool, omnibox: bool, overlay: Vec<[f64;4]>, suggest_tx: std::sync::mpsc::Sender<(u64, String)>,
+    main_hidden:bool, main_menu: bool, omnibox: bool, overlay: Vec<[f64;4]>, suggest_tx: std::sync::mpsc::Sender<(u64, String)>,
 }
 fn data_dir() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("VelocityBrowser") }
 fn write_profile(dir:&Path,disk:&Disk)->Result<(),String>{
@@ -155,7 +155,7 @@ impl App {
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
         let suggest_tx = suggestion_worker(proxy.clone());
         control::monitor(proxy.clone());
-        let mut app = Self { source_profiles:browser_import::detect_profiles(),history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false, context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, panel: String::new(), closed: VecDeque::new(), notice: String::new(), main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
+        let mut app = Self { source_profiles:browser_import::detect_profiles(),history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false, context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, panel: String::new(), closed: VecDeque::new(), notice: String::new(), main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
         let restore = if app.disk.settings.restore { app.disk.tabs.clone() } else { vec![] };
         for tab in restore.into_iter().take(200) { if internal(&tab.url) || allowed(&tab.url) { app.insert(tab); } }
         if app.tabs.is_empty() { app.insert(SavedTab::home()); }
@@ -271,11 +271,19 @@ impl App {
         self.tabs[i].view.as_ref().ok_or("Website renderer unavailable.")?.reparent(hwnd.hwnd.get()).map_err(|e|e.to_string())?;
         self.detached.remove(&id);
         self.select(id);self.resize();self.save();self.sync();
-        if let Some(w)=&self.window{w.focus_window();}
+        self.main_hidden=false;if let Some(w)=&self.window{w.set_visible(true);w.focus_window();}
         Ok(())
     }
     #[cfg(not(windows))]
     fn return_tab(&mut self,_:u64)->Result<(),String>{Err("Detached tabs currently require Windows.".into())}
+    fn close_detached(&mut self,el:&ActiveEventLoop,id:u64){
+        self.close(id);self.save();self.sync();
+        if self.main_hidden&&self.detached.is_empty(){self.normal_exit(el);}
+    }
+    fn close_main(&mut self,el:&ActiveEventLoop){
+        if self.detached.is_empty(){self.normal_exit(el);}
+        else{self.save();self.main_hidden=true;if let Some(w)=&self.window{w.set_visible(false);}}
+    }
     fn detached_action(&mut self,id:u64,cmd:DetachedCommand){
         if !self.detached.contains_key(&id){return;}
         if matches!(&cmd,DetachedCommand::Return){if let Err(e)=self.return_tab(id){self.notice=e;self.sync();}return;}
@@ -681,10 +689,10 @@ impl ApplicationHandler<Event> for App {
     }
     fn window_event(&mut self, el:&ActiveEventLoop, window_id:WindowId, e:WindowEvent){
         if let Some(id)=self.detached.iter().find(|(_,d)|d.window.id()==window_id).map(|(id,_)|*id){
-            match e{WindowEvent::CloseRequested=>{self.close(id);self.save();self.sync();},WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize_detached(id),_=>{}}
+            match e{WindowEvent::CloseRequested=>self.close_detached(el,id),WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize_detached(id),_=>{}}
             return;
         }
-        if self.window.as_ref().is_some_and(|w|w.id()==window_id){match e{WindowEvent::CloseRequested=>self.normal_exit(el),WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize(),_=>{}}}
+        if self.window.as_ref().is_some_and(|w|w.id()==window_id){match e{WindowEvent::CloseRequested=>self.close_main(el),WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize(),_=>{}}}
     }
     fn user_event(&mut self,el:&ActiveEventLoop,e:Event){match e{
         Event::Ui(Command::DetachTab{id,drag})=>{if let Err(e)=self.detach_tab(el,id,drag){self.notice=e;self.sync();}},
@@ -695,7 +703,7 @@ impl ApplicationHandler<Event> for App {
         Event::PackageReady(result)=>{self.extension_busy=false;match result{Ok(m)=>{self.extension_pending=Some(m);self.extension_status="Developer signature checked. Review permissions before installing.".into();},Err(e)=>self.extension_status=e}self.sync();},
         Event::ExtensionList(result)=>{self.extension_busy=false;match result{Ok(rows)=>{self.extensions=rows;self.disk.extension_pins.retain(|id|self.extensions.iter().any(|e|&e.id==id));self.disk.extension_manifests.retain(|id,_|self.extensions.iter().any(|e|&e.id==id));if self.extensions.is_empty(){self.extension_host.take();}self.save();},Err(e)=>self.extension_status=e}self.sync();},
         Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>self.extension_status=e}self.extension_run(extensions::Operation::List);},
-        Event::Shortcut(id,generation,key)=>{if self.detached.contains_key(&id)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){match key.as_str(){"close"=>{self.close(id);self.save();self.sync();},"reload"=>self.detached_action(id,DetachedCommand::Reload),"address"=>{if let Some(d)=self.detached.get(&id){let _=d.toolbar.focus();let _=d.toolbar.evaluate_script("window.velocityDetachedFocus && window.velocityDetachedFocus()");}},_=>{}}}else if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
+        Event::Shortcut(id,generation,key)=>{if self.detached.contains_key(&id)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){match key.as_str(){"close"=>self.close_detached(el,id),"reload"=>self.detached_action(id,DetachedCommand::Reload),"address"=>{if let Some(d)=self.detached.get(&id){let _=d.toolbar.focus();let _=d.toolbar.evaluate_script("window.velocityDetachedFocus && window.velocityDetachedFocus()");}},_=>{}}}else if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
         Event::LoginFocus(id,generation,source)=>{
             if self.disk.settings.vault_suggestions && self.panel.is_empty() && id==self.active{
                 let t=&self.tabs[self.current()];
@@ -721,7 +729,7 @@ impl ApplicationHandler<Event> for App {
         Event::ShellLoaded=>{startup_log(&self.dir,"Interface navigation completed");if let Some(c)=&self.chrome { let _=c.evaluate_script("window.velocityHandshake && window.velocityHandshake();"); }},
         Event::ShellTimeout=>{if !self.ready {startup_log(&self.dir,"Interface did not send ready within 8 seconds");if let Some(w)=&self.window {w.set_title("Velocity - interface not ready (see startup.log)");}}},
         Event::ShellError(msg)=>{startup_log(&self.dir,&format!("Interface JavaScript error: {msg}"));},
-        Event::Popup(id,generation,u)=>{if self.index(id).is_some_and(|i|self.tabs[i].generation==generation && self.tabs[i].view.is_some()){self.new_tab(u);self.save();self.sync();}},
+        Event::Popup(id,generation,u)=>{if self.index(id).is_some_and(|i|self.tabs[i].generation==generation && self.tabs[i].view.is_some()){if self.main_hidden{self.main_hidden=false;if let Some(w)=&self.window{w.set_visible(true);}}self.new_tab(u);self.save();self.sync();}},
         Event::Title(id,generation,title)=>{if let Some(i)=self.index(id){if self.tabs[i].view.is_some()&&self.tabs[i].generation==generation&&!title.trim().is_empty(){self.tabs[i].data.title=title.chars().take(300).collect();let d=&self.tabs[i].data;if let Some(h)=self.disk.history.iter_mut().find(|h|h.url==d.url){h.title=d.title.clone();}self.save();self.sync();}}},
         Event::Loaded(id,generation,done,url)=>{if url=="about:blank" {return;}if let Some(i)=self.index(id){if self.tabs[i].view.is_none()||self.tabs[i].generation!=generation{return;}if let Some(v)=&self.tabs[i].view {let _=v.evaluate_script(&format!("window.__velocityAds && window.__velocityAds({});window.__velocityMotion && window.__velocityMotion({});",self.disk.settings.control.ads && self.disk.settings.control.youtube_ads,self.disk.settings.reduce_motion));}self.tabs[i].loading=!done;if allowed(&url){self.tabs[i].data.url=url.clone();}if done{if let Some((back,forward))=self.tabs[i].view.as_ref().map(|v|(v.can_go_back().unwrap_or(false),v.can_go_forward().unwrap_or(false))){self.tabs[i].back=back;self.tabs[i].forward=forward;}if allowed(&url){let title=self.tabs[i].data.title.clone();self.disk.history.retain(|h|h.url!=url);self.disk.history.insert(0,Entry{url,title});}}self.save();self.sync();}},
     }}
