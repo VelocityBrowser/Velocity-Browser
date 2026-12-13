@@ -19,3 +19,7 @@
 - Save local profile changes using a temporary file and replacement; report persistence failures instead of silently ignoring them.
 
 - Browser-specific transfer instructions now cover Opera GX, Opera, Chrome, Edge, Brave and Vivaldi. A separate guide selector also explains Firefox password CSV export (Firefox profile import is not supported). The instructions adapt to the selected source and are available in setup and Settings.
+
+## Customisable Speed Dial and installer launch
+- Add, edit, remove and reorder up to 100 Speed Dial website shortcuts. Choose a custom tile colour, drag tiles to reorder, or use Settings → Speed Dial. Restore the six default shortcuts if desired. Changes persist locally, including an intentionally empty list.
+- The installer’s checked-by-default Launch Velocity option passes a first-install setup flag. New profiles and existing profiles that have never completed the new wizard see onboarding on launch; completed profiles retain their data and skip repeated setup. Skipping or completing onboarding persists the choice.
