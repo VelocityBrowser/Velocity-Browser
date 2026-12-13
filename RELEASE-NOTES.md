@@ -1,14 +1,10 @@
-# Velocity 0.2.16
+# Velocity 0.2.17
 
-## Memory optimisation
-- Default sleep delay is one minute on new profiles. Existing configured delays are retained.
-- Gaming mode unloads eligible quiet inactive pages after the sleep delay, and RAM pressure can release eligible pages after 30 seconds. Disabled tab sleeping remains respected. Tabs reload when selected; their URL is retained, but live page state and navigation history can be lost.
-- Active and pinned tabs, known communication/media sites, playing media, edited forms and pages with embedded content are protected by conservative checks. The checks cannot guarantee detection of all unsaved state.
-- Close the hidden extension-management renderer when no extensions remain.
-- RAM targets are advisory, not hard limits. Actual memory depends on websites, Windows and WebView2. No artificially reduced RAM readings.
+## Automatic updates
+- With automatic updates enabled, download verified direct executable updates in the background and apply them automatically when Velocity is closed normally.
+- No Run, Install or Restart to update action in Velocity is required for subsequent direct updates. The browser stays closed until the user next opens it. There is no forced restart during browsing.
+- Keep manual download and installation controls when automatic updates are disabled, and for legacy installer-only releases.
+- Preserve the existing browser profile, verify SHA-256 and size before replacement, and keep the immediately previous executable for recovery. Defer updates if the profile cannot be saved, the download is incomplete or replacement fails.
+- Windows security protections remain enabled; unsigned executables may still display Windows security warnings. Version 0.2.16 requires a final manual in-app update to obtain this feature.
 
-## Setup-free updates
-- New releases include both Velocity.exe and the original installer. Version 0.2.16 and newer prefer the executable, check size and SHA-256, and replace the installed executable on restart with a rollback copy during launch.
-- No setup wizard for direct updates; Windows security warnings may still appear for unsigned builds. Existing browser data stays in its original profile.
-- Older versions use the existing installer updater for this transition release. New installations still use Setup.exe.
-- GitHub Actions verifies both release assets before publishing. Automatic checks remain every 15 minutes.
+The memory saver improvements from 0.2.16 are retained.

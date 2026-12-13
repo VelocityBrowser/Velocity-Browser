@@ -182,13 +182,34 @@ impl App {
     fn set_omnibox(&mut self, open: bool) { self.omnibox=open; }
     fn set_main_menu(&mut self, open: bool) { self.main_menu=open; }
     fn resize(&self) { if let Some(c) = &self.chrome { let _ = c.set_bounds(self.rect(false)); } let r = self.rect(true); for t in &self.tabs { if let Some(v) = &t.view { let _ = v.set_bounds(r); } } self.layer(); }
-    fn save(&mut self) {
+    fn save(&mut self) { let _=self.save_checked(); }
+    fn save_checked(&mut self)->bool {
         self.disk.active = self.current(); self.disk.tabs = self.tabs.iter().map(|t| t.data.clone()).collect();
         if let Err(e)=write_profile(&self.dir,&self.disk){
             startup_log(&self.dir,&format!("Profile save failed: {e}"));
             let warning="Could not save local browser data. Keep Velocity open and check available disk space and folder permissions.";
             if !self.notice.contains(warning){if !self.notice.is_empty(){self.notice.push_str(" · ");}self.notice.push_str(warning);}
+            return false;
         }
+        true
+    }
+    fn normal_exit(&mut self,el:&ActiveEventLoop) {
+        let saved=self.save_checked();
+        if saved && self.disk.settings.auto_updates && !self.update_busy {
+            if let (Some(r),Some(path))=(&self.update_release,&self.update_staged) {
+                if r.direct {
+                    if let Err(e)=updates::install_after_exit(r,path,false) {
+                        startup_log(&self.dir,&format!("Automatic update deferred: {e}"));
+                    }
+                }
+            }
+        }
+        el.exit();
+    }
+    fn ready_update_message(&self)->String {
+        if self.disk.settings.auto_updates && self.update_release.as_ref().is_some_and(|r|r.direct) {
+            "Update ready. It will apply automatically when you close Velocity.".into()
+        } else {"Update ready. Restart when convenient.".into()}
     }
     fn sync(&self) {
         if !self.ready { return; }
@@ -483,7 +504,7 @@ impl App {
             Command::CursorGlow{enabled,size}=>{self.disk.settings.cursor_glow=enabled;self.disk.settings.cursor_glow_size=size.clamp(40,240);},
             Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
-            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.16"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
+            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title("Velocity Browser 0.2.17"); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
             Command::Navigate{text}=>self.navigate(&text), Command::Open{url}=>if allowed(&url){self.navigate(&url)}, Command::Home=>self.navigate(HOME),
             Command::Back=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_back();}}, Command::Forward=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_forward();}},
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
@@ -512,7 +533,7 @@ impl ApplicationHandler<Event> for App {
         let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true);
         #[cfg(windows)] let attrs={use winit::platform::windows::WindowAttributesExtWindows;attrs.with_taskbar_icon(icon())};
         let w=el.create_window(attrs).expect("window creation"); self.window=Some(w);
-        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.16 startup\n");
+        let _ = fs::write(self.dir.join("startup.log"), "Velocity 0.2.17 startup\n");
         startup_log(&self.dir, "Native window created");
         let r=self.rect(false);let p=self.proxy.clone();let p_load=self.proxy.clone();
         let log_protocol=self.dir.clone();let log_nav=self.dir.clone();let log_ipc=self.dir.clone();
@@ -547,11 +568,11 @@ impl ApplicationHandler<Event> for App {
         }
         let p=self.proxy.clone();std::thread::spawn(move || {std::thread::sleep(std::time::Duration::from_secs(8));let _=p.send_event(Event::ShellTimeout);});
     }
-    fn window_event(&mut self, el:&ActiveEventLoop, _:WindowId, e:WindowEvent){match e{WindowEvent::CloseRequested=>{self.save();el.exit();},WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize(),_=>{}}}
+    fn window_event(&mut self, el:&ActiveEventLoop, _:WindowId, e:WindowEvent){match e{WindowEvent::CloseRequested=>self.normal_exit(el),WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize(),_=>{}}}
     fn user_event(&mut self,el:&ActiveEventLoop,e:Event){match e{
-        Event::UpdateChecked(result)=>{self.update_busy=false;match result{Ok(r)=>{if self.update_release.as_ref().map(|v|(&v.version,&v.sha256))!=r.as_ref().map(|v|(&v.version,&v.sha256)){self.update_staged=None;}self.update_release=r;self.update_status=if self.update_staged.is_some(){"Update ready. Restart when convenient.".into()}else if self.update_release.is_some(){"A new version is available.".into()}else{"You are up to date.".into()};},Err(e)=>{self.update_status=e;}}self.sync();if self.disk.settings.auto_updates{self.stage_update();}},
-        Event::UpdateDownloaded(result)=>{self.update_busy=false;self.update_status=match result{Ok(path)=>{self.update_staged=Some(path);"Update ready. Restart when convenient.".into()},Err(e)=>format!("Download failed: {e}")};self.sync();},
-        Event::Ui(Command::UpdateInstall)=>{if !self.update_busy{if let (Some(r),Some(path))=(&self.update_release,&self.update_staged){match updates::install_after_exit(r,path){Ok(())=>{self.save();el.exit();},Err(e)=>{self.update_status=format!("Could not start update: {e}");self.sync();}}}}},
+        Event::UpdateChecked(result)=>{self.update_busy=false;match result{Ok(r)=>{if self.update_release.as_ref().map(|v|(&v.version,&v.sha256))!=r.as_ref().map(|v|(&v.version,&v.sha256)){self.update_staged=None;}self.update_release=r;self.update_status=if self.update_staged.is_some(){self.ready_update_message()}else if self.update_release.is_some(){"A new version is available.".into()}else{"You are up to date.".into()};},Err(e)=>{self.update_status=e;}}self.sync();if self.disk.settings.auto_updates{self.stage_update();}},
+        Event::UpdateDownloaded(result)=>{self.update_busy=false;self.update_status=match result{Ok(path)=>{self.update_staged=Some(path);self.ready_update_message()},Err(e)=>format!("Download failed: {e}")};self.sync();},
+        Event::Ui(Command::UpdateInstall)=>{if !self.update_busy && self.update_staged.is_some() && self.update_release.is_some(){if !self.save_checked(){self.update_status="Update deferred: could not save browser data.".into();self.sync();}else if let (Some(r),Some(path))=(&self.update_release,&self.update_staged){match updates::install_after_exit(r,path,true){Ok(())=>el.exit(),Err(e)=>{self.update_status=format!("Could not start update: {e}");self.sync();}}}}},
         Event::PackageReady(result)=>{self.extension_busy=false;match result{Ok(m)=>{self.extension_pending=Some(m);self.extension_status="Developer signature checked. Review permissions before installing.".into();},Err(e)=>self.extension_status=e}self.sync();},
         Event::ExtensionList(result)=>{self.extension_busy=false;match result{Ok(rows)=>{self.extensions=rows;self.disk.extension_pins.retain(|id|self.extensions.iter().any(|e|&e.id==id));self.disk.extension_manifests.retain(|id,_|self.extensions.iter().any(|e|&e.id==id));if self.extensions.is_empty(){self.extension_host.take();}self.save();},Err(e)=>self.extension_status=e}self.sync();},
         Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>self.extension_status=e}self.extension_run(extensions::Operation::List);},
@@ -571,7 +592,7 @@ impl ApplicationHandler<Event> for App {
         },
         Event::VaultFilled(id,generation,ok)=>{if id==self.active&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){self.vault_result(if ok{"Field filled. Review the form before signing in."}else{"No single matching empty sign-in field found. Click the correct field and try again."});}},
         Event::FindResult(request,found)=>{if let Some(c)=&self.chrome {let _=c.evaluate_script(&format!("window.velocityFindResult && window.velocityFindResult({request},{found});"));}},
-        Event::Ui(Command::Exit)=>{self.save();el.exit();},
+        Event::Ui(Command::Exit)=>self.normal_exit(el),
         Event::Usage(usage)=>{if self.ready&&updates::repo().is_some()&&self.update_last.is_some_and(|t|t.elapsed()>=Duration::from_secs(900)){self.check_updates();}self.usage=usage;self.apply_policy();let (ads,trackers)=self.filter.counts();if let Some(v)=&self.chrome{let d=serde_json::json!({"usage":usage,"ads":ads,"trackers":trackers,"filter_errors":self.filter_errors});let _=v.evaluate_script(&format!("window.velocityUsage && window.velocityUsage({d});"));}},
         Event::SleepProbe(id,generation,safe)=>self.finish_probe(id,generation,safe),
         Event::YouTubeProbe(id,generation,url,safe)=>self.finish_youtube_probe(id,generation,url,safe),

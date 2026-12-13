@@ -13,9 +13,11 @@ The Evergreen WebView2 Runtime must already be installed (usually present on Win
 
 ## What users see
 
-Version 0.2.16 is the transition release: older clients still use the existing installer-based updater once. Starting with 0.2.16, a newer stable release containing Velocity.exe is downloaded and verified in the background (when enabled). The user selects Restart to update. A local helper waits for the browser to exit, verifies the file again, replaces the executable on the same volume, retains a rollback copy during launch, and starts Velocity without a setup wizard. It does not modify the browser profile. Windows security warnings or file permissions may still block unsigned binaries; the update does not disable Windows security controls. If a publisher certificate pin is configured, the update must also pass Authenticode verification. Set up code signing before broad distribution. Releases containing only the legacy installer still use the old install flow.
+Version 0.2.17 introduces automatic application on normal browser exit. When automatic updates are enabled (the default), Velocity checks for stable releases on launch and every 15 minutes, downloads the verified Velocity.exe in the background, and applies it after the user closes the browser normally. There is no install confirmation, forced restart, setup wizard or automatic relaunch. On the next ordinary launch the browser runs the new version. If the download is unfinished or the profile cannot be saved, the update is deferred. Turning automatic updates off retains manual download and restart controls. Installer-only releases still require manual approval.
 
-The initial setup remains necessary for first-time users. Test updates on Windows with two real successive release versions before publishing broadly.
+The helper waits for the original process to exit, checks size and SHA-256 again, replaces the executable on the same volume and retains the immediate previous executable as a recovery copy. It logs unattended update errors rather than opening a dialog. No profile files are replaced. Windows security policy, permissions and internet-origin markings remain in force; unsigned builds may still produce Windows security prompts on launch. Authenticode signing and a trusted publisher certificate are needed to reduce such prompts; do not bypass them. If a publisher pin is configured, the helper verifies the signature before replacement.
+
+Users on 0.2.16 must accept their final manual in-app update to acquire 0.2.17; users on older builds may still need the existing installer flow. Test two successive real release versions on Windows before broad distribution.
 
 ## Local build for the publisher
 

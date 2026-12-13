@@ -84,8 +84,9 @@ pub fn signed_updates_configured()->bool {
     option_env!("VELOCITY_UPDATE_SIGNER_SHA256").is_some_and(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))
 }
 #[cfg(windows)]
-pub fn install_after_exit(r:&Release,path:&Path)->Result<(),String>{
+pub fn install_after_exit(r:&Release,path:&Path,restart:bool)->Result<(),String>{
     use std::os::windows::process::CommandExt;
+    if !restart && !r.direct {return Err("Legacy installer updates require manual approval.".into());}
     verify_file(r,path)?;
     let exe=std::env::current_exe().map_err(|e|e.to_string())?;
     if r.direct && exe.file_name().and_then(|n|n.to_str()).is_none_or(|n|!n.eq_ignore_ascii_case(DIRECT_ASSET)){return Err("Direct updates require an installed Velocity.exe. Use the official installer for this build.".into());}
@@ -94,6 +95,7 @@ pub fn install_after_exit(r:&Release,path:&Path)->Result<(),String>{
 $ErrorActionPreference='Stop'
 $path=$env:VELOCITY_INSTALLER
 $browser=$env:VELOCITY_BROWSER_EXE
+$restart=$env:VELOCITY_RESTART -eq '1'
 $exited=$false
 $replaced=$false
 $next=$null
@@ -125,9 +127,17 @@ try {
     [IO.File]::Replace($next,$browser,$backup)
     $replaced=$true
     Set-Content -LiteralPath $browser -Stream Zone.Identifier -Value ("[ZoneTransfer]`r`nZoneId=3") -ErrorAction Stop
-    $p=Start-Process -FilePath $browser -PassThru -ErrorAction Stop
-    if ($p.WaitForExit(5000) -and $p.ExitCode -ne 0) { throw 'Updated browser exited with an error.' }
-    Remove-Item -LiteralPath $backup -ErrorAction SilentlyContinue
+    if ($restart) {
+      $p=Start-Process -FilePath $browser -PassThru -ErrorAction Stop
+      if ($p.WaitForExit(5000) -and $p.ExitCode -ne 0) { throw 'Updated browser exited with an error.' }
+      Remove-Item -LiteralPath $backup -ErrorAction SilentlyContinue
+    } else {
+      # No app launch or setup UI when the user closes normally.
+      # Preserve the immediate previous executable; remove older recovery copies.
+      $dir=Split-Path -Parent $browser
+      $name=[IO.Path]::GetFileName($browser)
+      Get-ChildItem -LiteralPath $dir -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match ('^' + [regex]::Escape($name) + '[.][a-f0-9]{32}[.]previous$') -and $_.FullName -ne $backup } | Remove-Item -ErrorAction SilentlyContinue
+    }
     $replaced=$false
   } elseif ($pin) {
     $p=Start-Process -FilePath $path -ArgumentList '/SILENT','/NORESTART','/SP-' -Wait -PassThru
@@ -144,8 +154,12 @@ try {
   if ($replaced -and $backup -and (Test-Path -LiteralPath $backup)) {
     try { $failed="$browser.$suffix.failed"; [IO.File]::Replace($backup,$browser,$failed); $replaced=$false; Remove-Item -LiteralPath $failed -ErrorAction SilentlyContinue } catch { $message += " Rollback failed; previous executable: $backup" }
   }
-  try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show($message,'Velocity update') } catch {}
-  if ($exited -and !$replaced) { try { Start-Process -FilePath $browser } catch {} }
+  if ($restart) {
+    try { Add-Type -AssemblyName System.Windows.Forms; [void][Windows.Forms.MessageBox]::Show($message,'Velocity update') } catch {}
+    if ($exited -and !$replaced) { try { Start-Process -FilePath $browser } catch {} }
+  } else {
+    try { Add-Content -LiteralPath (Join-Path (Split-Path -Parent $path) 'update-error.log') -Value $message } catch {}
+  }
 } finally {
   if ($next) { Remove-Item -LiteralPath $next -ErrorAction SilentlyContinue }
 }
@@ -155,11 +169,11 @@ try {
         .env("VELOCITY_INSTALLER",path).env("VELOCITY_BROWSER_EXE",exe)
         .env("VELOCITY_PARENT_PID",std::process::id().to_string())
         .env("VELOCITY_EXPECTED_SHA",&r.sha256).env("VELOCITY_EXPECTED_SIZE",r.size.to_string())
-        .env("VELOCITY_SIGNER_PIN",pin).env("VELOCITY_DIRECT",if r.direct{"1"}else{"0"}).creation_flags(0x08000000).spawn().map_err(|e|e.to_string())?;
+        .env("VELOCITY_SIGNER_PIN",pin).env("VELOCITY_DIRECT",if r.direct{"1"}else{"0"}).env("VELOCITY_RESTART",if restart{"1"}else{"0"}).creation_flags(0x08000000).spawn().map_err(|e|e.to_string())?;
     Ok(())
 }
 #[cfg(not(windows))]
-pub fn install_after_exit(_: &Release,_:&Path)->Result<(),String>{Err("In-place installation requires Windows.".into())}
+pub fn install_after_exit(_: &Release,_:&Path,_:bool)->Result<(),String>{Err("In-place installation requires Windows.".into())}
 #[cfg(test)] mod tests {use super::*;
 #[test]fn versions(){assert!(version("0.2.11")>version("0.2.9"));assert!(version("0.3.0")>version("0.2.99"));assert_eq!(version("0.2.11-beta"),None);assert_eq!(version("0.02.11"),None);assert!(!valid_repo("../x"));assert!(valid_repo("owner/velocity"));}
 #[test]fn verifies_cached_installer(){let path=std::env::temp_dir().join(format!("velocity-test-{}",uuid::Uuid::new_v4()));let bytes=b"test installer";std::fs::write(&path,bytes).unwrap();let mut r=select(sample(),"owner/velocity","0.2.11").unwrap().unwrap();r.size=bytes.len() as u64;r.sha256=format!("{:x}",Sha256::digest(bytes));assert!(verify_file(&r,&path).is_ok());std::fs::write(&path,b"bad").unwrap();assert!(verify_file(&r,&path).is_err());let _=std::fs::remove_file(path);}
