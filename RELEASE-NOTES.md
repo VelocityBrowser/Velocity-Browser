@@ -1,12 +1,8 @@
-# Velocity 0.2.14
+# Velocity 0.2.15
 
-## Updates
-- Automatically download and verify stable releases in the background (can be disabled in Settings).
-- Install updates directly from Velocity without locating a downloaded file.
-- Preserve existing browser data and show release notes.
-- Signed releases can use a publisher-certificate-pinned restart upgrade when configured; unsigned releases retain normal Windows installer prompts.
-
-## Performance
-- YouTube memory saver unloads eligible paused background tabs after 20 seconds (10 seconds above the RAM target), retaining the tab and current URL.
-- Optional maximum savings pauses background YouTube videos first. Off by default; pinned tabs, active tabs and YouTube Music remain protected.
-- Memory targets remain advisory; unloaded pages reload and may lose playback position or other page state.
+## Browser migration
+- Import all valid unique history URLs and bookmark links available in the selected browser profile, without the previous 500-history and 5,000-bookmark limits.
+- Keep imported history when browsing; searchable history and bookmark lists use 100-entry pages.
+- Process the full password CSV without a fixed row cap; existing, unsupported and invalid entries are skipped. Passwords remain in Windows Credential Manager, separate from native autofill.
+- Import URL text files as unloaded tabs, subject to the existing 200-tab limit.
+- Imports are local and leave the source browser untouched. History is unique URLs, not a timestamped visit archive. Bookmark folders are flattened. Cookies, sessions, extensions, passkeys, payment data and browser settings are not copied.
