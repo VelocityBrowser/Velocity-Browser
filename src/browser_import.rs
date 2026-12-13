@@ -72,6 +72,26 @@ fn profile_candidates(root:&Path,opera:bool)->Vec<PathBuf>{
     candidates.sort();candidates.dedup();candidates
 }
 fn has_data(dir:&Path)->bool{dir.join("Bookmarks").is_file()||dir.join("History").is_file()}
+// Prefer the browser's actual existing data root; never use a missing first candidate.
+fn picker_root(roots:impl IntoIterator<Item=PathBuf>,opera:bool)->Option<PathBuf>{
+    let existing:Vec<_>=roots.into_iter().filter(|root|root.is_dir()).collect();
+    existing.iter().find(|root|profile_candidates(root,opera).iter().any(|dir|has_data(dir)))
+        .cloned().or_else(||existing.into_iter().next())
+}
+#[cfg(windows)]
+fn browser_picker_root(browser:&str)->Option<PathBuf>{
+    picker_root(profile_roots().into_iter().filter(|(id,_,_)|*id==browser).map(|(_,_,path)|path),matches!(browser,"opera"|"operagx"))
+}
+fn profile_help(browser:&str)->&'static str{
+    match browser{
+        "opera"|"operagx"=>"opera://about",
+        "chrome"=>"chrome://version",
+        "edge"=>"edge://version",
+        "brave"=>"brave://version",
+        "vivaldi"=>"vivaldi://about",
+        _=>"your browser's About or Version page",
+    }
+}
 #[cfg(windows)]
 pub fn detect_profiles()->Vec<SourceProfile>{
     let mut found=Vec::new();let mut seen=HashSet::new();
@@ -109,16 +129,22 @@ pub fn import_detected(_: &mut Disk,_:&[SourceProfile],_:&str,_:bool,_:bool)->St
 #[cfg(windows)]
 pub fn import_profile(disk:&mut Disk,browser:&str,bookmarks:bool,history:bool)->String{
     if !bookmarks&&!history{return "Select at least one data type.".into();}
-    let mut dialog=rfd::FileDialog::new().set_title("Select source browser profile folder");
-    if let Some((_,_,root))=profile_roots().into_iter().find(|(id,_,_)|*id==browser){if root.is_dir(){dialog=dialog.set_directory(root);}}
+    let label=match browser{"operagx"=>"Opera GX","opera"=>"Opera","chrome"=>"Google Chrome","edge"=>"Microsoft Edge","brave"=>"Brave","vivaldi"=>"Vivaldi",_=>"Chromium"};
+    let mut dialog=rfd::FileDialog::new().set_title(format!("Select {label} profile folder"));
+    if let Some(root)=browser_picker_root(browser){dialog=dialog.set_directory(root);}
+    else if browser!="other"{
+        // If the browser is not installed in a known location, start in the relevant AppData directory.
+        let base=if matches!(browser,"opera"|"operagx"){"APPDATA"}else{"LOCALAPPDATA"};
+        if let Some(dir)=std::env::var_os(base).map(PathBuf::from).filter(|p|p.is_dir()){dialog=dialog.set_directory(dir);}
+    }
     let Some(dir)=dialog.pick_folder() else{return "Import cancelled.".into();};
     if has_data(&dir){return import_directory(disk,&dir,bookmarks,history);}
-    let mut candidates=profile_candidates(&dir,true).into_iter().filter(|p|has_data(p));
+    let mut candidates=profile_candidates(&dir,matches!(browser,"opera"|"operagx"|"other")).into_iter().filter(|p|has_data(p));
     if let Some(profile)=candidates.next(){
         if candidates.next().is_none(){return import_directory(disk,&profile,bookmarks,history);}
-        return "Several profiles found in this folder. In Opera, open opera://about and choose the exact Profile folder displayed there.".into();
+        return format!("Several profiles found in this folder. Open {} in your source browser and choose the exact Profile Path shown there.",profile_help(browser));
     }
-    "No Bookmarks or History file found. In Opera, open opera://about and copy the exact Profile path, close Opera, then select that folder.".into()
+    format!("No Bookmarks or History file found. Open {} in your source browser, copy the exact Profile Path, close that browser, then select that folder.",profile_help(browser))
 }
 #[cfg(not(windows))]pub fn import_profile(_: &mut Disk,_:&str,_:bool,_:bool)->String{"Browser import requires Windows.".into()}
 fn password_origin(raw:&str)->Option<String>{let u=url::Url::parse(raw).ok()?;if u.scheme()!="https"||u.host_str().is_none()||!u.username().is_empty()||u.password().is_some(){return None;}Some(u.origin().ascii_serialization())}
@@ -178,6 +204,19 @@ mod profile_layout_tests{
         let side=root.join("_side_profiles").join("12345").join("Default");
         fs::create_dir_all(&side).unwrap();fs::write(side.join("Bookmarks"),"{}").unwrap();
         assert!(profile_candidates(&root,true).contains(&side));assert!(has_data(&side));
+        fs::remove_dir_all(root).unwrap();
+    }
+    #[test]fn picker_uses_existing_browser_root(){
+        let root=std::env::temp_dir().join(format!("velocity-picker-{}",uuid::Uuid::new_v4()));
+        let missing=root.join("missing");
+        let empty=root.join("empty");
+        let actual=root.join("Opera GX Stable");
+        fs::create_dir_all(&empty).unwrap();
+        fs::create_dir_all(actual.join("Default")).unwrap();
+        fs::write(actual.join("Default").join("Bookmarks"),"{}").unwrap();
+        assert_eq!(picker_root(vec![missing.clone(),empty.clone(),actual.clone()],true),Some(actual));
+        assert_eq!(picker_root(vec![missing.clone(),empty.clone()],false),Some(empty));
+        assert_eq!(picker_root(vec![missing],false),None);
         fs::remove_dir_all(root).unwrap();
     }
     #[test]fn semicolon_csv(){
