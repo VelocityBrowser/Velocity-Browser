@@ -207,8 +207,8 @@ function analyseMathPage(context,items,selected=''){
  return {matches,note:prose&&!matches.length?'The full word problem was recognised, but this problem type is not supported reliably. Partial numbers are not answers.':''};
 }
 function isMathSite(url){try{const u=new URL(url),h=u.hostname;return u.protocol==='https:'&&(h==='maths.sparx-learning.com'||h==='sparxmaths.uk'||h.endsWith('.sparxmaths.uk'));}catch{return false;}}
-let mathTimer=null,mathRequest=0,mathContext=null,mathPendingAt=0,mathLast='',mathAiRequest=0,mathAiKey='',mathAiRunning=false,mathAiSource='',mathAuto=false,mathPageKey='',mathAiDone='',mathAiAt=0,mathFillRequest=0,mathFillStatus='',mathCurrentMatches=[];
-function stopMathScan(){mathAuto=false;mathPageKey='';mathAiDone='';mathAiAt=0;mathCurrentMatches=[];mathFillRequest++;mathFillStatus='';mathAiRequest++;mathAiRunning=false;mathAiKey='';mathAiSource='';clearInterval(mathTimer);mathTimer=null;mathContext=null;mathPendingAt=0;mathRequest++;}
+let mathTimer=null,mathRequest=0,mathContext=null,mathPendingAt=0,mathLast='',mathAiRequest=0,mathAiKey='',mathAiRunning=false,mathAiSource='',mathAuto=false,mathPageKey='',mathAiDone='',mathAiAt=0,mathFillRequest=0,mathFillStatus='',mathCurrentMatches=[],mathVisualOnly=false,mathStableScans=0,mathObservedKey='';
+function stopMathScan(){mathAuto=false;mathVisualOnly=false;mathStableScans=0;mathObservedKey='';mathPageKey='';mathAiDone='';mathAiAt=0;mathCurrentMatches=[];mathFillRequest++;mathFillStatus='';mathAiRequest++;mathAiRunning=false;mathAiKey='';mathAiSource='';clearInterval(mathTimer);mathTimer=null;mathContext=null;mathPendingAt=0;mathRequest++;}
 function askMathScan(force=false){
  if(!mathContext||quickMode!=='math'||$('easy').classList.contains('hidden')||S.panel||active()?.id!==mathContext.id||active()?.url!==mathContext.url){stopMathScan();return;}
  if(!isMathSite(mathContext.url))return;
@@ -217,12 +217,15 @@ function askMathScan(force=false){
 }
 window.velocityMathScan=(id,request,data)=>{
  if(!mathContext||mathContext.id!==id||request!==mathRequest||quickMode!=='math'||$('easy').classList.contains('hidden')||active()?.url!==mathContext.url)return;
- mathPendingAt=0;const result=$('math-result'),question=$('math-question');if(!result||!question)return;if(typeof data==='string'){try{data=JSON.parse(data);}catch{data=null;}}if(data?.error){question.textContent='Could not scan the page';result.textContent=data.error;mathLast='';reportOverlay();return;}
+ mathPendingAt=0;const result=$('math-result'),question=$('math-question');if(!result||!question)return;if(typeof data==='string'){try{data=JSON.parse(data);}catch{data=null;}}if(data?.error){question.textContent='Could not scan the page';result.textContent=data.error;mathLast='';mathPageKey='';mathStableScans=0;mathObservedKey='';mathAiRequest++;mathAiRunning=false;mathCurrentMatches=[];reportOverlay();return;}
  const raw=Array.isArray(data?.candidates)?data.candidates.filter(v=>typeof v==='string'&&v.length<=500).slice(0,48):[];
  const context=typeof data?.context==='string'?data.context.slice(0,12000):'';
  const selected=typeof data?.selected==='string'?data.selected.trim().slice(0,500):'';
  const items=[...new Set([...(selected?[selected]:[]),...raw])];
  const pageKey=typeof data?.pageKey==='string'&&/^[0-9a-f]{8}$/.test(data.pageKey)?data.pageKey:'';
+ mathVisualOnly=data?.visualOnly===true;
+ if(pageKey&&pageKey===mathObservedKey)mathStableScans=Math.min(3,mathStableScans+1);
+ else{mathObservedKey=pageKey;mathStableScans=1;}
  const key=JSON.stringify([items,context,data?.visualOnly,pageKey]);
  if(key===mathLast){maybeAutoMath();return;}mathLast=key;
  if(pageKey!==mathPageKey){mathPageKey=pageKey;mathAiDone='';mathFillRequest++;mathFillStatus='';mathAiRequest++;mathAiRunning=false;mathAiAt=0;if($('math-ai-output'))$('math-ai-output').textContent='';}
@@ -280,7 +283,7 @@ window.velocityMathFilled=(id,request,message)=>{
  const out=$('math-fill-output');if(out)out.textContent=message;reportOverlay();
 };
 function maybeAutoMath(){
- if(!mathAuto||!mathContext||quickMode!=='math'||$('easy').classList.contains('hidden')||!mathPageKey)return;
+ if(!mathAuto||!mathContext||quickMode!=='math'||$('easy').classList.contains('hidden')||!mathPageKey||mathStableScans<2)return;
  if(mathAiRunning){
   if(Date.now()-mathAiAt<190000)return;
   mathAiRunning=false;mathAiRequest++;mathAiDone=mathPageKey;
@@ -288,16 +291,16 @@ function maybeAutoMath(){
   return;
  }
  if(mathAiDone===mathPageKey)return;
- if(mathCurrentMatches.length===1){
+ if(mathCurrentMatches.length===1&&(!mathVisualOnly||mathCurrentMatches[0].value.numberLine||/compound interest|simple interest/i.test(mathCurrentMatches[0].text))){
   mathAiDone=mathPageKey;maybeFillMath(mathCurrentMatches[0].value.answer);
   $('math-ai-output').textContent='Solved by the built-in engine. Waiting for the next question.';
   return;
  }
- if(!mathAiSource.trim()&&!$('math-ai-text').value.trim())return;
+ if(!mathVisualOnly&&!mathAiSource.trim()&&!$('math-ai-text').value.trim())return;
  requestMathAi(false,true);
 }
 function requestMathAi(image,capture=false){
- if(!mathContext||mathAiRunning||active()?.id!==mathContext.id||!isMathSite(active()?.url))return;
+ if(!mathContext||mathAiRunning||!mathPageKey||active()?.id!==mathContext.id||!isMathSite(active()?.url))return;
  const text=$('math-ai-text').value.slice(0,3500),model=$('math-ai-model').value;
  if(!image&&!capture&&!text.trim()){$('math-ai-output').textContent='Enter the question or capture the page.';return;}
  mathAiRunning=true;mathAiAt=Date.now();mathAiKey=mathPageKey;mathAiDone=mathPageKey;
@@ -332,7 +335,7 @@ function mathAiPanel(){
   if(mathAuto){mathAuto=false;mathAiRequest++;mathAiRunning=false;mathAiDone='';auto.textContent='Start auto solver';output.textContent='Stopped. Existing local inference may finish but its result is ignored.';return;}
   mathAuto=true;mathAiDone='';mathFillStatus='';auto.textContent='Stop auto solver';output.textContent='Watching for a question…';maybeAutoMath();
  },'primary');auto.id='math-auto';
- const retry=btn('Capture page / retry',()=>{mathAiDone='';requestMathAi(false,true);},'secondary');
+ const retry=btn('Capture page / retry',()=>{mathAiDone='';mathFillStatus='';if(!mathPageKey){mathLast='';askMathScan(true);output.textContent='Waiting for a readable question. Try again after scanning.';return;}requestMathAi(false,true);},'secondary');
  panel.append(model,auto,label,retry,field,btn('Analyse text only',()=>requestMathAi(false,false),'secondary'),btn('Choose screenshot instead',()=>requestMathAi(true,false),'secondary'),output,fillOutput,el('p','easy-note','One-time setup: install and open Ollama, then run ollama pull gemma3:4b. A model is still required for AI analysis. Drawings, custom widgets and submission remain manual.'));
  return panel;
 }

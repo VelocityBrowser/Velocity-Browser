@@ -72,7 +72,10 @@
   // Canvas pixels are not read here; the screenshot is the source of visual information.
   return 'canvas:'+n.width+'x'+n.height;
  });
- const signature=JSON.stringify([context,markers,visuals]);
+ const questionLines=context.split('\n').filter(line=>!/^\d[\d, ]*\s*XP$/i.test(line.trim()));
+ const instructionIndex=questionLines.findIndex(line=>/^calculator (?:not )?allowed$/i.test(line.trim()));
+ const questionText=(instructionIndex>=0?questionLines.slice(instructionIndex+1):questionLines).join('\n');
+ const signature=JSON.stringify([questionText,markers,visuals]);
  let hash=2166136261;for(let i=0;i<signature.length;i++){hash=Math.imul(hash^signature.charCodeAt(i),16777619);}
  const pageKey=(hash>>>0).toString(16).padStart(8,'0');
  const result={context,candidates,selected,visualOnly,truncated,pageKey};
