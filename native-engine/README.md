@@ -31,3 +31,6 @@ The branch-specific Windows workflow runs tests, builds the executable and uploa
 2. Flex/grid, form controls, accessibility and navigation policy.
 3. A scripting runtime and DOM bindings (or an independently written ECMAScript interpreter if desired), with process isolation and security design.
 4. Media, web platform APIs, conformance tests, fuzzing and security review.
+
+### Layout correction
+Viewport-based width/height, basic auto horizontal centring, HTML/body background propagation, common omitted end-tag recovery and basic :link selectors. Includes a local regression fixture, not a site-specific rendering override.

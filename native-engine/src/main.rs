@@ -37,7 +37,7 @@ fn fetch(url:&str)->Result<Document,String>{
         Ok(doc)
     }
 }
-struct Tab {address:String,doc:Document,history:Vec<String>,index:usize,pending:Option<Receiver<Result<Document,String>>>,error:Option<String>,scroll_epoch:u64,textures:BTreeMap<String,egui::TextureHandle>,cached:Option<(f32,engine::Page)>}
+struct Tab {address:String,doc:Document,history:Vec<String>,index:usize,pending:Option<Receiver<Result<Document,String>>>,error:Option<String>,scroll_epoch:u64,textures:BTreeMap<String,egui::TextureHandle>,cached:Option<(f32,f32,engine::Page)>}
 impl Tab {
     fn new()->Self{Self{address:"velocity://home".into(),doc:Document::new("velocity://home".into(),HOME),history:vec!["velocity://home".into()],index:0,pending:None,error:None,scroll_epoch:0,textures:BTreeMap::new(),cached:None}}
     fn load(&mut self,url:String){
@@ -102,13 +102,14 @@ impl eframe::App for Browser{
         let mut link=None;
         egui::CentralPanel::default().frame(egui::Frame::default().fill(Color32::WHITE)).show(ctx,|ui|{
             if let Some(e)=&tab.error{ui.colored_label(Color32::from_rgb(170,20,40),format!("Navigation failed: {}",e));return;}
+            let viewport_height=ui.available_height().max(100.);
             egui::ScrollArea::vertical().id_salt(("page",self.active,tab.scroll_epoch)).show(ui,|ui|{
-                let width=ui.available_width().max(100.);let painter=ui.painter().clone();
-                if tab.cached.as_ref().is_none_or(|(w,_)|(*w-width).abs()>0.5){
-                    tab.cached=Some((width,engine::layout_images(&tab.doc.root,&tab.doc.rules,width,|s,size|painter.layout_no_wrap(s.to_owned(),FontId::proportional(size),Color32::BLACK).size().x,&tab.doc.dimensions)));
+                let width=ui.available_width().max(100.);let height=viewport_height;let painter=ui.painter().clone();
+                if tab.cached.as_ref().is_none_or(|(w,h,_)|(*w-width).abs()>0.5||(*h-height).abs()>0.5){
+                    tab.cached=Some((width,height,engine::layout_viewport(&tab.doc.root,&tab.doc.rules,width,height,|s,size|painter.layout_no_wrap(s.to_owned(),FontId::proportional(size),Color32::BLACK).size().x,&tab.doc.dimensions)));
                 }
-                let page=&tab.cached.as_ref().unwrap().1;
-                let (rect,response)=ui.allocate_exact_size(Vec2::new(width,page.height.max(ui.available_height()).max(1.)),Sense::click());
+                let page=&tab.cached.as_ref().unwrap().2;
+                let (rect,response)=ui.allocate_exact_size(Vec2::new(width,page.height.max(height).max(1.)),Sense::click());
                 let p=ui.painter_at(rect);let clicked=if response.clicked(){response.interact_pointer_pos()}else{None};let hover=response.hover_pos();
                 for command in page.commands.iter().cloned(){
                     match command{
