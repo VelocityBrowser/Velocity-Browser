@@ -10,4 +10,7 @@ const scan=fs.readFileSync(path.join(__dirname,'../ui/math-scan.js'),'utf8');
 const off=vm.runInNewContext(scan,{location:{hostname:'evil.example',protocol:'https:'}});
 assert.equal(off.candidates.length,0);
 assert(!html.includes("['Sparx Maths','https://maths.sparx-learning.com/']"));
-console.log('Page maths solver checks passed.');
+for(const [q,answer] of [['Calculate 6 multiplied by 7','42'],['Evaluate 5²','25'],['What is 36 divided by 4?','9']])assert.equal(vm.runInContext('solvePageQuestion('+JSON.stringify(q)+').answer',ctx),answer,q);
+for(const id of ['pin','download-status','extension','pinned-extensions','vault','chatgpt'])assert(html.includes('.toolbar #'+id));
+for(const id of ['reader-toggle','privacy','star','saved','performance','settings'])assert(html.includes('id="'+id+'"'));
+console.log('Page maths solver and toolbar checks passed.');
