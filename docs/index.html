@@ -95,7 +95,7 @@
     <section class="hero">
       <div>
         <h1>Velocity Browser</h1>
-        <p class="lead">An independent, open-source browser for Windows, with memory controls, customisation and automatic updates.</p>
+        <p class="lead">An independent, open-source browser for Windows.</p>
         <div class="actions">
           <a class="download" href="https://github.com/VelocityBrowser/Velocity-Browser/releases/latest/download/Velocity.exe">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
@@ -112,17 +112,19 @@
       <div class="features">
         <div><h3>Memory management</h3><p>Set advisory memory targets and unload inactive tabs when needed.</p></div>
         <div><h3>Detachable tabs</h3><p>Move website tabs into separate windows, including on another monitor.</p></div>
-        <div><h3>Customisation</h3><p>Change themes, accent colours, cursor effects and Speed Dial shortcuts.</p></div>
+        <div><h3>Customisation</h3><p>Choose your theme, matching logo, cursor effects and Speed Dial shortcuts.</p></div>
         <div><h3>Browsing controls</h3><p>Configure ad and tracker filtering and online search suggestions.</p></div>
         <div><h3>Browser import</h3><p>Import bookmarks and history from supported browsers, or passwords from an exported CSV.</p></div>
         <div><h3>Automatic updates</h3><p>Download updates in the background and apply them on close or restart.</p></div>
+        <div><h3>Fullscreen</h3><p>Watch videos in full-monitor fullscreen, with the browser interface hidden.</p></div>
+        <div><h3>Default browser</h3><p>Choose Velocity for web links from other Windows applications.</p></div>
       </div>
     </section>
     <section class="section" id="release">
       <div class="release-head"><h2>Latest release</h2><span class="release-version" id="release-title"></span></div>
       <div class="notes">
         <p id="release-summary">See the latest published version and changes on GitHub.</p>
-        <a href="https://github.com/VelocityBrowser/Velocity-Browser/releases/latest">Full release notes</a>
+        <a href="https://github.com/VelocityBrowser/Velocity-Browser/releases/latest">Full release notes</a> &nbsp;·&nbsp; <a href="https://github.com/VelocityBrowser/Velocity-Browser/releases">All releases</a>
       </div>
     </section>
     <section class="section" id="requirements">
@@ -155,9 +157,10 @@
         if (!response.ok) return;
         const release = await response.json();
         if (typeof release.tag_name !== 'string' || !/^v?\d+\.\d+\.\d+$/.test(release.tag_name)) return;
-        const version = release.tag_name.replace(/^v/, '');
-        document.getElementById('hero-version').textContent = 'Version ' + version + ' · Windows 10 / 11 (64-bit)';
-        document.getElementById('release-title').textContent = 'v' + version;
+        const label = typeof release.name === 'string' ? /^Velocity (v(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*))?)$/.exec(release.name) : null;
+        const version = label ? label[1] : 'v' + release.tag_name.replace(/^v/, '');
+        document.getElementById('hero-version').textContent = version + ' · Windows 10 / 11 (64-bit)';
+        document.getElementById('release-title').textContent = version;
         if (typeof release.body === 'string' && release.body.trim()) {
           const summary = release.body.trim()
             .replace(/^#{1,6}[^\n]*\n+/, '')
