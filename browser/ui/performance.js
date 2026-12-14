@@ -24,5 +24,13 @@
   // Observe calls to capture APIs without changing their return values. If wrapping is unavailable,
   // mark this page conservatively when it already exposes live media in the DOM.
   try{const devices=navigator.mediaDevices;for(const name of ['getUserMedia','getDisplayMedia']){const original=devices?.[name];if(typeof original==='function'){devices[name]=function(...args){mediaAccess=true;return Reflect.apply(original,this,args);};}}}catch{}
-  window.__velocityCanSleep=()=>!edited&&!mediaAccess&&!document.querySelector('iframe, [contenteditable="true"], canvas, input[type="file"]')&&![...document.querySelectorAll('video,audio')].some(v=>!v.paused&&!v.ended||v.srcObject);
+  // A page that creates a peer connection may be in a call even while silent.
+  // Keep it protected for the rest of that document's lifetime.
+  try {
+    for(const name of ['RTCPeerConnection','webkitRTCPeerConnection']){
+      const ctor=window[name];if(typeof ctor!=='function')continue;
+      window[name]=new Proxy(ctor,{construct(target,args,newTarget){mediaAccess=true;return Reflect.construct(target,args,newTarget);}});
+    }
+  } catch {}
+  window.__velocityCanSleep=()=>!edited&&!mediaAccess&&!document.pictureInPictureElement&&!document.fullscreenElement&&navigator.mediaSession?.playbackState!=='playing'&&!document.querySelector('iframe, [contenteditable="true"], canvas, input[type="file"]')&&![...document.querySelectorAll('video,audio')].some(v=>!v.paused&&!v.ended||v.srcObject);
 })();
