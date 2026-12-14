@@ -1,21 +1,18 @@
-# Velocity v0.1
+# Velocity v0.1.1
 
-The first release under Velocity's new public versioning system. Existing users can update normally without reinstalling.
+## Uninterrupted background audio
+- Protect tabs playing music, videos or other audio from automatic sleeping, unloading and memory reduction, including under memory pressure.
+- Keep a short grace period between tracks and remove the old setting that paused background YouTube videos.
+- Show an audio indicator on playing tabs.
 
-## Highlights
+## Website icons
+- Use native WebView2 favicons instead of title initials, with a generic website icon if none is available.
+- Reuse locally cached favicons for restored tabs and Speed Dial. No external favicon lookup service.
 
-- Standalone Windows executable — download and open Velocity.exe, no installer.
-- Memory controls and inactive-tab sleeping.
-- Custom themes with matching logos, Speed Dial and sidebar shortcuts.
-- Detachable tabs and full-monitor website video fullscreen.
-- Windows default-browser integration for web links.
-- Bookmark and history import, optional ad and tracker filtering, and experimental extension support.
-- Verified automatic updates with a restart option.
+## Start page
+- Import a local wallpaper and choose fill, fit or stretch and background dimming.
+- Choose a custom image for each Speed Dial shortcut, or reset its image to the website icon.
+- Hide branding, search, bookmarks, Speed Dial names or widgets; keep existing positioning, tile sizes and themes.
+- Remove the technical footer and provide a dedicated Customise start page button.
 
-## What's new
-
-- Consistent public version in the browser, website and release title.
-- Refreshed project README and official download page.
-- Preserved the existing update channel and browser profile location.
-
-Velocity remains experimental. WebView2 is required, and Windows may warn about unsigned downloads while code signing approval is pending.
+Images remain on the device. The browser still downloads as Velocity.exe and retains its existing update channel and data. Windows build and live playback/image testing are pending.
