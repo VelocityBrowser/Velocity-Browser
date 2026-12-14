@@ -1,4 +1,4 @@
-# Velocity Native Engine — 0.0.4
+# Velocity Native Engine — 0.0.5
 
 Independent, original browser engine prototype. This branch starts from the stable repository but the native-engine executable does not load or link Servo, Chromium, WebView2, Gecko or WebKit. It uses egui for native windowing/text drawing and reqwest/rustls for HTTP/TLS; these are general-purpose libraries, not web engines.
 
@@ -40,3 +40,6 @@ Basic table row/cell sizing, legacy width/height/bgcolor, child selectors, nonin
 
 ### 0.0.4 layout pass
 Nested CSS media rules (basic screen width/height/orientation queries), improved compact table cells, some intrinsic flex sizing, percent maximum widths, CSS font percentages and list marker handling, aspect-ratio-preserving image scaling and a temporary viewport-relative cap for oversized images. HTTP compressed responses enabled. Cross-origin assets and full interactive forms remain unsupported. The image height cap is a preview safeguard, not standards-compliant replaced-element layout.
+
+### 0.0.5 CSS cascade and overflow pass
+Relative font sizes are computed against the parent rather than repeatedly multiplying from competing rules; important declarations and simple inherited CSS variables are supported. Simple attribute selectors, visibility, compact flex allocation and long-word wrapping are improved. Absolute/fixed positioned content is temporarily omitted from normal flow (including visible overlays); this is a deliberate readable-preview compromise, not CSS positioning support. Forms remain visual only. Same-origin resource policy unchanged.

@@ -48,7 +48,7 @@ pub fn icon() -> Option<ColorImage> {
 pub fn load(_client:&Client,base:&Url,root:&engine::Node)->(BTreeMap<String,String>,BTreeMap<String,ColorImage>){
     let deadline=Instant::now()+Duration::from_secs(18);
     // Subresource redirects are disabled so a same-origin URL cannot redirect to another host.
-    let Ok(client)=Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(4)).user_agent("VelocityEngine/0.0.4").build() else {return (BTreeMap::new(),BTreeMap::new());};
+    let Ok(client)=Client::builder().redirect(reqwest::redirect::Policy::none()).connect_timeout(Duration::from_secs(4)).user_agent("VelocityEngine/0.0.5").build() else {return (BTreeMap::new(),BTreeMap::new());};
     let mut css=BTreeMap::new();let mut images=BTreeMap::new();
     for href in engine::resource_urls(root,"link","href").into_iter().take(12){
         if let Some((b,mime))=download(&client,base,&href,400_000,deadline){if mime.starts_with("text/css")||mime.is_empty(){css.insert(href,String::from_utf8_lossy(&b).into_owned());}}

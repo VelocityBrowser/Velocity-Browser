@@ -4,7 +4,7 @@ mod resources;
 use eframe::egui::{self,Color32,FontId,Align2,Pos2,Rect,Sense,Vec2};
 use std::{collections::BTreeMap,io::Read,sync::mpsc::{self,Receiver},time::Duration};
 use url::Url;
-const HOME:&str=r#"<!doctype html><html><head><title>New tab</title><style>body{background:#12141b;color:#e7e9f2;padding:32px;margin:0;font-size:17px;line-height:1.6}h1{color:#fa416c;font-size:46px;margin:12px}h2{font-size:23px;color:#f2f3fa}a{color:#ff7798}.hero{background:#1c202b;padding:32px;border-radius:18px;margin:12px}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:12px}.tile{background:#212633;padding:20px;border-radius:12px;min-height:104px}.note{color:#a2a8b9;font-size:14px}</style></head><body><div class="hero"><h1>VELOCITY</h1><p>Your independent web engine. No Chromium. No Servo.</p><p class="note">Native Engine · developer preview 0.0.4</p></div><h2>Quick access</h2><div class="tiles"><div class="tile"><a href="https://example.com/">Example Domain</a><p>Simple HTML test</p></div><div class="tile"><a href="http://info.cern.ch/">CERN</a><p>The first website</p></div><div class="tile"><a href="https://en.wikipedia.org/wiki/Main_Page">Wikipedia</a><p>Styles and images</p></div><div class="tile"><a href="https://www.w3.org/">W3C</a><p>Web standards</p></div><div class="tile"><a href="https://duckduckgo.com/html/">DuckDuckGo</a><p>Basic HTML search</p></div><div class="tile"><a href="https://news.ycombinator.com/">Hacker News</a><p>Text and links</p></div></div><p class="note">Preview: partial CSS grid and flex, external CSS and image decoding. JavaScript and video are not supported.</p></body></html>"#;
+const HOME:&str=r#"<!doctype html><html><head><title>New tab</title><style>body{background:#12141b;color:#e7e9f2;padding:32px;margin:0;font-size:17px;line-height:1.6}h1{color:#fa416c;font-size:46px;margin:12px}h2{font-size:23px;color:#f2f3fa}a{color:#ff7798}.hero{background:#1c202b;padding:32px;border-radius:18px;margin:12px}.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin:12px}.tile{background:#212633;padding:20px;border-radius:12px;min-height:104px}.note{color:#a2a8b9;font-size:14px}</style></head><body><div class="hero"><h1>VELOCITY</h1><p>Your independent web engine. No Chromium. No Servo.</p><p class="note">Native Engine · developer preview 0.0.5</p></div><h2>Quick access</h2><div class="tiles"><div class="tile"><a href="https://example.com/">Example Domain</a><p>Simple HTML test</p></div><div class="tile"><a href="http://info.cern.ch/">CERN</a><p>The first website</p></div><div class="tile"><a href="https://en.wikipedia.org/wiki/Main_Page">Wikipedia</a><p>Styles and images</p></div><div class="tile"><a href="https://www.w3.org/">W3C</a><p>Web standards</p></div><div class="tile"><a href="https://duckduckgo.com/html/">DuckDuckGo</a><p>Basic HTML search</p></div><div class="tile"><a href="https://news.ycombinator.com/">Hacker News</a><p>Text and links</p></div></div><p class="note">Preview: partial CSS grid and flex, external CSS and image decoding. JavaScript and video are not supported.</p></body></html>"#;
 struct Document {url:String,title:String,root:engine::Node,rules:Vec<engine::Rule>,images:BTreeMap<String,egui::ColorImage>,dimensions:BTreeMap<String,(u32,u32)>}
 impl Document {
     fn new(url:String,html:&str)->Self{
@@ -21,7 +21,7 @@ fn network_error(error:reqwest::Error)->String{
 }
 fn fetch(url:&str)->Result<Document,String>{
     let u=Url::parse(url).map_err(|e|e.to_string())?;if !allowed(&u){return Err("Only HTTP and HTTPS pages without embedded credentials are supported.".into());}
-    let client=reqwest::blocking::Client::builder().timeout(Duration::from_secs(20)).connect_timeout(Duration::from_secs(8)).user_agent("VelocityEngine/0.0.4 (experimental)").redirect(reqwest::redirect::Policy::custom(|a|{
+    let client=reqwest::blocking::Client::builder().timeout(Duration::from_secs(20)).connect_timeout(Duration::from_secs(8)).user_agent("VelocityEngine/0.0.5 (experimental)").redirect(reqwest::redirect::Policy::custom(|a|{
         if a.previous().len()>=8 || !allowed(a.url()){a.stop()}else{a.follow()}
     })).build().map_err(|e|e.to_string())?;
     let response=client.get(u).header(reqwest::header::ACCEPT,"text/html,application/xhtml+xml,text/plain;q=0.9,*/*;q=0.5").send().map_err(network_error)?.error_for_status().map_err(network_error)?;
@@ -105,7 +105,7 @@ impl eframe::App for Browser{
                 if ui.button("Search").clicked()||(field.lost_focus()&&ui.input(|i|i.key_pressed(egui::Key::Enter))){if !self.search.trim().is_empty(){tab.navigate(normalize(&self.search));self.search.clear();}}});
             });
         }
-        egui::TopBottomPanel::bottom("status").show(ctx,|ui|{ui.horizontal(|ui|{ui.label("Velocity Native Engine 0.0.4");ui.separator();ui.label(if tab.pending.is_some(){"Loading"}else{"Preview · HTML/CSS/images"});});});
+        egui::TopBottomPanel::bottom("status").show(ctx,|ui|{ui.horizontal(|ui|{ui.label("Velocity Native Engine 0.0.5");ui.separator();ui.label(if tab.pending.is_some(){"Loading"}else{"Preview · HTML/CSS/images"});});});
         let mut link=None;
         egui::CentralPanel::default().frame(egui::Frame::default().fill(Color32::WHITE)).show(ctx,|ui|{
             if let Some(e)=&tab.error{
