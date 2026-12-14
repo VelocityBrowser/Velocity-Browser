@@ -42,7 +42,9 @@ fn svg(bytes:&[u8])->Option<ColorImage>{
     resvg::render(&tree,resvg::tiny_skia::Transform::from_scale(scale,scale),&mut pix.as_mut());
     Some(ColorImage::from_rgba_premultiplied([w as usize,h as usize],pix.data()))
 }
-pub fn icon()->Option<ColorImage>{raster(include_bytes!("../../browser/assets/velocity.ico")))}
+pub fn icon() -> Option<ColorImage> {
+    raster(include_bytes!("../../browser/assets/velocity.ico"))
+}
 pub fn load(_client:&Client,base:&Url,root:&engine::Node)->(BTreeMap<String,String>,BTreeMap<String,ColorImage>){
     let deadline=Instant::now()+Duration::from_secs(18);
     // Subresource redirects are disabled so a same-origin URL cannot redirect to another host.
@@ -59,4 +61,19 @@ pub fn load(_client:&Client,base:&Url,root:&engine::Node)->(BTreeMap<String,Stri
         }
     }
     (css,images)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn embedded_velocity_icon_decodes() {
+        let img = icon().expect("bundled Velocity icon should decode");
+        assert!(img.size[0] > 0 && img.size[1] > 0);
+    }
+    #[test]
+    fn static_svg_decodes() {
+        let img = svg(br#"<svg xmlns="http://www.w3.org/2000/svg" width="32" height="16"><rect width="32" height="16" fill="red"/></svg>"#).expect("static SVG should decode");
+        assert_eq!(img.size, [32, 16]);
+    }
 }
