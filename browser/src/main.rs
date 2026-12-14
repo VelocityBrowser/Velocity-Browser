@@ -849,7 +849,8 @@ impl ApplicationHandler<Event> for App {
             if self.panel.is_empty()&&id==self.active&&self.index(id).is_some_and(|i|{
                 let t=&self.tabs[i];t.generation==generation&&t.navigation_epoch==epoch&&sparx_site(&t.data.url)&&t.view.as_ref().and_then(|v|v.url().ok()).is_some_and(|u|sparx_site(&u))
             }){
-                if let Ok(value)=serde_json::from_str::<serde_json::Value>(&s){
+                if let Ok(mut value)=serde_json::from_str::<serde_json::Value>(&s){
+                    if let Some(raw)=value.as_str(){if let Ok(decoded)=serde_json::from_str::<serde_json::Value>(raw){value=decoded;}}
                     // Re-serialize untrusted page output as data, never executable source.
                     let encoded=serde_json::to_string(&value).unwrap_or_else(|_|"null".into());
                     if let Some(c)=&self.chrome{let _=c.evaluate_script(&format!("window.velocityMathScan && window.velocityMathScan({id},{request},{encoded});"));}

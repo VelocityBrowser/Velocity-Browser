@@ -1,6 +1,6 @@
-# Velocity v0.1.6
+# Velocity v0.1.7
 
-- Replaced the manual maths calculator with a local page-aware maths solver on supported Sparx Maths sites. It scans visible question text while opened, shows the detected question and answer with working, and can scan selected text.
-- Supports arithmetic, fractions expressed as divisions, powers, percentages, and simple linear equations of the form ax+b=c. Unsupported or ambiguous questions do not produce guessed answers. Does not submit answers or access account credentials.
-- Removed the separate Sparx Maths sidebar preset and existing saved Sparx shortcut entries; the solver remains a sidebar tool.
-- Live authenticated Sparx page layout has not been verified. Diagrams, canvas-rendered questions, complex algebra, and general word problems are not supported.
+- Removed Pin, Downloads, Extensions, Saved Logins and ChatGPT from the top toolbar. Existing downloads remain available from the sidebar and Ctrl+J. Other toolbar controls are unchanged.
+- Temporarily hid extension toolbar shortcuts and extension menu/settings entry points; installed extension data is retained.
+- Improved local maths page scanning, support for text and MathML expressions, handling of encoded scan results, duplicate candidates, and scan timeout feedback. The solver now recognises more arithmetic notation.
+- Live authenticated Sparx question rendering and Windows runtime still require verification. Unsupported questions are not guessed, and answers are not submitted automatically.
