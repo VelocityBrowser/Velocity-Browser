@@ -1,6 +1,6 @@
-# Velocity v0.1.12
+# Velocity v0.1.13
 
-- Added a BeanCat button at the bottom left of the start page with a compact built-in MP4 player. Import the original MP4 once to play directly without TikTok or Discord. The linked clip was not accessible as a standalone media file, so it is not bundled in this build. The file is stored locally per profile; native media byte ranges support seeking.
-- Added compact, field-anchored saved-account suggestions on username/email and password clicks or focus. Selecting an account fills only the corresponding field using the existing exact HTTPS origin, current-document and empty-field checks. Supports two-step login pages without restoring the removed toolbar key button. No automatic submission or secret exposure to the browser chrome.
-- Dismiss suggestions on outside clicks, scrolling, Escape, navigation or tab changes. Native WebView2 password autosave and Windows Credential Manager remain enabled according to existing settings.
-- Windows playback and live-site autofill need runtime validation. No video or password is uploaded by these features.
+- BeanCat plays the bundled original MP4 directly when its start-page button is clicked, without any file picker, external website or network media request. Closing the player stops playback.
+- Fixed the start-page content security policy to allow same-origin local video and a local Blob playback fallback, while external media and external connections remain blocked.
+- The original MP4 must be present at browser/assets/beancat.mp4 to compile the release. CI verifies its SHA-256 and byte count; the executable includes those exact bytes.
+- Existing saved-login and other browser features are unchanged. Windows playback still needs runtime verification.

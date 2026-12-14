@@ -21,5 +21,8 @@ x.click(new x.Input('password','confirm_password','new-password'));assert.equal(
 x.click(new x.Input('text','identifier','username'),false);assert.equal(x.messages.length,0);
 x.click(new x.Input('text','identifier','username'));assert.equal(x.messages[0].field,'username');
 x=harness();const cross=new x.Input('password','password');cross.form={action:'https://other.example/login'};x.click(cross);assert.equal(x.messages.length,0);
-assert(html.includes('id="login-popup"'));assert(html.includes('id="bean-player"'));assert(html.includes("'/media/beancat.mp4?v='"));assert(html.includes('.toolbar #vault'));
+assert(html.includes('id="login-popup"'));assert(html.includes('id="bean-player"'));assert(html.includes("video.src='/media/beancat.mp4'"));assert(html.includes("media-src 'self' blob:"));assert(!html.includes("send('bean_cat_choose')"));
+const clip=fs.readFileSync(path.join(__dirname,'../assets/beancat.mp4'));assert.equal(clip.length,2666678);
+assert.equal(require('node:crypto').createHash('sha256').update(clip).digest('hex'),'a6ab1d36e0a5a4a89e17c3cfaea8e2dac0083c6be8547c661d4aebf942236c26');
+assert.equal(clip.subarray(4,8).toString(),'ftyp');assert(html.includes('.toolbar #vault'));
 console.log('BeanCat UI and login focus checks passed.');
