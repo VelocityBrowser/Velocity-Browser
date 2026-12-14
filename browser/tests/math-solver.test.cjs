@@ -31,3 +31,13 @@ assert(sample.context.includes('(1)/(2)'));
 assert(sample.candidates.some(s=>s.includes('𝟛 × 𝟜')));
 assert(sample.candidates.some(s=>s.includes('(1)/(2) + ¼')));
 assert.equal(vm.runInContext('solvePageQuestion("Calculate 12½ + 1½").answer',ctx),'14');
+
+const interestCases=[["Bradley takes out a loan of £700.\nIt gains compound interest at a rate of 24% per year.\nHow much money will Bradley owe after 12 years?\nGive your answers in pounds to the nearest 1p.","£9250.35"],["Mia invests £1000. It earns compound interest of 5% each year. How much money will she have after 2 years?","£1102.50"],["A loan of £500 gains simple interest of 4% per year. How much money will be owed after 3 years?","£560.00"],["A savings account of £100 earns compound interest of 10% per year. How much interest will be earned after 2 years?","£21.00"]];
+const unsupportedCases=["A loan earns compound interest monthly at 24% per year. How much money is owed after 12 years?","A loan of £700 earns compound interest of 24% per year. How much will it owe after 12 years with monthly repayments?","How much money will he owe after 12 years?"];
+for(const [q,answer] of interestCases){
+ const r=vm.runInContext('analyseMathPage('+JSON.stringify(q)+',["24%","700","12"])',ctx);
+ assert.equal(r.matches.length,1,q);assert.equal(r.matches[0].value.answer,answer,q);
+}
+for(const q of unsupportedCases)assert.equal(vm.runInContext('analyseMathPage('+JSON.stringify(q)+',["24%"]).matches.length',ctx),0,q);
+assert.equal(vm.runInContext('analyseMathPage("Calculate 24% of 700",["24%","Calculate 24% of 700"]).matches[0].value.answer',ctx),'168');
+console.log('Contextual interest and fragment rejection checks passed.');
