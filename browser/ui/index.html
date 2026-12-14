@@ -145,6 +145,57 @@ function solvePageQuestion(raw){
  if(/^[0-9.+*/^()%\s-]+$/.test(clean)&&/[+*/^%]|[0-9]\s*-/.test(clean))return solveMathExpression(clean);
  throw Error('Unsupported question type.');
 }
+// Read the complete word problem before attempting isolated expressions.
+function solveInterestContext(raw){
+ const text=normalizeMathText(raw).replace(/\s+/g,' ').trim();
+ const kinds=[...new Set(Array.from(text.matchAll(/\b(compound|simple) interest\b/gi),m=>m[1].toLowerCase()))];
+ if(kinds.length!==1||/\b(?:monthly|daily|weekly|quarterly|semi[- ]?annually|twice a year|repayments?|withdrawals?|deposits? each|additional deposits?|regular payments?|different rates?|variable rates?)\b/i.test(text))return null;
+ const unique=a=>[...new Set(a)];
+ const amounts=unique(Array.from(text.matchAll(/£\s*(\d+(?:\.\d{1,2})?)(?!\d|\.\d)/g),m=>Number(m[1])));
+ const rates=unique(Array.from(text.matchAll(/(\d+(?:\.\d+)?)\s*%/g),m=>Number(m[1])));
+ const years=unique(Array.from(text.matchAll(/\b(\d+(?:\.\d+)?)\s*years?\b/gi),m=>Number(m[1])));
+ if(amounts.length!==1||rates.length!==1||years.length!==1||!/\b(?:per year|each year|a year|annually|annual(?:ly)?)\b/i.test(text))return null;
+ const asks=text.match(/(?:how much|what (?:is|will|would)|calculate|work out|find)\b[^?!]*(?:\?|$)/gi)||[];
+ const ask=asks.find(q=>/\b(?:owe|owed|worth|balance|total|amount|value|money|interest|have|repay|pay back)\b/i.test(q));
+ if(!ask||/\b(?:original|initial|starting|rate|how many years)\b/i.test(ask))return null;
+ const only=/\b(?:how much|what (?:is|will|would)|calculate|work out|find)\s+(?:(?:the|total|compound|simple)\s+)*interest\b/i.test(ask)||/\binterest (?:earned|paid|charged|alone)\b/i.test(ask);
+ const [P,r,y]=[amounts[0],rates[0],years[0]];
+ if(!(P>0&&r>=0&&r<=1000&&Number.isInteger(y)&&y>=1&&y<=200))return null;
+ const f=1+r/100,total=P*(kinds[0]==='compound'?f**y:1+r/100*y),value=only?total-P:total;
+ if(!Number.isFinite(value)||value>1e14)return null;
+ const fmt=x=>String(Number(x.toPrecision(12)));
+ const pounds=x=>'£'+x.toFixed(2);
+ const nearestPound=/\bnearest (?:whole )?pound\b|nearest £1\b/i.test(text);
+ const answer=nearestPound?'£'+Math.round(value):pounds(value);
+ const steps=['Starting amount = '+pounds(P),'Annual rate = '+fmt(r)+'% = '+fmt(r/100)];
+ if(kinds[0]==='compound')steps.push('Annual multiplier = 1 + '+fmt(r/100)+' = '+fmt(f),'Total = '+fmt(P)+' × '+fmt(f)+'^'+y);
+ else steps.push('Total = '+fmt(P)+' × (1 + '+fmt(r/100)+' × '+y+')');
+ steps.push('Total before rounding = £'+fmt(total));
+ if(only)steps.push('Interest = total − starting amount = £'+fmt(value));
+ steps.push('Final amount rounded '+(nearestPound?'to the nearest pound':'to the nearest penny')+' = '+answer);
+ return {answer,steps};
+}
+function analyseMathPage(context,items,selected=''){
+ const normalized=normalizeMathText(context),lines=normalized.split(/\n+/).map(x=>x.trim()).filter(Boolean);
+ const indices=lines.map((x,i)=>/\b(?:compound|simple) interest\b/i.test(x)?i:-1).filter(i=>i>=0);
+ const block=indices.length?lines.slice(Math.max(0,indices[0]-2),Math.min(lines.length,indices[indices.length-1]+7)).join('\n'):'';
+ // Use the full page for the computation, not an arbitrarily truncated block.
+ const full=solveInterestContext(normalized);
+ if(full)return {matches:[{text:block||normalized,value:full}],note:'Used the starting amount, rate, duration and rounding from the full question.'};
+ const prose=indices.length>0||lines.some(x=>/^(?:how much|how many|how long|what (?:will|would)|find the (?:area|volume|perimeter|cost))\b/i.test(x));
+ const matches=[],seen=new Set();
+ for(const text of items){
+  const clean=normalizeMathText(text).trim();
+  if(/^[+-]?\d+(?:\.\d+)?\s*%$/.test(clean))continue;
+  if(prose&&text!==selected&&!/^(?:calculate|evaluate|work out|solve|simplify)\s*[: ]/i.test(clean))continue;
+  try{
+   const value=solvePageQuestion(text);
+   const key=clean.toLowerCase().replace(/^(?:calculate|evaluate|work out|find the value of|what is|what's|simplify|find|solve(?:\s+for\s+[a-z])?)\s*:?\s*/,'').replace(/[\s?]/g,'').replace(/=$/,'');
+   if(!seen.has(key)){seen.add(key);matches.push({text,value});}
+  }catch{}
+ }
+ return {matches,note:prose&&!matches.length?'The full word problem was recognised, but this problem type is not supported reliably. Partial numbers are not answers.':''};
+}
 function isMathSite(url){try{const u=new URL(url),h=u.hostname;return u.protocol==='https:'&&(h==='maths.sparx-learning.com'||h==='sparxmaths.uk'||h.endsWith('.sparxmaths.uk'));}catch{return false;}}
 let mathTimer=null,mathRequest=0,mathContext=null,mathPendingAt=0,mathLast='';
 function stopMathScan(){clearInterval(mathTimer);mathTimer=null;mathContext=null;mathPendingAt=0;mathRequest++;}
@@ -162,19 +213,13 @@ window.velocityMathScan=(id,request,data)=>{
  const selected=typeof data?.selected==='string'?data.selected.trim().slice(0,500):'';
  const items=[...new Set([...(selected?[selected]:[]),...raw])];
  const key=JSON.stringify([items,context,data?.visualOnly]);if(key===mathLast)return;mathLast=key;
- const matches=[],seen=new Set();
- for(const text of items){
-  try{
-   const value=solvePageQuestion(text);
-   const canonical=normalizeMathText(text).toLowerCase().replace(/^(?:calculate|evaluate|work out|find the value of|what is|what's|simplify|find|solve(?:\s+for\s+[a-z])?)\s*:?\s*/,'').replace(/[\s?]/g,'').replace(/=$/,'');
-   if(!seen.has(canonical)){seen.add(canonical);matches.push({text,value});}
-  }catch{}
- }
+ const {matches,note}=analyseMathPage(context,items,selected);
  question.textContent='Page analysis'+(data?.truncated?' (length limit reached)':'')+' — '+matches.length+' supported calculation'+(matches.length===1?'':'s')+' found';
  result.replaceChildren();
  const details=el('details');const heading=el('summary','','Recognised page text');details.append(heading);
  const excerpt=el('div','easy-note',context||'No readable page text.');excerpt.style.whiteSpace='pre-wrap';details.append(excerpt);result.append(details);
  if(selected)result.append(el('p','easy-note','Selected text: '+selected));
+ if(note)result.append(el('p','easy-note',note));
  if(!matches.length)result.append(el('p','easy-note','No reliable calculation found. Check the recognised text. Image-only or unsupported questions cannot be solved by this local text analyser.'));
  for(const [i,{text,value}] of matches.entries()){
   const row=el('div','easy-group');
@@ -183,7 +228,7 @@ window.velocityMathScan=(id,request,data)=>{
   result.append(row);
  }
  if(data?.visualOnly)result.append(el('p','easy-note','This page also contains graphics or canvas content. These are not interpreted as images by the local solver.'));
- if(matches.length&&items.length>matches.length)result.append(el('p','easy-note','Other page text may be instructions or unsupported questions; check that the recognised expression matches your question.'));
+ if(!note&&matches.length&&items.length>matches.length)result.append(el('p','easy-note','Other page text may be instructions or unsupported questions; check that the recognised expression matches your question.'));
  reportOverlay();
 };
 function openMathHelper(){
