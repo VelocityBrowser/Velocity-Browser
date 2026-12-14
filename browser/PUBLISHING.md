@@ -3,7 +3,7 @@
 ## Publish from GitHub (Windows x64)
 
 1. Use the public Velocity repository with GitHub Actions enabled. The workflow embeds its repository as the update channel; keep the same channel and profile location.
-2. Increase both version numbers using `./SET-VERSION.ps1 -Version 0.2.28` (example: next public version v0.1.1). Use `-PublicVersion` to explicitly choose a newer public label. Set the first line of RELEASE-NOTES.md to `# Velocity v<public version>`. The build uses Cargo.toml; the public version comes from PUBLIC-VERSION.
+2. From the `browser/` folder, increase both version numbers using `./SET-VERSION.ps1 -Version 0.2.28` (example: next public version v0.1.1). Use `-PublicVersion` to explicitly choose a newer public label. Set the first line of RELEASE-NOTES.md to `# Velocity v<public version>`. The build uses Cargo.toml; the public version comes from PUBLIC-VERSION.
 3. Open a pull request into main. The workflow runs Rust tests and builds the standalone executable without publishing it.
 4. Review and test the build on Windows, then merge. GitHub Actions rebuilds, optionally submits the executable for SignPath signing when configured, and publishes a stable release containing only Velocity.exe. It checks the uploaded SHA-256 digest and file size before publishing the draft. Existing release assets are never overwritten.
 5. If a workflow fails, inspect Actions. Resolve any incomplete draft or conflicting tag before retrying.
@@ -21,11 +21,11 @@ Automatic updates check at startup and every 15 minutes, download and verify the
 
 ## Local build
 
-Install current Rust stable MSVC and Visual Studio C++ Build Tools, plus WebView2 for running the browser. Run `./BUILD-RELEASE.ps1 -Repository VelocityBrowser/Velocity-Browser` from PowerShell. It tests and builds dist/Velocity.exe. Without a repository, the app works but update checks are disabled. The old Inno Setup scripts are retained for historical/manual compatibility, not used for new official releases.
+Install current Rust stable MSVC and Visual Studio C++ Build Tools, plus WebView2 for running the browser. From the repository root, run `cd browser` in PowerShell, then `./BUILD-RELEASE.ps1 -Repository VelocityBrowser/Velocity-Browser`. It tests and builds dist/Velocity.exe. Without a repository, the app works but update checks are disabled. The old Inno Setup scripts are retained for historical/manual compatibility, not used for new official releases.
 
 ## Security and release checklist
 
 - The experimental browser has not been security-audited. Unsigned downloads can trigger Windows warnings. Do not bypass those protections.
-- SignPath signing is optional until approved and configured; see CODE-SIGNING.md. When enabled, verification failures block publication.
+- SignPath signing is optional until approved and configured; see [CODE-SIGNING.md](../CODE-SIGNING.md). When enabled, verification failures block publication.
 - HTTPS GitHub metadata supplies the update digest and size. A compromised publisher account can still distribute malicious updates. Keep MFA and reviewed release controls enabled.
 - Test fresh standalone launch, existing installed-profile updates, normal exit and restart updates, checksum refusal and offline behavior. Test two successive real release versions. WebView2 updates independently.

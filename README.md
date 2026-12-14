@@ -38,6 +38,6 @@ Existing compatible versions can update from within Velocity. The public version
 
 ## Project
 
-[Build guide](PUBLISHING.md) · [MIT licence](LICENSE) · [Privacy notice](PRIVACY.md) · [Code signing](CODE-SIGNING.md) · [Report an issue](https://github.com/VelocityBrowser/Velocity-Browser/issues)
+[Build guide](browser/PUBLISHING.md) · [MIT licence](LICENSE) · [Privacy notice](PRIVACY.md) · [Code signing](CODE-SIGNING.md) · [Report an issue](https://github.com/VelocityBrowser/Velocity-Browser/issues)
 
 Velocity is built in Rust using Microsoft WebView2 (Chromium). It is experimental and has not been security-audited. SignPath approval is pending; unsigned downloads may display Windows security warnings. Third-party components retain their own licences.
