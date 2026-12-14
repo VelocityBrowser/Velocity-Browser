@@ -120,7 +120,7 @@ pub fn title(n:&Node)->Option<String> {
     } None
 }
 #[derive(Clone, Debug)]
-pub struct Rule { selector:String, declarations:Vec<(String,String)>, specificity:u32 }
+pub struct Rule { selector:String, declarations:Vec<(String,String)>, specificity:u32, media:Vec<String> }
 fn declarations(s:&str)->Vec<(String,String)> {
     s.split(';').filter_map(|p|p.split_once(':')).map(|(k,v)|(k.trim().to_ascii_lowercase(),v.trim().to_owned())).collect()
 }
@@ -128,20 +128,65 @@ pub fn parse_css(s:&str)->Vec<Rule> {
     let mut cleaned=String::new();let mut rest=s;
     while let Some(i)=rest.find("/*"){cleaned.push_str(&rest[..i]);rest=rest[i+2..].find("*/").map(|j|&rest[i+2+j+2..]).unwrap_or("");}
     cleaned.push_str(rest);
-    let mut rules=vec![];
-    for p in cleaned.split('}') {
-        if let Some((selectors,body))=p.split_once('{') {
-            if selectors.contains('@') || body.contains('{') {continue;}
-            for sel in selectors.split(',').map(str::trim).filter(|s|!s.is_empty()) {
-                let sel=sel.strip_suffix(":link").or_else(||sel.strip_suffix(":any-link")).unwrap_or(sel);
-                if sel.contains([':', '[', '+', '~']) {continue;}
-                let specificity=sel.matches('#').count() as u32*100 + sel.matches('.').count() as u32*10
-                    + sel.split_whitespace().filter(|p|p.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)).count() as u32;
-                rules.push(Rule{selector:sel.to_owned(),declarations:declarations(body),specificity});
-                if rules.len()>=4000 {return rules;}
+    fn scan(s:&str,start:usize,targets:&[char])->Option<(usize,char)>{
+        let mut quote=None;let mut escaped=false;let mut parens=0usize;
+        for (offset,ch) in s[start..].char_indices(){
+            if escaped{escaped=false;continue;}
+            if ch=='\\'{escaped=true;continue;}
+            if let Some(q)=quote{if ch==q{quote=None;}continue;}
+            if ch=='"'||ch=='\''{quote=Some(ch);continue;}
+            if ch=='('{parens+=1;continue;}
+            if ch==')'{parens=parens.saturating_sub(1);continue;}
+            if parens==0&&targets.contains(&ch){return Some((start+offset,ch));}
+        }None
+    }
+    fn walk_rules(s:&str,media:&[String],depth:usize,out:&mut Vec<Rule>){
+        if depth>12{return;}
+        let mut pos=0;
+        while pos<s.len()&&out.len()<4000{
+            let Some((open,kind))=scan(s,pos,&['{',';','}'])else{break;};
+            if kind!='{'{pos=open+1;continue;}
+            let header=s[pos..open].trim();
+            let mut cursor=open+1;let mut nesting=1;let mut close=None;
+            while let Some((i,ch))=scan(s,cursor,&['{','}']){
+                if ch=='{'{nesting+=1;}else{nesting-=1;if nesting==0{close=Some(i);break;}}
+                cursor=i+1;
+            }
+            let Some(close)=close else{break;};
+            let body=&s[open+1..close];pos=close+1;
+            if let Some(query)=header.strip_prefix("@media"){
+                let mut queries=media.to_vec();queries.push(query.trim().to_owned());walk_rules(body,&queries,depth+1,out);
+            }else if header.starts_with("@layer "){walk_rules(body,media,depth+1,out);}
+            else if !header.starts_with('@'){
+                for sel in header.split(',').map(str::trim).filter(|s|!s.is_empty()){
+                    let sel=sel.strip_suffix(":link").or_else(||sel.strip_suffix(":any-link")).unwrap_or(sel);
+                    if sel.contains([':', '[', '+', '~']){continue;}
+                    let specificity=sel.matches('#').count() as u32*100+sel.matches('.').count() as u32*10+sel.split_whitespace().filter(|p|p.as_bytes().first().is_some_and(u8::is_ascii_alphabetic)).count() as u32;
+                    out.push(Rule{selector:sel.to_owned(),declarations:declarations(body),specificity,media:media.to_vec()});
+                    if out.len()>=4000{break;}
+                }
             }
         }
-    } rules
+    }
+    let mut rules=vec![];walk_rules(&cleaned,&[],0,&mut rules);rules
+}
+fn media_matches(query:&str,w:f32,h:f32)->bool{
+    query.split(',').any(|q|{
+        let q=q.trim().to_ascii_lowercase();
+        if q.contains("print")||q.starts_with("not ")||q.contains("prefers-"){return false;}
+        let mut rest=q.as_str();
+        while let Some(i)=rest.find('('){
+            let Some(j)=rest[i+1..].find(')')else{return false;};
+            let test=&rest[i+1..i+1+j];rest=&rest[i+j+2..];
+            let Some((k,v))=test.split_once(':')else{return false;};
+            let k=k.trim();let v=v.trim();
+            if k=="orientation"{if (v=="landscape"&&w<h)||(v=="portrait"&&w>=h){return false;}continue;}
+            let Some(n)=length(v,16.)else{return false;};
+            let ok=match k{"min-width"=>w>=n,"max-width"=>w<=n,"min-height"=>h>=n,"max-height"=>h<=n,"width"=>(w-n).abs()<1.,"height"=>(h-n).abs()<1.,_=>false};
+            if !ok{return false;}
+        }
+        q.starts_with("screen")||q.starts_with("all")||q.starts_with('(')
+    })
 }
 pub fn styles(n:&Node)->Vec<Rule> {
     fn visit(n:&Node,out:&mut Vec<Rule>) {
@@ -175,7 +220,7 @@ fn matches_selector(s:&str,tag:&str,a:&Attrs,anc:&[(String,Attrs)])->bool {
 #[derive(Clone,Copy,Debug,PartialEq)]
 enum Display { Block,Inline,Flex,Grid,Table,Row,Cell,None }
 #[derive(Clone,Debug)]
-struct Style {display:Display,color:Color,bg:Option<Color>,size:f32,margin:f32,padding:f32,width:Option<f32>,height:Option<f32>,width_percent:Option<f32>,max_width:Option<f32>,gap:f32,columns:usize,column_flow:bool,wrap:bool,line_height:Option<f32>,radius:f32,margin_auto:bool,margin_y:Option<f32>,margin_x:Option<f32>,viewport_w:f32,viewport_h:f32,max_height:Option<f32>,underline:bool,align_center:bool}
+struct Style {display:Display,color:Color,bg:Option<Color>,size:f32,margin:f32,padding:f32,width:Option<f32>,height:Option<f32>,width_percent:Option<f32>,max_width:Option<f32>,gap:f32,columns:usize,column_flow:bool,wrap:bool,line_height:Option<f32>,radius:f32,margin_auto:bool,margin_y:Option<f32>,margin_x:Option<f32>,viewport_w:f32,viewport_h:f32,max_height:Option<f32>,underline:bool,align_center:bool,max_width_percent:Option<f32>,height_auto:bool,list_marker:bool}
 fn color(s:&str)->Option<Color>{
     let s=s.trim().to_ascii_lowercase();
     if let Some(h)=s.strip_prefix('#'){
@@ -205,7 +250,7 @@ fn apply(s:&mut Style,d:&[(String,String)]){
         "display"=>s.display=match v{"none"=>Display::None,"inline"|"inline-block"=>Display::Inline,"flex"|"inline-flex"=>Display::Flex,"grid"|"inline-grid"=>Display::Grid,"table"|"inline-table"=>Display::Table,"table-row"=>Display::Row,"table-cell"=>Display::Cell,"table-row-group"|"table-header-group"|"table-footer-group"=>Display::Block,"contents"=>Display::Inline,_=>s.display},
         "color"=>{if let Some(c)=color(v){s.color=c;}},
         "background"|"background-color"=>{if let Some(c)=color(v){s.bg=Some(c);}},
-        "font-size"=>{if let Some(n)=length(v,s.size){s.size=n.clamp(6.,128.);}},
+        "font-size"=>{let n=if let Some(p)=v.strip_suffix('%'){p.parse::<f32>().ok().filter(|x|x.is_finite()).map(|x|s.size*x/100.)}else{css_length(v,s)};if let Some(n)=n{s.size=n.clamp(6.,128.);}},
         "margin"=>{
             let values:Vec<_>=v.split_whitespace().collect();
             if let Some(first)=values.first(){s.margin_y=css_length(first,s);if let Some(n)=s.margin_y{s.margin=n;}}
@@ -217,8 +262,10 @@ fn apply(s:&mut Style,d:&[(String,String)]){
         "margin-block"=>s.margin_y=css_length(v,s),
         "padding"=>{if let Some(n)=length(v,s.size){s.padding=n;}},
         "width"=>{s.width=css_length(v,s);s.width_percent=v.strip_suffix('%').and_then(|n|n.parse::<f32>().ok()).filter(|n|n.is_finite()).map(|n|n.clamp(0.,100.)/100.);},
-        "max-width"=>s.max_width=css_length(v,s),
-        "height"|"min-height"=>s.height=css_length(v,s),
+        "max-width"=>{s.max_width=css_length(v,s);s.max_width_percent=v.strip_suffix('%').and_then(|n|n.parse::<f32>().ok()).filter(|n|n.is_finite()).map(|n|n.clamp(0.,100.)/100.);},
+        "height"=>{s.height=css_length(v,s);s.height_auto=v=="auto";},
+        "min-height"=>{if let Some(n)=css_length(v,s){s.height=Some(s.height.unwrap_or(0.).max(n));}},
+        "list-style"|"list-style-type"=>s.list_marker=!v.split_whitespace().any(|x|x=="none"),
         "max-height"=>s.max_height=css_length(v,s),
         "text-decoration"|"text-decoration-line"=>s.underline=v.split_whitespace().any(|x|x=="underline"),
         "text-align"=>s.align_center=v=="center",
@@ -231,7 +278,7 @@ fn apply(s:&mut Style,d:&[(String,String)]){
     }}
 }
 fn computed(tag:&str,a:&Attrs,parent:&Style,rules:&[Rule],anc:&[(String,Attrs)])->Style {
-    let mut s=Style{display:Display::Inline,color:parent.color,bg:None,size:parent.size,margin:0.,padding:0.,width:None,height:None,width_percent:None,max_width:None,gap:0.,columns:2,column_flow:false,wrap:false,line_height:None,radius:0.,margin_auto:false,margin_y:None,margin_x:None,viewport_w:parent.viewport_w,viewport_h:parent.viewport_h,max_height:None,underline:parent.underline,align_center:parent.align_center};
+    let mut s=Style{display:Display::Inline,color:parent.color,bg:None,size:parent.size,margin:0.,padding:0.,width:None,height:None,width_percent:None,max_width:None,gap:0.,columns:2,column_flow:false,wrap:false,line_height:None,radius:0.,margin_auto:false,margin_y:None,margin_x:None,viewport_w:parent.viewport_w,viewport_h:parent.viewport_h,max_height:None,underline:parent.underline,align_center:parent.align_center,max_width_percent:None,height_auto:false,list_marker:parent.list_marker};
     match tag {
         "head"|"script"|"style"|"title"|"meta"|"link"|"noscript"|"svg"|"template"|"iframe"|"option"|"datalist"=>s.display=Display::None,
         "table"=>s.display=Display::Table,"tr"=>s.display=Display::Row,"td"|"th"=>s.display=Display::Cell,
@@ -247,8 +294,9 @@ fn computed(tag:&str,a:&Attrs,parent:&Style,rules:&[Rule],anc:&[(String,Attrs)])
     if let Some(v)=a.get("height").and_then(|v|length(v,s.size)){s.height=Some(v);}
     if a.get("align").is_some_and(|v|v.eq_ignore_ascii_case("center")){s.align_center=true;if matches!(s.display,Display::Table|Display::Block){s.margin_auto=true;}}
     if tag=="center"{s.display=Display::Block;s.align_center=true;}
+    if tag=="table"&&anc.last().is_some_and(|(t,_)|t=="center"){s.margin_auto=true;}
     if matches!(tag,"td"|"th"){s.padding=2.;}
-    let mut applicable:Vec<_>=rules.iter().enumerate().filter(|(_,r)|matches_selector(&r.selector,tag,a,anc)).collect();
+    let mut applicable:Vec<_>=rules.iter().enumerate().filter(|(_,r)|r.media.iter().all(|q|media_matches(q,parent.viewport_w,parent.viewport_h))&&matches_selector(&r.selector,tag,a,anc)).collect();
     applicable.sort_by_key(|(i,r)|(r.specificity,*i));for (_,r) in applicable {apply(&mut s,&r.declarations);}
     if let Some(v)=a.get("style"){apply(&mut s,&declarations(v));}
     if a.contains_key("hidden")||(tag=="input"&&a.get("type").is_some_and(|t|t.eq_ignore_ascii_case("hidden"))){s.display=Display::None;}
@@ -300,11 +348,16 @@ fn walk(n:&Node,parent:&Style,rules:&[Rule],anc:&mut Vec<(String,Attrs)>,link:Op
                     let available=(f.right-f.left).max(1.);
                     let attrw=attrs.get("width").and_then(|v|length(v,s.size));
                     let attrh=attrs.get("height").and_then(|v|length(v,s.size));
-                    let explicit_h=s.height.or(attrh);
+                    let explicit_h=if s.height_auto{None}else{s.height.or(attrh)};
                     let explicit_w=s.width.or(s.width_percent.map(|p|p*available)).or(attrw);
-                    let mut w=explicit_w.or(explicit_h.map(|h|h*iw as f32/ih.max(1) as f32)).unwrap_or((iw as f32).min(640.)).min(s.max_width.unwrap_or(available)).min(available).max(1.);
-                    let mut h=explicit_h.unwrap_or(w*ih as f32/iw.max(1) as f32).clamp(1.,2000.);
-                    let max_h=s.max_height.unwrap_or(if explicit_w.is_none()&&explicit_h.is_none(){480.}else{2000.});
+                    let natural_w=explicit_w.or(explicit_h.map(|h|h*iw as f32/ih.max(1) as f32)).unwrap_or((iw as f32).min(640.)).max(1.);
+                    // Preserve intrinsic aspect ratio when HTML width/height hints are scaled down.
+                    let max_w=s.max_width.or(s.max_width_percent.map(|p|p*available)).unwrap_or(available).min(available);
+                    let mut w=natural_w.min(max_w).max(1.);
+                    let natural_h=explicit_h.unwrap_or(natural_w*ih as f32/iw.max(1) as f32);
+                    let mut h=(natural_h*w/natural_w).clamp(1.,2000.);
+                    // Temporary preview guard until full replaced-element sizing is implemented.
+                    let max_h=s.max_height.unwrap_or((s.viewport_h*0.65).clamp(120.,600.));
                     if h>max_h.max(1.){w=(w*max_h.max(1.)/h).max(1.);h=max_h.max(1.);}
                     if w==0.||h==0.{return;}
                     if s.display!=Display::Inline || f.x+w>f.right {f.flush();}
@@ -320,14 +373,14 @@ fn walk(n:&Node,parent:&Style,rules:&[Rule],anc:&mut Vec<(String,Attrs)>,link:Op
                 let my=s.margin_y.unwrap_or(s.margin);
                 let mx=if s.margin_auto{0.}else{s.margin_x.unwrap_or(s.margin).min((f.right-f.left).max(0.)/4.)};
                 let avail=(f.right-f.left-2.*mx).max(1.);
-                let w=if s.display==Display::Cell{avail}else{s.width.or(s.width_percent.map(|p|p*avail)).unwrap_or(avail).min(s.max_width.unwrap_or(avail)).min(avail).max(1.)};
+                let w=if s.display==Display::Cell{avail}else{s.width.or(s.width_percent.map(|p|p*avail)).unwrap_or(avail).min(s.max_width.or(s.max_width_percent.map(|p|p*avail)).unwrap_or(avail)).min(avail).max(1.)};
                 let x=f.left+if s.margin_auto{(f.right-f.left-w).max(0.)/2.}else{mx};
                 let y=f.y+my;
                 let pad=s.padding.min(w/3.);
                 let mut inner=Flow::new(x+pad,(x+w-pad).max(x+pad+1.),y+pad);
                 let index=out.len();
                 if tag=="hr"{out.push(Paint::Rect{x,y,w,h:1.,color:[160,160,160,255],radius:0.});inner.y+=1.;}
-                if tag=="li"{emit_text("• ",&s,link,&mut inner,out,measure);}
+                if tag=="li"&&s.list_marker{emit_text("• ",&s,link,&mut inner,out,measure);}
                 if s.display==Display::Row{
                     // Basic row layout. Fixed-size cells reserve their width; remaining cells share free space.
                     let cells:Vec<_>=children.iter().filter(|c|matches!(c,Node::Element{tag,..} if tag=="td"||tag=="th")).collect();
@@ -338,8 +391,8 @@ fn walk(n:&Node,parent:&Style,rules:&[Rule],anc:&mut Vec<(String,Attrs)>,link:Op
                             if let Node::Element{tag,attrs,..}=cell{
                                 let cs=computed(tag,attrs,&s,rules,anc);
                                 let span=attrs.get("colspan").and_then(|v|v.parse::<usize>().ok()).unwrap_or(1).clamp(1,24) as f32;
-                                let txt=text_content(cell);let short=txt.trim().chars().count()<=5 && !txt.trim().is_empty() && span==1.;
-                                let fixed=cs.width.or(cs.width_percent.map(|p|p*total)).or_else(||if short{Some((measure(txt.trim(),cs.size)+14.).clamp(20.,90.))}else{None});
+                                let txt=text_content(cell);let short=txt.trim().chars().count()<=5 && span==1.;
+                                let fixed=cs.width.or(cs.width_percent.map(|p|p*total)).or_else(||if txt.trim().is_empty(){Some((span*22.).min(120.))}else if short{Some((measure(txt.trim(),cs.size)+14.).clamp(20.,90.))}else{None});
                                 (fixed,span)
                             }else{(None,1.)}
                         }).collect();
@@ -367,9 +420,25 @@ fn walk(n:&Node,parent:&Style,rules:&[Rule],anc:&mut Vec<(String,Attrs)>,link:Op
                     let cell=((space-gap*(cols-1) as f32)/cols as f32).max(1.);
                     for row in items.chunks(cols){
                         let mut bottom=inner.y;
+                        let mut cursor=inner.left;
+                        let widths:Vec<f32>=if s.display==Display::Flex{
+                            let budget=(space-gap*(row.len().saturating_sub(1)) as f32).max(1.);
+                            let specs:Vec<_>=row.iter().map(|child|{
+                                if let Node::Element{tag,attrs,..}=child{
+                                    let cs=computed(tag,attrs,&s,rules,anc);
+                                    let text=text_content(child);
+                                    let explicit=cs.width.or(cs.width_percent.map(|p|p*budget));
+                                    let compact=text.trim().chars().count()<28&&matches!(cs.display,Display::Inline|Display::Cell);
+                                    explicit.or_else(||if compact{Some((measure(text.trim(),cs.size)+16.).clamp(20.,budget.max(20.)))}else{None})
+                                }else{None}
+                            }).collect();
+                            let fixed:f32=specs.iter().flatten().sum();let free=specs.iter().filter(|v|v.is_none()).count();
+                            let scale=if fixed>budget{budget/fixed}else{1.};
+                            specs.iter().map(|v|v.map(|x|x*scale).unwrap_or((budget-fixed*scale).max(0.)/free.max(1) as f32).max(1.)).collect()
+                        }else{vec![cell;row.len()]};
                         for (i,child) in row.iter().enumerate(){
-                            let x=inner.left+i as f32*(cell+gap);
-                            let mut item=Flow::new(x,x+cell,inner.y);
+                            let x=cursor;let cw=widths[i];cursor+=cw+gap;
+                            let mut item=Flow::new(x,x+cw,inner.y);
                             walk(child,&s,rules,anc,link,&mut item,out,measure,images);
                             item.flush();bottom=bottom.max(item.y);
                         }
@@ -393,7 +462,7 @@ fn walk(n:&Node,parent:&Style,rules:&[Rule],anc:&mut Vec<(String,Attrs)>,link:Op
 pub fn layout(root:&Node,rules:&[Rule],width:f32,measure:impl Fn(&str,f32)->f32)->Page { layout_images(root,rules,width,measure,&BTreeMap::new()) }
 pub fn layout_images(root:&Node,rules:&[Rule],width:f32,measure:impl Fn(&str,f32)->f32,images:&BTreeMap<String,(u32,u32)>)->Page { layout_viewport(root,rules,width,720.,measure,images) }
 pub fn layout_viewport(root:&Node,rules:&[Rule],width:f32,viewport_height:f32,measure:impl Fn(&str,f32)->f32,images:&BTreeMap<String,(u32,u32)>)->Page {
-    let s=Style{display:Display::Block,color:[28,28,32,255],bg:None,size:16.,margin:0.,padding:0.,width:None,height:None,width_percent:None,max_width:None,gap:0.,columns:2,column_flow:false,wrap:false,line_height:None,radius:0.,margin_auto:false,margin_y:None,margin_x:None,viewport_w:width,viewport_h:viewport_height,max_height:None,underline:false,align_center:false};
+    let s=Style{display:Display::Block,color:[28,28,32,255],bg:None,size:16.,margin:0.,padding:0.,width:None,height:None,width_percent:None,max_width:None,gap:0.,columns:2,column_flow:false,wrap:false,line_height:None,radius:0.,margin_auto:false,margin_y:None,margin_x:None,viewport_w:width,viewport_h:viewport_height,max_height:None,underline:false,align_center:false,max_width_percent:None,height_auto:false,list_marker:true};
     let mut commands=vec![];let mut flow=Flow::new(0.,width.max(1.),0.);
     walk(root,&s,rules,&mut vec![],None,&mut flow,&mut commands,&measure,images);flow.flush();
     // HTML/body backgrounds propagate to the viewport rather than just a narrow content box.
@@ -437,6 +506,17 @@ pub fn combined_styles(n:&Node,external:&BTreeMap<String,String>)->Vec<Rule>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn media_and_rules_after_nested_blocks(){
+        let n=parse_html("<style>@media screen and (min-width: 700px){p{color:blue}} @media print{p{display:none}} div{background:#abc}</style><p>wide</p><div>box</div>");
+        let p=layout(&n,&styles(&n),900.,|t,s|t.len() as f32*s/2.);
+        assert!(p.commands.iter().any(|c|matches!(c,Paint::Text{text,color:[0,0,255,255],..} if text=="wide")));
+        assert!(p.commands.iter().any(|c|matches!(c,Paint::Rect{color:[170,187,204,255],..})));
+    }
+    #[test] fn oversized_html_image_preserves_ratio(){
+        let n=parse_html("<img src='logo.svg' width='1800' height='1800' style='max-width:100%'>");
+        let p=layout_viewport(&n,&styles(&n),1600.,800.,|t,s|t.len() as f32*s/2.,&BTreeMap::from([("logo.svg".into(),(1024,1024))]));
+        assert!(p.commands.iter().any(|c|matches!(c,Paint::Image{w,h,..} if *h<=520.&&(*w-*h).abs()<1.)));
+    }
     #[test] fn tables_keep_cells_on_same_row(){
         let n=parse_html("<table width='85%' bgcolor='#ff6600'><tr><td width='40'>1.</td><td><a href='/a'>Article</a></td></tr></table>");
         let p=layout(&n,&styles(&n),1000.,|t,s|t.len() as f32*s/2.);
