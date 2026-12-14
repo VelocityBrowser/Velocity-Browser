@@ -8,15 +8,23 @@ const DIRECT_ASSET: &str = "Velocity.exe";
 const MAX_BYTES: u64 = 150 * 1024 * 1024;
 
 #[derive(Clone, Debug, Serialize)]
-pub struct Release { pub version: String, pub notes: String, pub url: String, pub sha256: String, pub size: u64, pub direct: bool }
+pub struct Release { pub version: String, pub public_version: String, pub notes: String, pub url: String, pub sha256: String, pub size: u64, pub direct: bool }
 #[derive(Deserialize)]
-struct ApiRelease { tag_name: String, body: Option<String>, draft: bool, prerelease: bool, assets: Vec<Asset> }
+struct ApiRelease { tag_name: String, name: Option<String>, body: Option<String>, draft: bool, prerelease: bool, assets: Vec<Asset> }
 #[derive(Deserialize)]
 struct Asset { name: String, state: String, size: u64, digest: Option<String>, browser_download_url: String }
 fn version(s: &str) -> Option<[u32;3]> {
     let mut it=s.split('.'); let mut v=[0;3];
     for n in &mut v { let x=it.next()?; if x.is_empty() || !x.bytes().all(|b|b.is_ascii_digit()) || (x.len()>1 && x.starts_with('0')) {return None;} *n=x.parse().ok()?; }
     if it.next().is_some(){return None;} Some(v)
+}
+// The release title is display-only; tag, asset URL, size and hash remain authoritative.
+fn public_label(name:Option<&str>,build:&str)->String {
+    if let Some(label)=name.and_then(|n|n.strip_prefix("Velocity v")){
+        let parts:Vec<_>=label.split('.').collect();
+        if (2..=3).contains(&parts.len())&&parts.iter().all(|p|!p.is_empty()&&p.bytes().all(|b|b.is_ascii_digit())&&(p.len()==1||!p.starts_with('0'))&&p.parse::<u32>().is_ok()){return label.into();}
+    }
+    build.into()
 }
 fn valid_repo(s:&str)->bool { let p:Vec<_>=s.split('/').collect();p.len()==2 && p.iter().all(|x|!x.is_empty() && *x!="." && *x!=".." && x.bytes().all(|b|b.is_ascii_alphanumeric() || b"-_.".contains(&b))) }
 pub fn repo()->Option<&'static str>{option_env!("VELOCITY_RELEASE_REPO").filter(|s|valid_repo(s))}
@@ -29,7 +37,7 @@ fn select(r:ApiRelease,repo:&str,current:&str)->Result<Option<Release>,String>{
     let url=format!("https://github.com/{repo}/releases/download/{}/{}",r.tag_name,a.name);
     if a.browser_download_url!=url || a.size==0 || a.size>MAX_BYTES{return Err("Invalid release asset".into());}
     let digest=a.digest.as_deref().and_then(|s|s.strip_prefix("sha256:")).filter(|s|s.len()==64 && s.bytes().all(|b|b.is_ascii_hexdigit())).ok_or("Update has no valid SHA-256 digest")?;
-    Ok(Some(Release{version:v.into(),notes:r.body.unwrap_or_default().chars().take(16000).collect(),url,sha256:digest.to_ascii_lowercase(),size:a.size,direct}))
+    Ok(Some(Release{version:v.into(),public_version:public_label(r.name.as_deref(),v),notes:r.body.unwrap_or_default().chars().take(16000).collect(),url,sha256:digest.to_ascii_lowercase(),size:a.size,direct}))
 }
 pub fn check()->Result<Option<Release>,String>{
     let repo=repo().ok_or("No release channel configured. Use the publisher's official download.")?;
@@ -177,8 +185,30 @@ pub fn install_after_exit(_: &Release,_:&Path,_:bool)->Result<(),String>{Err("In
 #[cfg(test)] mod tests {use super::*;
 #[test]fn versions(){assert!(version("0.2.11")>version("0.2.9"));assert!(version("0.3.0")>version("0.2.99"));assert_eq!(version("0.2.11-beta"),None);assert_eq!(version("0.02.11"),None);assert!(!valid_repo("../x"));assert!(valid_repo("owner/velocity"));}
 #[test]fn verifies_cached_installer(){let path=std::env::temp_dir().join(format!("velocity-test-{}",uuid::Uuid::new_v4()));let bytes=b"test installer";std::fs::write(&path,bytes).unwrap();let mut r=select(sample(),"owner/velocity","0.2.11").unwrap().unwrap();r.size=bytes.len() as u64;r.sha256=format!("{:x}",Sha256::digest(bytes));assert!(verify_file(&r,&path).is_ok());std::fs::write(&path,b"bad").unwrap();assert!(verify_file(&r,&path).is_err());let _=std::fs::remove_file(path);}
-fn sample()->ApiRelease{ApiRelease{tag_name:"v0.2.12".into(),body:Some("New features".into()),draft:false,prerelease:false,assets:vec![Asset{name:ASSET.into(),state:"uploaded".into(),size:100,digest:Some(format!("sha256:{}","a".repeat(64))),browser_download_url:"https://github.com/owner/velocity/releases/download/v0.2.12/Velocity-Setup.exe".into()}]}}
+fn sample()->ApiRelease{ApiRelease{tag_name:"v0.2.12".into(),name:None,body:Some("New features".into()),draft:false,prerelease:false,assets:vec![Asset{name:ASSET.into(),state:"uploaded".into(),size:100,digest:Some(format!("sha256:{}","a".repeat(64))),browser_download_url:"https://github.com/owner/velocity/releases/download/v0.2.12/Velocity-Setup.exe".into()}]}}
 #[test]fn standalone_release_only(){let mut x=sample();x.assets=vec![Asset{name:DIRECT_ASSET.into(),state:"uploaded".into(),size:101,digest:Some(format!("sha256:{}","b".repeat(64))),browser_download_url:"https://github.com/owner/velocity/releases/download/v0.2.12/Velocity.exe".into()}];let r=select(x,"owner/velocity","0.2.11").unwrap().unwrap();assert!(r.direct);assert_eq!(r.size,101);}
 #[test]fn direct_asset_preferred(){let mut x=sample();x.assets.push(Asset{name:DIRECT_ASSET.into(),state:"uploaded".into(),size:101,digest:Some(format!("sha256:{}","b".repeat(64))),browser_download_url:"https://github.com/owner/velocity/releases/download/v0.2.12/Velocity.exe".into()});let r=select(x,"owner/velocity","0.2.11").unwrap().unwrap();assert!(r.direct);assert_eq!(r.size,101);assert!(!select(sample(),"owner/velocity","0.2.11").unwrap().unwrap().direct);}
 #[test]fn release_rules(){assert!(select(sample(),"owner/velocity","0.2.11").unwrap().is_some());assert!(select(sample(),"owner/velocity","0.2.12").unwrap().is_none());assert!(select(sample(),"owner/velocity","0.3.0").unwrap().is_none());let mut x=sample();x.prerelease=true;assert!(select(x,"owner/velocity","0.2.11").unwrap().is_none());let mut x=sample();x.assets[0].digest=None;assert!(select(x,"owner/velocity","0.2.11").is_err());assert!(select(sample(),"other/velocity","0.2.11").is_err());}
+}
+
+#[cfg(test)]
+mod public_version_tests {
+    use super::*;
+    #[test] fn display_label_does_not_change_update_order(){
+        assert_eq!(public_label(Some("Velocity v0.1"),"0.2.27"),"0.1");
+        assert_eq!(public_label(Some("Velocity v0.1.1"),"0.2.28"),"0.1.1");
+        assert_eq!(public_label(Some("Velocity v0.01"),"0.2.27"),"0.2.27");
+        assert_eq!(public_label(None,"0.2.26"),"0.2.26");
+        assert!(version("0.2.27")>version("0.2.26"));
+        let release=|| ApiRelease{
+            tag_name:"v0.2.27".into(),name:Some("Velocity v0.1".into()),body:None,draft:false,prerelease:false,
+            assets:vec![Asset{name:DIRECT_ASSET.into(),state:"uploaded".into(),size:100,digest:Some(format!("sha256:{}","a".repeat(64))),browser_download_url:"https://github.com/owner/velocity/releases/download/v0.2.27/Velocity.exe".into()}]
+        };
+        let update=select(release(),"owner/velocity","0.2.26").unwrap().unwrap();
+        assert_eq!(update.version,"0.2.27");
+        assert_eq!(update.public_version,"0.1");
+        assert!(update.direct);
+        assert!(select(release(),"owner/velocity","0.2.27").unwrap().is_none());
+        assert!(select(release(),"owner/velocity","0.2.28").unwrap().is_none());
+    }
 }

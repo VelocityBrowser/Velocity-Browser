@@ -37,7 +37,9 @@ jobs:
           $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"').Groups[1].Value
           if (!$v) { throw 'Missing package version' }
           if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne "v$v") { throw 'Release tag and Cargo version differ' }
-          if (!(Select-String -Path RELEASE-NOTES.md -Pattern "^# Velocity $([regex]::Escape($v))$" -Quiet)) { throw 'Update RELEASE-NOTES.md for this version' }
+          $public = (Get-Content PUBLIC-VERSION -Raw).Trim()
+          if ($public -cnotmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)(\.(0|[1-9]\d*))?$') { throw 'Invalid public version' }
+          if (!(Select-String -Path RELEASE-NOTES.md -Pattern "^# Velocity v$([regex]::Escape($public))$" -Quiet)) { throw 'Release notes do not match PUBLIC-VERSION' }
       - name: Validate embedded Windows update helper syntax
         shell: pwsh
         run: |
@@ -139,6 +141,10 @@ jobs:
           $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))"').Groups[1].Value
           if (!$v) { throw 'Missing or invalid release version' }
           $tag = "v$v"
+          $public = (Get-Content PUBLIC-VERSION -Raw).Trim()
+          if ($public -cnotmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)(\.(0|[1-9]\d*))?$') { throw 'Invalid public version' }
+          if (!(Select-String -Path RELEASE-NOTES.md -Pattern "^# Velocity v$([regex]::Escape($public))$" -Quiet)) { throw 'Release notes do not match PUBLIC-VERSION' }
+          $title = "Velocity v$public"
           $json = gh release list --limit 1000 --json tagName,isDraft,isPrerelease
           if ($LASTEXITCODE -ne 0) { throw 'Could not query existing releases' }
           $releases = @($json | ConvertFrom-Json)
@@ -169,7 +175,7 @@ jobs:
             if ($asset.Length -le 0 -or $asset.Length -gt 150MB) { throw "Invalid update asset size: $($asset.Name)" }
           }
           # Publish only the standalone executable. Older releases retain their original assets.
-          gh release create $tag $assets[0].FullName --target $env:GITHUB_SHA --draft --title "Velocity $tag" --notes-file RELEASE-NOTES.md
+          gh release create $tag $assets[0].FullName --target $env:GITHUB_SHA --draft --title $title --notes-file RELEASE-NOTES.md
           if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed' }
           $pagesJson = gh api --paginate --slurp "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
           if ($LASTEXITCODE -ne 0) { throw 'Could not retrieve uploaded asset checksums' }
@@ -188,4 +194,4 @@ jobs:
           }
           gh release edit $tag --draft=false --latest
           if ($LASTEXITCODE -ne 0) { throw 'Stable release publication failed' }
-          Write-Host "Published $tag. Installed Velocity browsers can now discover this update."
+          Write-Host "Published $title (build $tag). Installed Velocity browsers can now discover this update."

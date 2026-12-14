@@ -1,47 +1,43 @@
-# Velocity Browser
+<p align="center">
+  <img src="docs/velocity.png" alt="Velocity logo" width="88">
+</p>
 
-**A lightweight, customisable, open-source web browser for Windows.**
+<h1 align="center">Velocity Browser</h1>
 
-Velocity is built in Rust and uses Microsoft Edge WebView2 (Chromium) to render websites. It focuses on giving users control over performance, appearance and their browsing experience.
+<p align="center">An independent, open-source browser for Windows.</p>
 
-[**Download Velocity for Windows**](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest/download/Velocity.exe) · [Latest release](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest) · [Report an issue](https://github.com/VelocityBrowser/Velocity-Browser/issues)
+<p align="center">
+  <a href="https://velocitybrowser.github.io/Velocity-Browser/"><strong>Official website</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/VelocityBrowser/Velocity-Browser/releases/latest/download/Velocity.exe"><strong>Download</strong></a> &nbsp;·&nbsp;
+  <a href="https://github.com/VelocityBrowser/Velocity-Browser/releases/latest">Latest release</a>
+</p>
 
-## Latest release
+## Download
 
-Visit the [latest release page](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest) for the current published version, its download and release notes. See [release notes in the source repository](RELEASE-NOTES.md) for the most recent development changes.
+**[Download Velocity for Windows](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest/download/Velocity.exe)**
+
+Download `Velocity.exe` and run it from a permanent, writable folder. No installer or extraction is required. Keep its original filename for automatic updates.
+
+Requires Windows 10 or 11 (64-bit) and [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
 ## Features
 
-- **Velocity Control** — memory targets, inactive-tab sleeping and background tab unloading.
-- **Detachable tabs** — move website tabs into separate windows and return them to the main window.
-- **Customisation** — themes, accent colours, cursor effects, Speed Dial and sidebar shortcuts.
-- **Privacy controls** — ad and tracker filtering, with configurable search suggestions.
-- **Browser migration** — import bookmarks and history from supported Chromium browsers, and passwords from a user-exported CSV.
-- **Extensions** — experimental support for compatible Chromium extensions.
-- **Default browser** — register Velocity for HTTP and HTTPS links in Windows Default apps.
-- **Automatic updates** — background downloads and in-place updates, with a one-click restart option.
+- Memory controls and inactive-tab sleeping.
+- Custom themes, matching logos and Speed Dial shortcuts.
+- Detachable tabs and website video fullscreen.
+- Ad and tracker filtering, with configurable search suggestions.
+- Browser data import and experimental Chromium extension support.
+- Windows default-browser registration.
+- Automatic in-app updates with a restart option.
 
-## Getting started
+## Releases
 
-Velocity supports 64-bit Windows 10 and 11 with the [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
+[View the latest published release](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest) for downloads and changes. See [all releases](https://github.com/VelocityBrowser/Velocity-Browser/releases) for previous versions.
 
-Download `Velocity.exe`, move it to a permanent writable folder and open it. No setup wizard is required. Keep the filename `Velocity.exe` so automatic updates work. You can create a desktop shortcut yourself. Existing compatible installations can continue to update directly from the browser. Users of older installer-only updaters can obtain the transition build from [v0.2.22](https://github.com/VelocityBrowser/Velocity-Browser/releases/tag/v0.2.22).
+Existing compatible versions can update from within Velocity. The public version label is independent of the internal build tag, allowing updates from older releases.
 
-Velocity is experimental and has not been security-audited. Current unsigned builds may display Windows publisher or security warnings.
+## Project
 
-## Project information
+[Build guide](PUBLISHING.md) · [MIT licence](LICENSE) · [Privacy notice](PRIVACY.md) · [Code signing](CODE-SIGNING.md) · [Report an issue](https://github.com/VelocityBrowser/Velocity-Browser/issues)
 
-| Resource | Details |
-| --- | --- |
-| [MIT licence](LICENSE) | Open-source licence for Velocity's own code |
-| [Privacy notice](PRIVACY.md) | Local data handling and network connections; draft for review |
-| [Code signing policy](CODE-SIGNING.md) | SignPath application submitted; approval pending |
-| [Build and release guide](PUBLISHING.md) | Build from source and publish Windows releases |
-| [Release history](https://github.com/VelocityBrowser/Velocity-Browser/releases) | Previous releases and changes |
-| [GitHub Actions](https://github.com/VelocityBrowser/Velocity-Browser/actions) | Automated builds and tests |
-
-Contributions and feedback are welcome through GitHub issues and pull requests. Third-party components retain their respective licences.
-
----
-
-**Velocity Browser** · Open source · Built for Windows
+Velocity is built in Rust using Microsoft WebView2 (Chromium). It is experimental and has not been security-audited. SignPath approval is pending; unsigned downloads may display Windows security warnings. Third-party components retain their own licences.
