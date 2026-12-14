@@ -22,8 +22,8 @@ Requires Windows 10 or 11 (64-bit) and [Microsoft Edge WebView2 Evergreen Runtim
 
 ## Features
 
-- Memory controls and inactive-tab sleeping.
-- Custom themes, matching logos and Speed Dial shortcuts.
+- Memory controls and inactive-tab sleeping with audio playback protection.
+- Website favicons, custom themes, local wallpapers and personalised Speed Dial images.
 - Detachable tabs and website video fullscreen.
 - Ad and tracker filtering, with configurable search suggestions.
 - Browser data import and experimental Chromium extension support.
