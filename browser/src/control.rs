@@ -100,7 +100,7 @@ pub fn monitor(proxy: EventLoopProxy<Event>) {
 mod native {
     use super::*;
     use wry::{WebView, WebViewExtWindows, MemoryUsageLevel};
-    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, take_pwstr};
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, take_pwstr};
     use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
     pub fn install(v:&WebView, filter:Filter)->windows::core::Result<()> { unsafe {
         let web=v.webview(); let env=v.environment();
@@ -113,6 +113,8 @@ mod native {
             args.SetResponse(&response)?; if kind==1{filter.ads.fetch_add(1,Ordering::Relaxed);}else{filter.trackers.fetch_add(1,Ordering::Relaxed);} Ok(())
         }));let mut token=0i64;web.add_WebResourceRequested(&handler,&mut token)?;Ok(())
     }}
+    pub fn mute(v:&WebView,on:bool)->windows::core::Result<()> {unsafe{v.webview().cast::<ICoreWebView2_8>()?.SetIsMuted(on)}}
+    pub fn watch_zoom(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{let core=v.webview();core.Settings()?.SetIsZoomControlEnabled(true)?;let handler=ZoomFactorChangedEventHandler::create(Box::new(move |sender,_|{if let Some(controller)=sender{let mut z=0.;controller.ZoomFactor(&mut z)?;if z.is_finite(){let _=proxy.send_event(Event::ZoomChanged(id,generation,(z*100.).round().clamp(25.,500.) as u16));}}Ok(())}));let mut token=0i64;v.controller().add_ZoomFactorChanged(&handler,&mut token)?;Ok(())}}
     pub fn downloads(v:&WebView)->windows::core::Result<()> {unsafe{v.webview().cast::<ICoreWebView2_9>()?.OpenDefaultDownloadDialog()}}
     fn fetch_favicon(core:&ICoreWebView2,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{
         let mut raw=PWSTR::null();core.Source(&mut raw)?;
@@ -190,6 +192,8 @@ mod native {
 }
 #[cfg(windows)] pub use native::*;
 #[cfg(not(windows))] pub fn install(_: &wry::WebView,_:Filter)->Result<(), &'static str>{Err("Native blocking is Windows-only")}
+#[cfg(not(windows))] pub fn mute(_: &wry::WebView,_:bool)->Result<(), &'static str>{Err("Windows only")}
+#[cfg(not(windows))] pub fn watch_zoom(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn downloads(_: &wry::WebView)->Result<(), &'static str>{Err("Windows only")}
 #[cfg(not(windows))] pub fn watch_media(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn request_favicon(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
