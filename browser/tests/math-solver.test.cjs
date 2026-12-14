@@ -41,3 +41,14 @@ for(const [q,answer] of interestCases){
 for(const q of unsupportedCases)assert.equal(vm.runInContext('analyseMathPage('+JSON.stringify(q)+',["24%"]).matches.length',ctx),0,q);
 assert.equal(vm.runInContext('analyseMathPage("Calculate 24% of 700",["24%","Calculate 24% of 700"]).matches[0].value.answer',ctx),'168');
 console.log('Contextual interest and fragment rejection checks passed.');
+
+const inequalities=[['Draw the inequality 𝑥 > −1 on a number line.',-1,false,true],['Draw the inequality x ≤ 2 on a number line.',2,true,false],['Show the inequality x >= 0 on a number line',0,true,true],['Plot the inequality x < -3 on the number line.',-3,false,false]];
+for(const [q,b,closed,right] of inequalities){
+ const r=vm.runInContext('analyseMathPage('+JSON.stringify(q)+',[])',ctx);
+ assert.equal(r.matches.length,1,q);
+ assert.equal(r.matches[0].value.numberLine.boundary,b);
+ assert.equal(r.matches[0].value.numberLine.closed,closed);
+ assert.equal(r.matches[0].value.numberLine.right,right);
+}
+assert.equal(vm.runInContext('solveNumberLine("Draw the inequality x + 1 > 2 on a number line.")',ctx),null);
+console.log('Number-line convention checks passed.');

@@ -8,7 +8,7 @@ pub fn valid_id(id:&str)->bool {
 fn path(dir:&Path,id:&str)->Option<PathBuf>{
     valid_id(id).then(||dir.join("artwork").join(format!("{id}.png")))
 }
-fn raster(bytes:&[u8],size:u32)->Result<Vec<u8>,String>{
+pub(crate) fn raster(bytes:&[u8],size:u32)->Result<Vec<u8>,String>{
     let mut reader=image::ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|e|e.to_string())?;
     let mut limits=image::Limits::default();
     limits.max_image_width=Some(8192);limits.max_image_height=Some(8192);limits.max_alloc=Some(160*1024*1024);
