@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/servo/servo.git",
+  "tag": "v0.9.0",
+  "commit": "d3c09dcb1e33f1106af961a2bb2e9db953b1edf8",
+  "experimentalVersion": "0.1.0"
+}
