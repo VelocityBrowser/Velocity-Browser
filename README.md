@@ -14,7 +14,7 @@
 
 ## Download
 
-**[Download Velocity for Windows](https://velocitybrowser.github.io/Velocity-Browser/)**
+**[Download Velocity for Windows](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest/download/Velocity.exe)**
 
 Download `Velocity.exe` and run it from a permanent, writable folder. No installer or extraction is required. Keep its original filename for automatic updates.
 
