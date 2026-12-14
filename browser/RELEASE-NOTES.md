@@ -1,18 +1,13 @@
-# Velocity v0.1.1
+# Velocity v0.1.2
 
-## Uninterrupted background audio
-- Protect tabs playing music, videos or other audio from automatic sleeping, unloading and memory reduction, including under memory pressure.
-- Keep a short grace period between tracks and remove the old setting that paused background YouTube videos.
-- Show an audio indicator on playing tabs.
+## Performance
+- Optional Ultra Performance mode releases eligible background renderers after 20 seconds. Audio, recent audio, pinned tabs, calls and edited pages remain protected on a best-effort basis. Never sleep overrides automatic unloading, including the YouTube saver.
+- The manual unload button now checks page safety, live URL and navigation generation before releasing renderers.
+- Release the hidden extension-management view when its work finishes. Installed extensions remain available; background extensions may stop when there are no website renderers.
+- Sample known browser processes every five seconds and rediscover descendants every fifteen seconds. Send telemetry to the interface only when it is relevant.
+- Report Windows private working set when available, or clearly labelled shared-inclusive resident working sets as a fallback. Display Velocity's own memory, descendant memory and total resident working sets separately.
 
-## Website icons
-- Use native WebView2 favicons instead of title initials, with a generic website icon if none is available.
-- Reuse locally cached favicons for restored tabs and Speed Dial. No external favicon lookup service.
+## Native interface development
+- Add an opt-in developer-only native Win32 shell prototype with native navigation, tab selection and lazy website rendering. The public executable retains the existing interface and isolated profiles. The native interface is not feature-complete and is not distributed in this release.
 
-## Start page
-- Import a local wallpaper and choose fill, fit or stretch and background dimming.
-- Choose a custom image for each Speed Dial shortcut, or reset its image to the website icon.
-- Hide branding, search, bookmarks, Speed Dial names or widgets; keep existing positioning, tile sizes and themes.
-- Remove the technical footer and provide a dedicated Customise start page button.
-
-Images remain on the device. The browser still downloads as Velocity.exe and retains its existing update channel and data. Windows build and live playback/image testing are pending.
+Existing profiles, wallpapers, tabs, bookmarks, audio playback protection, automatic updates and standalone download are retained. No sandbox or GPU protections are disabled. Memory targets are advisory; Windows build, live browsing, extension and performance benchmarks are required before claiming measured savings.

@@ -7,18 +7,18 @@ use crate::Event;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Control { pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub trackers: bool, pub background: bool, pub gaming: bool }
-impl Default for Control { fn default() -> Self { Self { youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, trackers: true, background: true, gaming: true } } }
+pub struct Control { pub ultra:bool, pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub trackers: bool, pub background: bool, pub gaming: bool }
+impl Default for Control { fn default() -> Self { Self { ultra:false, youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, trackers: true, background: true, gaming: true } } }
 impl Control {
     pub fn normalize(&mut self) { self.youtube_pause_background=false; self.memory_mb = match self.memory_mb {0|512|1024|2048|4096=>self.memory_mb,_=>512}; self.sleep_minutes = match self.sleep_minutes {0|1|5|15|30=>self.sleep_minutes,_=>5}; }
     // Dedicated YouTube policy: independent of general sleep delay; keep music and calls exempt.
     pub fn youtube_due(&self, idle: Duration, pressure: bool) -> bool {
-        self.youtube_saver && idle >= Duration::from_secs(if pressure {10} else {20})
+        self.sleep_minutes>0 && self.youtube_saver && idle >= Duration::from_secs(if self.ultra || pressure {10} else {20})
     }
     pub fn flags(&self) -> u8 { self.ads as u8 | ((self.trackers as u8)<<1) }
-    pub fn low(&self, idle: Duration, pressure: bool) -> bool { (self.background || self.gaming || pressure) && idle.as_secs() >= if self.gaming || pressure {0} else {30} }
+    pub fn low(&self, idle: Duration, pressure: bool) -> bool { (self.background || self.gaming || self.ultra || pressure) && idle.as_secs() >= if self.gaming || self.ultra || pressure {0} else {30} }
     pub fn due(&self, idle: Duration) -> bool { self.sleep_minutes > 0 && idle >= Duration::from_secs(u64::from(self.sleep_minutes)*60) }
-    pub fn discard_due(&self, idle: Duration, pressure: bool) -> bool { self.sleep_minutes > 0 && ((pressure && idle >= Duration::from_secs(30)) || (self.gaming && self.due(idle))) }
+    pub fn discard_due(&self, idle: Duration, pressure: bool) -> bool { self.sleep_minutes > 0 && ((self.ultra && idle>=Duration::from_secs(20)) || (pressure && idle >= Duration::from_secs(30)) || (self.gaming && self.due(idle))) }
 }
 #[derive(Clone, Default)]
 pub struct Filter { pub flags: Arc<AtomicU8>, pub ads: Arc<AtomicU64>, pub trackers: Arc<AtomicU64>, lists: Arc<std::sync::RwLock<(std::collections::HashSet<String>,std::collections::HashSet<String>)>> }
@@ -33,13 +33,68 @@ pub fn youtube_video_site(uri:&str)->bool {
 }
 pub fn protected_site(uri:&str)->bool {url::Url::parse(uri).ok().and_then(|u|u.host_str().map(|s|s.to_owned())).is_some_and(|h|["discord.com","discordapp.com","meet.google.com","teams.microsoft.com","teams.live.com","zoom.us","web.whatsapp.com","messenger.com","slack.com","spotify.com","soundcloud.com","twitch.tv","youtube.com","music.youtube.com"].iter().any(|r|domain_match(&h,r)))}
 #[derive(Clone, Copy, Default, Debug, Serialize)]
-pub struct Usage { pub memory_mb: u64, pub cpu: f32, pub processes: usize, pub available: bool }
-pub fn monitor(proxy: EventLoopProxy<Event>) { std::thread::spawn(move || { let mut sys=System::new(); let root=Pid::from_u32(std::process::id()); let cores=std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1) as f32; loop {
-    sys.refresh_processes_specifics(ProcessesToUpdate::All,true,ProcessRefreshKind::nothing().with_memory().with_cpu());
-    let mut ids=std::collections::HashSet::from([root]); loop {let before=ids.len();for (pid,p) in sys.processes(){if p.parent().is_some_and(|parent|ids.contains(&parent)){ids.insert(*pid);}}if ids.len()==before{break;}}
-    let mut bytes=0u64; let mut cpu=0f32; let mut n=0; for pid in ids {if let Some(p)=sys.process(pid){bytes=bytes.saturating_add(p.memory());cpu+=p.cpu_usage();n+=1;}}
-    let usage=Usage{memory_mb:bytes/1048576,cpu:(cpu/cores).clamp(0.,100.),processes:n,available:sys.process(root).is_some()}; if proxy.send_event(Event::Usage(usage)).is_err(){break;} std::thread::sleep(Duration::from_secs(5));
-} }); }
+pub struct Usage { pub memory_mb: u64, pub working_set_mb:u64, pub private_working_set:bool, pub app_mb:u64, pub engine_mb:u64, pub cpu: f32, pub processes: usize, pub available: bool }
+#[cfg(windows)]
+fn private_bytes(pid:Pid)->Option<u64>{
+    use windows::Win32::{Foundation::CloseHandle,System::{Threading::{OpenProcess,PROCESS_QUERY_LIMITED_INFORMATION},ProcessStatus::{GetProcessMemoryInfo,PROCESS_MEMORY_COUNTERS,PROCESS_MEMORY_COUNTERS_EX2}}};
+    unsafe{
+        let h=OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,false,pid.as_u32()).ok()?;
+        let mut info=PROCESS_MEMORY_COUNTERS_EX2::default();
+        let size=std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX2>() as u32;
+        info.cb=size;
+        let result=GetProcessMemoryInfo(h,(&mut info as *mut PROCESS_MEMORY_COUNTERS_EX2).cast::<PROCESS_MEMORY_COUNTERS>(),size);
+        let _=CloseHandle(h);
+        result.ok().filter(|_|info.cb==size).map(|_|info.PrivateWorkingSetSize as u64)
+    }
+}
+#[cfg(not(windows))]
+fn private_bytes(_:Pid)->Option<u64>{None}
+fn descendants(sys:&System,root:Pid)->Vec<Pid>{
+    let mut ids=std::collections::HashSet::from([root]);
+    loop{
+        let before=ids.len();
+        for (pid,p) in sys.processes(){
+            if p.parent().is_some_and(|parent|ids.contains(&parent)&&sys.process(parent).is_some_and(|a|p.start_time()>=a.start_time())){ids.insert(*pid);}
+        }
+        if ids.len()==before{break;}
+    }
+    ids.into_iter().collect()
+}
+pub fn monitor(proxy: EventLoopProxy<Event>) {
+    std::thread::spawn(move || {
+        let mut sys=System::new();
+        let root=Pid::from_u32(std::process::id());
+        let cores=std::thread::available_parallelism().map(|n|n.get()).unwrap_or(1) as f32;
+        let refresh=ProcessRefreshKind::nothing().with_memory().with_cpu();
+        let mut ids=vec![root];let mut tick=0u64;
+        loop {
+            // Discover new renderer processes every 15 seconds, sample known ones every 5.
+            if tick%3==0 {
+                sys.refresh_processes_specifics(ProcessesToUpdate::All,true,refresh);
+                ids=descendants(&sys,root);
+            }else{
+                sys.refresh_processes_specifics(ProcessesToUpdate::Some(&ids),true,refresh);
+                ids=descendants(&sys,root);
+            }
+            let(mut resident,mut private,mut app_resident,mut app_private,mut cpu,mut n,mut complete)=(0u64,0u64,0u64,0u64,0f32,0usize,true);
+            for &pid in &ids {
+                if let Some(p)=sys.process(pid){
+                    let bytes=p.memory();resident=resident.saturating_add(bytes);
+                    if pid==root{app_resident=bytes;}
+                    if let Some(bytes)=private_bytes(pid){private=private.saturating_add(bytes);if pid==root{app_private=bytes;}}else{complete=false;}
+                    cpu+=p.cpu_usage();n+=1;
+                }
+            }
+            let available=sys.process(root).is_some();
+            let use_private=available&&complete&&n>0;
+            let total=if use_private{private}else{resident};
+            let app=if use_private{app_private}else{app_resident};
+            let usage=Usage{memory_mb:total/1048576,working_set_mb:resident/1048576,private_working_set:use_private,app_mb:app/1048576,engine_mb:total.saturating_sub(app)/1048576,cpu:(cpu/cores).clamp(0.,100.),processes:n,available};
+            if proxy.send_event(Event::Usage(usage)).is_err(){break;}
+            tick=tick.wrapping_add(1);std::thread::sleep(Duration::from_secs(5));
+        }
+    });
+}
 
 #[cfg(windows)]
 mod native {
@@ -172,3 +227,5 @@ mod youtube_saver_tests {
         assert!(protected_site("https://music.youtube.com/"));
     }
 }
+
+#[cfg(test)]mod ultra_tests{use super::*;#[test]fn ultra_is_opt_in_and_never_resets_never_sleep(){let mut c=Control::default();assert!(!c.ultra);assert!(!c.discard_due(Duration::from_secs(20),false));c.ultra=true;assert!(c.discard_due(Duration::from_secs(20),false));c.sleep_minutes=0;assert!(!c.discard_due(Duration::from_secs(500),true));assert!(!c.youtube_due(Duration::from_secs(500),true));}}
