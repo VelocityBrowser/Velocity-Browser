@@ -27,10 +27,24 @@ jobs:
       - uses: astral-sh/setup-uv@v8.1.0
         with:
           version: '0.11.16'
-      - uses: KyleMayes/install-llvm-action@v2
-        with:
-          version: '20.1'
-          directory: ${{ runner.temp }}/llvm
+      - name: Install LLVM 22.1.8 (MSVC-compatible)
+        shell: powershell
+        run: |
+          $llvm = Join-Path $env:RUNNER_TEMP 'llvm'
+          $installer = Join-Path $env:RUNNER_TEMP 'LLVM-22.1.8-win64.exe'
+          Invoke-WebRequest -UseBasicParsing -Uri 'https://github.com/llvm/llvm-project/releases/download/llvmorg-22.1.8/LLVM-22.1.8-win64.exe' -OutFile $installer
+          New-Item -ItemType Directory -Force $llvm | Out-Null
+          & 7z.exe x $installer "-o$llvm" -y
+          if ($LASTEXITCODE -ne 0) { throw 'LLVM extraction failed' }
+          $bin = Join-Path $llvm 'bin'
+          $clang = Join-Path $bin 'clang-cl.exe'
+          if (!(Test-Path $clang) -or !(Test-Path (Join-Path $bin 'libclang.dll'))) { throw 'LLVM compiler or libclang missing' }
+          $version = & $clang --version
+          $version | Write-Host
+          if ($LASTEXITCODE -ne 0 -or ($version -join ' ') -notmatch 'clang version 22\.1\.8') { throw 'Unexpected LLVM compiler version' }
+          "LLVM_PATH=$llvm" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIBCLANG_PATH=$bin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          $bin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Prepare pinned Servo sources
         shell: powershell
         run: |
