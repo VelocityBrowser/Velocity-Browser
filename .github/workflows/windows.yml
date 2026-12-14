@@ -67,6 +67,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Media guard tests failed' }
           node tests/start-page-artwork.test.cjs
           node tests/math-solver.test.cjs
+          node tests/beancat-login.test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Artwork tests failed' }
       - name: Build standalone executable
         shell: pwsh

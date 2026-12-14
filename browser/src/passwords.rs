@@ -68,21 +68,63 @@ const FILL_JS:&str=r#"function(p){
     }
 }
 
- // Website messages are only untrusted focus hints. They cannot request or receive a secret.
- pub const FOCUS_JS:&str=r#"(()=>{
+// Website messages contain only focus geometry and field type, never credentials.
+#[derive(Clone,Debug,Serialize,Deserialize)]
+#[serde(tag="kind",rename_all="snake_case")]
+pub enum FocusHint{Show{field:String,x:f64,y:f64,top:f64,width:f64},Dismiss}
+impl FocusHint{pub fn is_dismiss(&self)->bool{matches!(self,Self::Dismiss)}}
+pub fn parse_focus(raw:&str)->Option<FocusHint>{
+    if raw.len()>350{return None;}
+    let hint:FocusHint=serde_json::from_str(raw).ok()?;
+    if let FocusHint::Show{field,x,y,top,width}=&hint{
+        if !matches!(field.as_str(),"username"|"password")||![*x,*y,*top,*width].iter().all(|v|v.is_finite()&&*v>=0.0&&*v<=1.0)||top>y{return None;}
+    }
+    Some(hint)
+}
+pub const FOCUS_JS:&str=r#"(()=>{
     if(window!==window.top || location.protocol!=='https:')return;
-    let last=0;
-    function hint(e){
-        if(!e.isTrusted || document.hidden)return;
-        const t=e.target;
-        if(!(t instanceof HTMLInputElement)||t.disabled||t.readOnly)return;
+    let lastTarget=null,lastAt=0,shown=false;
+    const send=data=>{try{window.ipc?.postMessage(JSON.stringify(data));}catch{}};
+    function field(t){
+        if(!(t instanceof HTMLInputElement)||t.disabled||t.readOnly||!t.getClientRects().length)return '';
         const a=(t.getAttribute('autocomplete')||'').toLowerCase();
-        const login=t.type==='password'&&!a.includes('new-password')&&!/new|confirm|repeat/i.test(t.name+' '+t.id)
-            || ['text','email','tel'].includes(t.type)&&!a.includes('one-time-code')&&(t.type==='email'||/username|email/.test(a)||/user(name)?|login|email|identifier/i.test(t.name+' '+t.id));
-        if(!login||Date.now()-last<500)return;
-        last=Date.now();
-        try{window.ipc?.postMessage('velocity-login-focus');}catch{}
+        if(a.includes('new-password')||a.includes('one-time-code')||/new|confirm|repeat/i.test(t.name+' '+t.id))return '';
+        if(t.form){try{if(new URL(t.form.action||location.href,location.href).origin!==location.origin)return '';}catch{return '';}}
+        if(t.type==='password')return 'password';
+        if(!['text','email','tel'].includes(t.type))return '';
+        const explicit=/(?:^|\s)username(?:\s|$)/.test(a)||/user(name)?|login|identifier/i.test(t.name+' '+t.id);
+        const context=t.form||document;
+        const hasPassword=Array.from(context.querySelectorAll('input[type="password"]')).some(n=>!n.disabled&&n.getClientRects().length>0&&!String(n.autocomplete||'').includes('new-password'));
+        const loginPath=/(?:login|sign[-_]?in|log[-_]?in|auth|account|identifier)/i.test(location.pathname);
+        if(explicit||((t.type==='email'||/email/.test(a+' '+t.name+' '+t.id))&&(hasPassword||loginPath)))return 'username';
+        return '';
+    }
+    function dismiss(){if(shown){shown=false;lastTarget=null;send({kind:'dismiss'});}}
+    function hint(e){
+        if(!e.isTrusted||document.hidden)return;
+        const t=e.target,f=field(t);
+        if(!f){dismiss();return;}
+        const now=Date.now();
+        if(t===lastTarget&&shown&&now-lastAt<180)return;
+        const r=t.getBoundingClientRect(),w=innerWidth,h=innerHeight;
+        if(w<=0||h<=0||r.right<=0||r.left>=w||r.bottom<=0||r.top>=h){dismiss();return;}
+        const clamp=v=>Math.max(0,Math.min(1,v));
+        shown=true;lastTarget=t;lastAt=now;
+        send({kind:'show',field:f,x:clamp(r.left/w),y:clamp(r.bottom/h),top:clamp(r.top/h),width:clamp(r.width/w)});
     }
     document.addEventListener('focusin',hint,true);
+    document.addEventListener('pointerdown',hint,true);
     document.addEventListener('click',hint,true);
+    document.addEventListener('scroll',dismiss,true);
+    window.addEventListener('resize',dismiss);
+    document.addEventListener('keydown',e=>{if(e.isTrusted&&e.key==='Escape')dismiss();},true);
  })();"#;
+#[cfg(test)]mod focus_tests{
+    use super::*;
+    #[test]fn hints_are_bounded(){
+        assert!(parse_focus(r#"{"kind":"show","field":"username","x":0.2,"y":0.5,"top":0.4,"width":0.3}"#).is_some());
+        assert!(parse_focus(r#"{"kind":"dismiss"}"#).unwrap().is_dismiss());
+        assert!(parse_focus(r#"{"kind":"show","field":"secret","x":0.2,"y":0.5,"top":0.4,"width":0.3}"#).is_none());
+        assert!(parse_focus(r#"{"kind":"show","field":"password","x":-1,"y":0.5,"top":0.4,"width":0.3}"#).is_none());
+    }
+}
