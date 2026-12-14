@@ -7,15 +7,15 @@ use crate::Event;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Control { pub ultra:bool, pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub trackers: bool, pub background: bool, pub gaming: bool }
-impl Default for Control { fn default() -> Self { Self { ultra:false, youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, trackers: true, background: true, gaming: true } } }
+pub struct Control { pub ultra:bool, pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub twitch_ads:bool, pub twitch_accel:bool, pub trackers: bool, pub background: bool, pub gaming: bool }
+impl Default for Control { fn default() -> Self { Self { ultra:false, youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, twitch_ads:true,twitch_accel:true, trackers: true, background: true, gaming: true } } }
 impl Control {
     pub fn normalize(&mut self) { self.youtube_pause_background=false; self.memory_mb = match self.memory_mb {0|512|1024|2048|4096=>self.memory_mb,_=>512}; self.sleep_minutes = match self.sleep_minutes {0|1|5|15|30=>self.sleep_minutes,_=>5}; }
     // Dedicated YouTube policy: independent of general sleep delay; keep music and calls exempt.
     pub fn youtube_due(&self, idle: Duration, pressure: bool) -> bool {
         self.sleep_minutes>0 && self.youtube_saver && idle >= Duration::from_secs(if self.ultra || pressure {10} else {20})
     }
-    pub fn flags(&self) -> u8 { self.ads as u8 | ((self.trackers as u8)<<1) }
+    pub fn flags(&self) -> u8 { self.ads as u8 | ((self.trackers as u8)<<1) | ((self.twitch_ads as u8)<<2) }
     pub fn low(&self, idle: Duration, pressure: bool) -> bool { (self.background || self.gaming || self.ultra || pressure) && idle.as_secs() >= if self.gaming || self.ultra || pressure {0} else {30} }
     pub fn due(&self, idle: Duration) -> bool { self.sleep_minutes > 0 && idle >= Duration::from_secs(u64::from(self.sleep_minutes)*60) }
     pub fn discard_due(&self, idle: Duration, pressure: bool) -> bool { self.sleep_minutes > 0 && ((self.ultra && idle>=Duration::from_secs(20)) || (pressure && idle >= Duration::from_secs(30)) || (self.gaming && self.due(idle))) }
@@ -27,7 +27,7 @@ impl Filter { pub fn configure(&self, c: &Control) { self.flags.store(c.flags(),
 const ADS: &[&str] = &["doubleclick.net","googlesyndication.com","googleadservices.com","adnxs.com","adform.net","adsrvr.org","pubmatic.com","rubiconproject.com","openx.net","criteo.com","criteo.net","taboola.com","outbrain.com","smartadserver.com","adroll.com","yieldmo.com","bidswitch.net","casalemedia.com"];
 const TRACKERS: &[&str] = &["google-analytics.com","analytics.google.com","googletagmanager.com","scorecardresearch.com","quantserve.com","hotjar.com","hotjar.io","clarity.ms","mouseflow.com","fullstory.com","segment.io","segment.com","mixpanel.com","amplitude.com","demdex.net","bluekai.com","mathtag.com"];
 fn domain_match(host:&str, rule:&str)->bool {host==rule || host.strip_suffix(rule).is_some_and(|p|p.ends_with('.'))}
-fn classify(uri:&str, flags:u8)->u8 { let Ok(u)=url::Url::parse(uri) else{return 0}; if !matches!(u.scheme(),"http"|"https"){return 0;} let Some(h)=u.host_str() else{return 0}; let h=h.trim_end_matches('.'); if flags&1!=0 && ADS.iter().any(|r|domain_match(h,r)){1}else if flags&2!=0 && TRACKERS.iter().any(|r|domain_match(h,r)){2}else{0} }
+fn classify(uri:&str, flags:u8)->u8 { let Ok(u)=url::Url::parse(uri) else{return 0}; if !matches!(u.scheme(),"http"|"https"){return 0;} let Some(h)=u.host_str() else{return 0}; let h=h.trim_end_matches('.'); if flags&4!=0 && ["amazon-adsystem.com","ads.twitch.tv","twitchads.com"].iter().any(|r|domain_match(h,r)){1}else if flags&1!=0 && ADS.iter().any(|r|domain_match(h,r)){1}else if flags&2!=0 && TRACKERS.iter().any(|r|domain_match(h,r)){2}else{0} }
 pub fn youtube_video_site(uri:&str)->bool {
     url::Url::parse(uri).ok().and_then(|u|u.host_str().map(|s|s.to_owned())).is_some_and(|h|matches!(h.as_str(),"youtube.com"|"www.youtube.com"|"m.youtube.com"))
 }
@@ -100,7 +100,7 @@ pub fn monitor(proxy: EventLoopProxy<Event>) {
 mod native {
     use super::*;
     use wry::{WebView, WebViewExtWindows, MemoryUsageLevel};
-    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, take_pwstr};
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, DownloadStartingEventHandler, BytesReceivedChangedEventHandler, StateChangedEventHandler, take_pwstr};
     use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
     pub fn install(v:&WebView, filter:Filter)->windows::core::Result<()> { unsafe {
         let web=v.webview(); let env=v.environment();
@@ -115,6 +115,66 @@ mod native {
     }}
     pub fn mute(v:&WebView,on:bool)->windows::core::Result<()> {unsafe{v.webview().cast::<ICoreWebView2_8>()?.SetIsMuted(on)}}
     pub fn watch_zoom(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{let core=v.webview();core.Settings()?.SetIsZoomControlEnabled(true)?;let handler=ZoomFactorChangedEventHandler::create(Box::new(move |sender,_|{if let Some(controller)=sender{let mut z=0.;controller.ZoomFactor(&mut z)?;if z.is_finite(){let _=proxy.send_event(Event::ZoomChanged(id,generation,(z*100.).round().clamp(25.,500.) as u16));}}Ok(())}));let mut token=0i64;v.controller().add_ZoomFactorChanged(&handler,&mut token)?;Ok(())}}
+    struct PendingDownload {
+        args:ICoreWebView2DownloadStartingEventArgs,
+        deferral:ICoreWebView2Deferral,
+        proxy:EventLoopProxy<Event>,
+        count:std::rc::Rc<std::cell::Cell<usize>>,
+    }
+    thread_local! {
+        static PROMPTS:std::cell::RefCell<std::collections::HashMap<String,PendingDownload>>=Default::default();
+        static OPERATIONS:std::cell::RefCell<std::collections::HashMap<String,ICoreWebView2DownloadOperation>>=Default::default();
+    }
+    pub fn watch_downloads(v:&WebView,proxy:EventLoopProxy<Event>,count:std::rc::Rc<std::cell::Cell<usize>>)->windows::core::Result<()> {unsafe{
+        let web=v.webview().cast::<ICoreWebView2_4>()?;
+        let handler=DownloadStartingEventHandler::create(Box::new(move |_,args|{
+            let Some(args)=args else{return Ok(());};
+            let mut raw=PWSTR::null();args.ResultFilePath(&mut raw)?;let path=take_pwstr(raw);
+            let deferral=args.GetDeferral()?;let id=uuid::Uuid::new_v4().to_string();
+            count.set(count.get().saturating_add(1));
+            PROMPTS.with(|p|p.borrow_mut().insert(id.clone(),PendingDownload{args:args.clone(),deferral:deferral.clone(),proxy:proxy.clone(),count:count.clone()}));
+            if proxy.send_event(Event::DownloadPrompt(id.clone(),path)).is_err(){
+                PROMPTS.with(|p|p.borrow_mut().remove(&id));count.set(count.get().saturating_sub(1));let _=args.SetCancel(true);let _=deferral.Complete();
+            }Ok(())
+        }));let mut token=0i64;web.add_DownloadStarting(&handler,&mut token)?;Ok(())
+    }}
+    pub fn choose_download(id:&str,suggested:&str){unsafe{
+        let Some(p)=PROMPTS.with(|m|m.borrow_mut().remove(id)) else{return;};
+        let suggested=std::path::PathBuf::from(suggested);
+        let name=suggested.file_name().and_then(|s|s.to_str()).unwrap_or("download").to_owned();
+        let dir=std::env::var_os("USERPROFILE").map(std::path::PathBuf::from).map(|x|x.join("Downloads")).filter(|x|x.is_dir()).or_else(||suggested.parent().map(std::path::Path::to_path_buf));
+        let mut dialog=rfd::FileDialog::new().set_title("Save download as").set_file_name(&name);
+        if let Some(dir)=dir{dialog=dialog.set_directory(dir);}
+        let chosen=dialog.save_file();
+        let started=(||->windows::core::Result<bool>{
+            let Some(path)=chosen else{return Ok(false);};
+            if !path.is_absolute(){return Ok(false);}
+            let op=p.args.DownloadOperation()?;let mut raw=PWSTR::null();op.Uri(&mut raw)?;let url=take_pwstr(raw);
+            let name=windows::core::HSTRING::from(path.as_os_str());p.args.SetResultFilePath(&name)?;p.args.SetHandled(true)?;
+            let progress_proxy=p.proxy.clone();let progress_id=id.to_owned();let last=std::cell::Cell::new(None::<std::time::Instant>);
+            let progress=BytesReceivedChangedEventHandler::create(Box::new(move |sender,_|{
+                if last.get().is_some_and(|t|t.elapsed()<Duration::from_millis(300)){return Ok(());}
+                if let Some(sender)=sender{let mut n=0i64;let mut total=0i64;sender.BytesReceived(&mut n)?;sender.TotalBytesToReceive(&mut total)?;last.set(Some(std::time::Instant::now()));let _=progress_proxy.send_event(Event::DownloadProgress(progress_id.clone(),n,total));}Ok(())
+            }));
+            let end_proxy=p.proxy.clone();let end_id=id.to_owned();let count=p.count.clone();let finished=std::cell::Cell::new(false);
+            let state=StateChangedEventHandler::create(Box::new(move |sender,_|{
+                let Some(sender)=sender else{return Ok(());};let mut s=COREWEBVIEW2_DOWNLOAD_STATE::default();sender.State(&mut s)?;
+                if s!=COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS&&!finished.replace(true){
+                    let ok=s==COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED;let mut raw=PWSTR::null();let path=if ok&&sender.ResultFilePath(&mut raw).is_ok(){Some(std::path::PathBuf::from(take_pwstr(raw)))}else{None};
+                    count.set(count.get().saturating_sub(1));OPERATIONS.with(|m|m.borrow_mut().remove(&end_id));let _=end_proxy.send_event(Event::DownloadEnd(end_id.clone(),path,ok));
+                }Ok(())
+            }));
+            let mut token=0i64;op.add_BytesReceivedChanged(&progress,&mut token)?;op.add_StateChanged(&state,&mut token)?;
+            OPERATIONS.with(|m|m.borrow_mut().insert(id.to_owned(),op));
+            let _=p.proxy.send_event(Event::DownloadStart(id.to_owned(),url,path.to_string_lossy().into_owned()));Ok(true)
+        })().unwrap_or(false);
+        if !started{p.count.set(p.count.get().saturating_sub(1));let _=p.args.SetCancel(true);}
+        let _=p.deferral.Complete();
+    }}
+    pub fn download_action(id:&str,action:&str){unsafe{
+        let op=OPERATIONS.with(|m|m.borrow().get(id).cloned());
+        if let Some(op)=op{match action{"pause"=>{let _=op.Pause();},"resume"=>{let _=op.Resume();},"cancel"=>{let _=op.Cancel();},_=>{}}}
+    }}
     pub fn downloads(v:&WebView)->windows::core::Result<()> {unsafe{v.webview().cast::<ICoreWebView2_9>()?.OpenDefaultDownloadDialog()}}
     fn fetch_favicon(core:&ICoreWebView2,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{
         let mut raw=PWSTR::null();core.Source(&mut raw)?;
@@ -194,6 +254,9 @@ mod native {
 #[cfg(not(windows))] pub fn install(_: &wry::WebView,_:Filter)->Result<(), &'static str>{Err("Native blocking is Windows-only")}
 #[cfg(not(windows))] pub fn mute(_: &wry::WebView,_:bool)->Result<(), &'static str>{Err("Windows only")}
 #[cfg(not(windows))] pub fn watch_zoom(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
+#[cfg(not(windows))] pub fn watch_downloads(_: &wry::WebView,_:EventLoopProxy<Event>,_:std::rc::Rc<std::cell::Cell<usize>>)->Result<(), &'static str>{Ok(())}
+#[cfg(not(windows))] pub fn choose_download(_: &str,_:&str){}
+#[cfg(not(windows))] pub fn download_action(_: &str,_:&str){}
 #[cfg(not(windows))] pub fn downloads(_: &wry::WebView)->Result<(), &'static str>{Err("Windows only")}
 #[cfg(not(windows))] pub fn watch_media(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn request_favicon(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
