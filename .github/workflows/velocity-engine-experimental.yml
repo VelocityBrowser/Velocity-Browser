@@ -40,16 +40,14 @@ jobs:
           "LIBCLANG_PATH=$(Join-Path $env:LLVM_PATH 'bin')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Install Windows packaging tools
         shell: powershell
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force
-          Repair-WinGetPackageManager -Latest -Force -AllUsers
-          winget install --silent --exact WiXToolset.WiXCLI --version 7.0.0.0 --accept-source-agreements --accept-package-agreements
+          $wixBin = Join-Path $env:RUNNER_TEMP 'wix-cli'
+          dotnet tool install wix --version 7.0.0 --tool-path $wixBin --source https://api.nuget.org/v3/index.json
           if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed' }
-          $wixBin = [Environment]::GetEnvironmentVariable('WIX7', 'Machine')
-          if (!$wixBin) { throw 'WiX installation directory missing' }
+          & (Join-Path $wixBin 'wix.exe') --version
+          if ($LASTEXITCODE -ne 0) { throw 'WiX verification failed' }
           $wixBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "WIX7=$wixBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Bootstrap Servo dependencies
         shell: powershell
         run: |
