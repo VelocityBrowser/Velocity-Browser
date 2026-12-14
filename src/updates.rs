@@ -200,5 +200,15 @@ mod public_version_tests {
         assert_eq!(public_label(Some("Velocity v0.01"),"0.2.27"),"0.2.27");
         assert_eq!(public_label(None,"0.2.26"),"0.2.26");
         assert!(version("0.2.27")>version("0.2.26"));
+        let release=|| ApiRelease{
+            tag_name:"v0.2.27".into(),name:Some("Velocity v0.1".into()),body:None,draft:false,prerelease:false,
+            assets:vec![Asset{name:DIRECT_ASSET.into(),state:"uploaded".into(),size:100,digest:Some(format!("sha256:{}","a".repeat(64))),browser_download_url:"https://github.com/owner/velocity/releases/download/v0.2.27/Velocity.exe".into()}]
+        };
+        let update=select(release(),"owner/velocity","0.2.26").unwrap().unwrap();
+        assert_eq!(update.version,"0.2.27");
+        assert_eq!(update.public_version,"0.1");
+        assert!(update.direct);
+        assert!(select(release(),"owner/velocity","0.2.27").unwrap().is_none());
+        assert!(select(release(),"owner/velocity","0.2.28").unwrap().is_none());
     }
 }
