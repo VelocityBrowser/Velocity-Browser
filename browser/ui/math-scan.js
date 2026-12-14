@@ -8,7 +8,8 @@
  const math=n=>{
   if(!n)return '';const tag=n.localName,children=Array.from(n.children||[]);
   if(tag==='mfrac'&&children.length===2)return '('+math(children[0])+')/('+math(children[1])+')';
-  if((tag==='msup'||tag==='msubsup')&&children.length>=2)return '('+math(children[0])+')^('+math(children[children.length-1])+')';
+  if(tag==='msup'&&children.length===2)return '('+math(children[0])+')^('+math(children[1])+')';
+  if(tag==='msubsup'&&children.length===3)return '('+math(children[0])+'_'+math(children[1])+')^('+math(children[2])+')';
   if(tag==='msub'&&children.length===2)return math(children[0])+'_'+math(children[1]);
   if(tag==='msqrt')return 'sqrt('+children.map(math).join('')+')';
   if(tag==='semantics')return math(children[0]);
@@ -61,6 +62,12 @@
  // Pair an instruction with the equation on the following line.
  for(let i=0;i+1<contextLines.length;i++){if(/^(?:calculate|evaluate|work out|find the value of|solve|simplify)\s*[:?]?\s*$/i.test(contextLines[i]))add(contextLines[i]+' '+contextLines[i+1]);}
  const context=contextLines.join('\n').slice(0,12000);
- return {context,candidates,selected:String(getSelection()||'').trim().slice(0,500),visualOnly,truncated};
+ const selected=String(getSelection()||'').trim().slice(0,500);
+ const result={context,candidates,selected,visualOnly,truncated};
+ // Keep the IPC payload safely below its 32 KiB limit even for Unicode.
+ const bytes=()=>new TextEncoder().encode(JSON.stringify(result)).length;
+ while(bytes()>22000&&result.candidates.length){result.candidates.pop();result.truncated=true;}
+ while(bytes()>22000&&result.context.length){result.context=result.context.slice(0,Math.floor(result.context.length*0.8));result.truncated=true;}
+ return result;
  }catch(e){return {selected:'',candidates:[],context:'',error:'Question scanning failed: '+String(e.message||e).slice(0,160)};}
 })()

@@ -15,3 +15,19 @@ for(const id of ['pin','download-status','extension','pinned-extensions','vault'
 for(const id of ['reader-toggle','privacy','star','saved','performance','settings'])assert(html.includes('id="'+id+'"'));
 for(const [q,answer] of [['Calculate 𝟛 × 𝟜','12'],['Evaluate 2⁵','32'],['Calculate ½ + ¼','0.75'],['Calculate 2½ + 1½','4'],['Evaluate 3⋅4','12'],['Solve for x: 𝑥 + 5 = 12','x = 7'],['Calculate 1⁄4 + 1⁄4','0.5']])assert.equal(vm.runInContext('solvePageQuestion('+JSON.stringify(q)+').answer',ctx),answer,q);
 console.log('Page maths solver, formatted notation and toolbar checks passed.');
+
+// Synthetic rendered page: formatted fractions, separated instructions, and
+// surrounding text should survive one full scan without reading controls.
+function element(tag,children=[],label=''){
+ const n={nodeType:1,localName:tag,childNodes:children,children:children.filter(c=>c.nodeType===1),get textContent(){return this.childNodes.map(c=>c.textContent||c.nodeValue||'').join('');},get innerText(){return this.textContent;},getClientRects:()=>[1],closest:()=>null,matches:()=>false,querySelector:()=>null,querySelectorAll:()=>[],getAttribute:()=>label||null};
+ return n;
+}
+const txt=nodeValue=>({nodeType:3,nodeValue,textContent:nodeValue});
+const frac=element('math',[element('mfrac',[element('mn',[txt('1')]),element('mn',[txt('2')])])]);
+const main=element('main',[element('p',[txt('Work out')]),element('p',[frac,txt(' + '),txt('¼')]),element('p',[txt('Calculate 𝟛 × 𝟜')]),element('p',[txt('Show your working.')])]);
+const sample=vm.runInNewContext(scan,{location:{hostname:'maths.sparx-learning.com',protocol:'https:'},document:{querySelector:s=>s.includes('password')?null:main,body:main},getSelection:()=>'',getComputedStyle:()=>({visibility:'visible',display:'block'}),TextEncoder});
+assert(sample.context.includes('Show your working.'));
+assert(sample.context.includes('(1)/(2)'));
+assert(sample.candidates.some(s=>s.includes('𝟛 × 𝟜')));
+assert(sample.candidates.some(s=>s.includes('(1)/(2) + ¼')));
+assert.equal(vm.runInContext('solvePageQuestion("Calculate 12½ + 1½").answer',ctx),'14');
