@@ -435,7 +435,7 @@ impl App {
         let result = builder
             .with_initialization_script(init)
             .with_initialization_script(passwords::FOCUS_JS)
-            .with_initialization_script("(()=>{let selected='';document.addEventListener('selectionchange',()=>{const s=String(getSelection()||'');if(s.trim())selected=s.slice(0,30000);});window.__velocitySelectedText=()=>String(getSelection()||'').trim()||selected;})();")
+            .with_initialization_script("(()=>{let selected='';document.addEventListener('pointerdown',()=>{selected='';},true);document.addEventListener('selectionchange',()=>{const s=String(getSelection()||'');if(s.trim())selected=s.slice(0,30000);});window.__velocitySelectedText=()=>String(getSelection()||'').trim()||selected;})();")
             .with_ipc_handler(move |request| {
                 // Untrusted website bridge accepts only a fixed, non-secret focus hint.
                 if request.body()!="velocity-login-focus"{return;}
@@ -491,7 +491,7 @@ impl App {
         let Some(u)=target(text,&self.disk.settings.search) else {return;}; let i=self.current(); self.panel.clear();
         if u==HOME { if self.tabs[i].downloads.get()>0{self.new_tab(HOME.into());return;}let pin=self.tabs[i].data.pinned; let id=self.tabs[i].id; self.tabs[i]=Tab::new(id,SavedTab::home()); self.tabs[i].data.pinned=pin; self.show(false); return; }
         if web_origin(&u)!=self.tabs[i].favicon_origin{self.tabs[i].favicon=None;self.tabs[i].favicon_origin=None;} self.tabs[i].zoom=web_origin(&u).and_then(|o|self.disk.zoom_sites.get(&o).copied()).unwrap_or(100);self.tabs[i].data.url=u.clone(); self.tabs[i].data.title=u.clone(); self.tabs[i].error=None;
-        if let Some(v)=&self.tabs[i].view { let _=v.load_url(&u); } else { self.ensure(i); }
+        self.tabs[i].loading=true;if let Some(v)=&self.tabs[i].view { let _=v.load_url(&u); } else { self.ensure(i); }
         self.show(true);
     }
     fn set_motion(&mut self,on:bool) {self.disk.settings.reduce_motion=on;let ads=self.disk.settings.control.ads && self.disk.settings.control.youtube_ads;let twitch=self.disk.settings.control.twitch_accel;for t in &self.tabs {if !t.sleeping && !t.pending {if let Some(v)=&t.view {let _=v.evaluate_script(&format!("window.__velocityAds && window.__velocityAds({ads},{twitch});window.__velocityMotion && window.__velocityMotion({on});"));}}}}
@@ -648,6 +648,9 @@ impl App {
             Command::Overlay { rects } => { self.overlay=rects.iter().copied().take(6).collect(); self.layer(); return; }
             Command::Omnibox { open } => { self.set_omnibox(*open); return; }
             Command::MainMenu { open } => { if *open { self.set_omnibox(false); } self.set_main_menu(*open); return; }
+            Command::SidebarBuiltin{id}=>{if ["home","star","history","download","reopen","performance","chatgpt","settings","reader"].contains(&id.as_str()){if self.disk.sidebar_hidden.contains(id){self.disk.sidebar_hidden.retain(|v|v!=id);}else{self.disk.sidebar_hidden.push(id.clone());}}self.save();self.sync();return;},
+            Command::SidebarAdd{title,url}=>{match dial_values(title,url,"#5865f2"){Ok((title,url,colour))=>{let links=self.disk.sidebar_links.get_or_insert_with(Vec::new);if links.len()<24&&!links.iter().any(|d|d.url==url){links.push(SpeedDial{id:uuid::Uuid::new_v4().to_string(),title,url,colour,icon:None});}},Err(e)=>self.notice=e}self.save();self.sync();return;},
+            Command::SidebarRemove{id}=>{if let Some(v)=&mut self.disk.sidebar_links{v.retain(|d|d.id!=*id);}self.save();self.sync();return;},
             Command::SidebarToggle=>{self.disk.settings.sidebar=!self.disk.settings.sidebar;self.resize();self.save();self.sync();return;},
             Command::Zoom { step } => { let i=self.current(); if self.panel.is_empty() { let t=&mut self.tabs[i]; if let Some(v)=&t.view { let z=if *step==0 {100} else {(i32::from(t.zoom)+i32::from(*step).signum()*10).clamp(25,500) as u16}; if v.zoom(f64::from(z)/100.).is_ok() {t.zoom=z;if let Some(o)=web_origin(&t.data.url){self.disk.zoom_sites.insert(o,z);self.zoom_dirty=true;}if let Some(c)=&self.chrome{let _=c.evaluate_script(&format!("window.velocityZoom && window.velocityZoom({},{});",t.id,z));}} } } return; }
             Command::ReaderSelection=>{if self.panel.is_empty(){let t=&self.tabs[self.current()];if let Some(v)=&t.view{let p=self.proxy.clone();let id=t.id;let gen=t.generation;let _=v.evaluate_script_with_callback("(()=>String(window.__velocitySelectedText?.()||getSelection()||'').slice(0,30000))()",move |s|{let _=p.send_event(Event::ReaderText(id,gen,s));});}}return;},
@@ -728,9 +731,7 @@ impl App {
             Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
             Command::ReaderSelection|Command::DownloadAction{..}|Command::SidebarToggle=>{},
-            Command::SidebarBuiltin{id}=>{if ["home","star","history","download","reopen","performance","chatgpt","settings","reader"].contains(&id.as_str()){if self.disk.sidebar_hidden.contains(&id){self.disk.sidebar_hidden.retain(|v|v!=&id);}else{self.disk.sidebar_hidden.push(id);}}},
-            Command::SidebarAdd{title,url}=>{match dial_values(&title,&url,"#5865f2"){Ok((title,url,colour))=>{let links=self.disk.sidebar_links.get_or_insert_with(Vec::new);if links.len()<24&&!links.iter().any(|d|d.url==url){links.push(SpeedDial{id:uuid::Uuid::new_v4().to_string(),title,url,colour,icon:None});}},Err(e)=>self.notice=e}},
-            Command::SidebarRemove{id}=>{if let Some(v)=&mut self.disk.sidebar_links{v.retain(|d|d.id!=id);}},
+            Command::SidebarBuiltin{..}|Command::SidebarAdd{..}|Command::SidebarRemove{..}=>{},
             Command::SidebarOpen{url}=>{if allowed(&url){self.new_tab(url);}},
             Command::MuteTab{id}=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];let on=!t.muted;if let Some(v)=&t.view{if control::mute(v,on).is_ok(){t.muted=on;if on{t.audio=false;t.last_audio=None;t.last_active=Instant::now();let _=v.evaluate_script("document.querySelectorAll(\'audio,video\').forEach(m=>m.pause())");}else{control::resume(v);t.sleeping=false;}}}else{t.muted=on;}}},
             Command::Reader=>{if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityReaderToggle && window.velocityReaderToggle();");}},
@@ -827,7 +828,7 @@ impl ApplicationHandler<Event> for App {
         Event::DownloadPrompt(id,path)=>{control::choose_download(&id,&path);},
         Event::DownloadProgress(id,received,total)=>{if let Some(d)=self.disk.downloads.iter_mut().find(|d|d.id==id){d.received=received;d.total=total;}if let Some(c)=&self.chrome{let key=serde_json::to_string(&id).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityDownloadProgress && window.velocityDownloadProgress({key},{received},{total});"));}},
         Event::DownloadStart(id,url,path)=>{self.disk.downloads.insert(0,DownloadRow{id,url,path,status:"Downloading".into(),received:0,total:0});self.disk.downloads.truncate(200);self.notice="Download started — open Downloads to view it.".into();self.save();self.sync();if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityShowDownloads && window.velocityShowDownloads();");}},
-        Event::DownloadEnd(id,path,ok)=>{if let Some(d)=self.disk.downloads.iter_mut().find(|d|d.id==id){if let Some(p)=path{d.path=p.to_string_lossy().into_owned();}d.status=if ok{"Completed"}else{"Interrupted"}.into();}self.save();self.sync();},
+        Event::DownloadEnd(id,path,ok)=>{if let Some(d)=self.disk.downloads.iter_mut().find(|d|d.id==id){if let Some(p)=path{d.path=p.to_string_lossy().into_owned();}d.status=if ok{"Completed"}else{"Interrupted"}.into();if ok&&d.total>0{d.received=d.total;}}self.save();self.sync();},
         Event::ZoomChanged(id,generation,z)=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];if t.generation==generation&&t.view.is_some()&&!t.loading&&t.zoom!=z{t.zoom=z;if let Some(o)=web_origin(&t.data.url){self.disk.zoom_sites.insert(o,z);self.zoom_dirty=true;}if id==self.active{if let Some(c)=&self.chrome{let _=c.evaluate_script(&format!("window.velocityZoom && window.velocityZoom({id},{z});"));}}}}},
         Event::ReaderText(id,generation,s)=>{if id==self.active&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){let selected=serde_json::from_str::<String>(&s).unwrap_or_default();if let Some(c)=&self.chrome{let value=serde_json::to_string(&selected).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityReadSelection && window.velocityReadSelection({id},{value});"));}}},
         Event::AudioChanged(id,generation,on)=>{
