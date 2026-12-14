@@ -11,3 +11,6 @@
 - Add an opt-in developer-only native Win32 shell prototype with native navigation, tab selection and lazy website rendering. The public executable retains the existing interface and isolated profiles. The native interface is not feature-complete and is not distributed in this release.
 
 Existing profiles, wallpapers, tabs, bookmarks, audio playback protection, automatic updates and standalone download are retained. No sandbox or GPU protections are disabled. Memory targets are advisory; Windows build, live browsing, extension and performance benchmarks are required before claiming measured savings.
+
+## Unreleased usability preview
+Download tracking through native WebView2, sidebar shortcut editor and toggle, per-origin zoom persistence, native tab mute, local reading mode, and a 24 live-renderer admission budget with 4096 logical tabs. Download list records start/completion, not byte progress. Renderer cap is an admission guard, not an unlimited-tab guarantee. Manual Windows tests are required before release.
