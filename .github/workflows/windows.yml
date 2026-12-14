@@ -161,17 +161,27 @@ jobs:
           if ($public -cnotmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)(\.(0|[1-9]\d*))?$') { throw 'Invalid public version' }
           if (!(Select-String -Path browser/RELEASE-NOTES.md -Pattern "^# Velocity v$([regex]::Escape($public))$" -Quiet)) { throw 'Release notes do not match PUBLIC-VERSION' }
           $title = "Velocity v$public"
-          $json = gh release list --limit 1000 --json tagName,isDraft,isPrerelease
-          if ($LASTEXITCODE -ne 0) { throw 'Could not query existing releases' }
-          $releases = @($json | ConvertFrom-Json)
-          $existing = $releases | Where-Object { $_.tagName -ceq $tag } | Select-Object -First 1
-          if ($existing) {
-            if ($existing.isDraft -or $existing.isPrerelease) { throw "A draft or prerelease already exists for $tag. Review it before publishing." }
+          # Inspect releases page by page; do not depend on nested --slurp JSON or
+          # the HTML URL assigned to a draft before its tag is published.
+          $releases = [System.Collections.Generic.List[object]]::new()
+          $api = "repos/$env:GITHUB_REPOSITORY/releases"
+          for ($pageNo = 1; ; $pageNo++) {
+            $json = gh api "$($api)?per_page=100&page=$pageNo"
+            if ($LASTEXITCODE -ne 0) { throw 'Could not query existing releases' }
+            $batch = @(ConvertFrom-Json -InputObject ($json -join "`n"))
+            foreach ($entry in $batch) { if ($null -ne $entry) { $releases.Add($entry) } }
+            if ($batch.Count -lt 100) { break }
+          }
+          $matchesForTag = @($releases | Where-Object { $_.tag_name -ceq $tag })
+          if ($matchesForTag.Count -gt 1) { throw "Multiple releases found for $tag; review manually." }
+          $existing = $matchesForTag | Select-Object -First 1
+          if ($existing -and !$existing.draft) {
+            if ($existing.prerelease) { throw "A prerelease already exists for $tag. Review it before publishing." }
             Write-Host "$tag is already published. Increment the version for another update."
             exit 0
           }
           foreach ($release in $releases) {
-            if (!$release.isDraft -and !$release.isPrerelease -and $release.tagName -cmatch '^v(\d+\.\d+\.\d+)$') {
+            if (!$release.draft -and !$release.prerelease -and $release.tag_name -cmatch '^v(\d+\.\d+\.\d+)$') {
               if ([version]$Matches[1] -ge [version]$v) {
                 Write-Host 'A newer or equal stable version is already published; skipping.'
                 exit 0
@@ -190,24 +200,73 @@ jobs:
           foreach ($asset in $assets) {
             if ($asset.Length -le 0 -or $asset.Length -gt 150MB) { throw "Invalid update asset size: $($asset.Name)" }
           }
-          # Publish only the standalone executable. Older releases retain their original assets.
-          gh release create $tag $assets[0].FullName --target $env:GITHUB_SHA --draft --title $title --notes-file browser/RELEASE-NOTES.md
-          if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed' }
-          $pagesJson = gh api --paginate --slurp "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
-          if ($LASTEXITCODE -ne 0) { throw 'Could not retrieve uploaded asset checksums' }
-          $pages = ConvertFrom-Json -InputObject ($pagesJson -join "`n") -NoEnumerate
-          $draft = $null
-          foreach ($page in $pages) {
-            foreach ($entry in $page) {
-              if ($entry.tag_name -ceq $tag -and $entry.draft) { $draft = $entry }
+          # Capture the numeric release ID from the API itself, then use that ID
+          # throughout upload, integrity verification and publication.
+          if ($existing) {
+            if (!$existing.draft -or $existing.prerelease -or $existing.target_commitish -cne $env:GITHUB_SHA) {
+              throw "Existing draft $tag does not target this source commit; review it before publishing."
             }
+            $draft = $existing
+          } else {
+            $payload = @{
+              tag_name = $tag
+              target_commitish = $env:GITHUB_SHA
+              name = $title
+              body = (Get-Content browser/RELEASE-NOTES.md -Raw)
+              draft = $true
+              prerelease = $false
+            } | ConvertTo-Json -Compress
+            $tempFile = Join-Path $env:RUNNER_TEMP 'velocity-release-payload.json'
+            Set-Content -LiteralPath $tempFile -Value $payload -Encoding utf8NoBOM
+            try {
+              $json = gh api --method POST $api --input $tempFile
+              if ($LASTEXITCODE -ne 0) { throw 'Could not create draft release' }
+              $draft = ConvertFrom-Json -InputObject ($json -join "`n")
+            } finally { Remove-Item -LiteralPath $tempFile -ErrorAction SilentlyContinue }
           }
-          if (!$draft) { throw 'Could not find the draft release' }
+          $id = [long]$draft.id
+          if ($id -le 0 -or !$draft.draft -or $draft.tag_name -cne $tag -or $draft.target_commitish -cne $env:GITHUB_SHA) {
+            throw 'Draft identity or source commit does not match'
+          }
+          Write-Host "Verifying draft release ID $id for $tag"
           foreach ($asset in $assets) {
             $expected = (Get-FileHash -LiteralPath $asset.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
             $remote = @($draft.assets | Where-Object { $_.name -ceq $asset.Name })
-            if ($remote.Count -ne 1 -or $remote[0].state -ne 'uploaded' -or $remote[0].digest -ne "sha256:$expected" -or $remote[0].size -ne $asset.Length) { throw "Uploaded asset checksum or size does not match: $($asset.Name)" }
+            if ($remote.Count -eq 0) {
+              $name = [uri]::EscapeDataString($asset.Name)
+              $upload = "https://uploads.github.com/repos/$env:GITHUB_REPOSITORY/releases/$id/assets?name=$name"
+              $headers = @{
+                Authorization = "Bearer $env:GH_TOKEN"
+                Accept = 'application/vnd.github+json'
+                'X-GitHub-Api-Version' = '2022-11-28'
+              }
+              $null = Invoke-RestMethod -Uri $upload -Method Post -Headers $headers -ContentType 'application/octet-stream' -InFile $asset.FullName
+            } elseif ($remote.Count -ne 1) {
+              throw "Duplicate asset in draft: $($asset.Name)"
+            }
+            # Query by immutable release ID. A draft may temporarily have an
+            # untagged HTML URL, and digest metadata may take a moment to appear.
+            $verified = $false
+            for ($attempt = 0; $attempt -lt 5; $attempt++) {
+              $json = gh api "$api/$id"
+              if ($LASTEXITCODE -ne 0) { throw 'Could not retrieve draft by release ID' }
+              $draft = ConvertFrom-Json -InputObject ($json -join "`n")
+              if (!$draft.draft -or $draft.tag_name -cne $tag -or $draft.target_commitish -cne $env:GITHUB_SHA) {
+                throw 'Draft changed during verification'
+              }
+              $remote = @($draft.assets | Where-Object { $_.name -ceq $asset.Name })
+              if ($remote.Count -eq 1 -and $remote[0].state -eq 'uploaded' -and $remote[0].digest -eq "sha256:$expected" -and $remote[0].size -eq $asset.Length) {
+                $verified = $true
+                break
+              }
+              if ($remote.Count -eq 1 -and $remote[0].digest -and $remote[0].digest -ne "sha256:$expected") { throw "Uploaded asset checksum does not match: $($asset.Name)" }
+              Start-Sleep -Seconds 2
+            }
+            if (!$verified) { throw "Uploaded asset checksum or size does not match: $($asset.Name)" }
           }
-          gh release edit $tag --draft=false --latest
+          if (@($draft.assets).Count -ne $assets.Count) { throw 'Unexpected extra assets in draft' }
+          $json = gh api --method PATCH "$api/$id" -F draft=false -F prerelease=false -f make_latest=true
           if ($LASTEXITCODE -ne 0) { throw 'Stable release publication failed' }
+          $published = ConvertFrom-Json -InputObject ($json -join "`n")
+          if ($published.draft -or $published.prerelease -or $published.tag_name -cne $tag -or [long]$published.id -ne $id) { throw 'Stable publication response did not match the verified draft' }
           Write-Host "Published $title (build $tag). Installed Velocity browsers can now discover this update."
