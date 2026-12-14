@@ -66,9 +66,11 @@ jobs:
           node tests/media-guard.test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Media guard tests failed' }
           node tests/start-page-artwork.test.cjs
-          node tests/math-solver.test.cjs
-          node tests/beancat-login.test.cjs
           if ($LASTEXITCODE -ne 0) { throw 'Artwork tests failed' }
+          node tests/math-solver.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'Maths solver tests failed' }
+          node tests/beancat-login.test.cjs
+          if ($LASTEXITCODE -ne 0) { throw 'BeanCat and login tests failed' }
       - name: Build standalone executable
         shell: pwsh
         run: ./BUILD-RELEASE.ps1
