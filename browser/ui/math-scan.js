@@ -63,7 +63,22 @@
  for(let i=0;i+1<contextLines.length;i++){if(/^(?:calculate|evaluate|work out|find the value of|solve|simplify)\s*[:?]?\s*$/i.test(contextLines[i]))add(contextLines[i]+' '+contextLines[i+1]);}
  const context=contextLines.join('\n').slice(0,12000);
  const selected=String(getSelection()||'').trim().slice(0,500);
- const result={context,candidates,selected,visualOnly,truncated};
+ // Fingerprint the question, not input values. Include active question markers and
+ // visible visual structure to differentiate repeated prompts such as "Find x".
+ const markers=Array.from(root.querySelectorAll('[aria-current="step"],[aria-current="page"],[aria-selected="true"],[data-state="active"]')).slice(0,24).map(n=>String(n.innerText||n.getAttribute('aria-label')||'').slice(0,60));
+ const visuals=Array.from(root.querySelectorAll('svg,img,canvas')).filter(rendered).slice(0,30).map(n=>{
+  if(n.localName==='svg')return (n.getAttribute('viewBox')||'')+Array.from(n.querySelectorAll('path,line,rect,circle,polygon,text')).slice(0,60).map(x=>[x.localName,x.getAttribute('d'),x.getAttribute('points'),x.getAttribute('x'),x.getAttribute('y'),x.getAttribute('x1'),x.getAttribute('y1'),x.getAttribute('x2'),x.getAttribute('y2'),x.getAttribute('cx'),x.getAttribute('cy'),x.getAttribute('r'),x.textContent].join(':')).join('|').slice(0,3000);
+  if(n.localName==='img')return String(n.currentSrc||n.getAttribute('src')||'').slice(0,500);
+  // Canvas pixels are not read here; the screenshot is the source of visual information.
+  return 'canvas:'+n.width+'x'+n.height;
+ });
+ const questionLines=context.split('\n').filter(line=>!/^\d[\d, ]*\s*XP$/i.test(line.trim()));
+ const instructionIndex=questionLines.findIndex(line=>/^calculator (?:not )?allowed$/i.test(line.trim()));
+ const questionText=(instructionIndex>=0?questionLines.slice(instructionIndex+1):questionLines).join('\n');
+ const signature=JSON.stringify([questionText,markers,visuals]);
+ let hash=2166136261;for(let i=0;i<signature.length;i++){hash=Math.imul(hash^signature.charCodeAt(i),16777619);}
+ const pageKey=(hash>>>0).toString(16).padStart(8,'0');
+ const result={context,candidates,selected,visualOnly,truncated,pageKey};
  // Keep the IPC payload safely below its 32 KiB limit even for Unicode.
  const bytes=()=>new TextEncoder().encode(JSON.stringify(result)).length;
  while(bytes()>22000&&result.candidates.length){result.candidates.pop();result.truncated=true;}

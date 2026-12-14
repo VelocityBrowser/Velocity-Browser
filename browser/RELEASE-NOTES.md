@@ -1,6 +1,7 @@
-# Velocity v0.1.10
+# Velocity v0.1.11
 
-- Added direct number-line inequality explanations and a drawn number-line preview for supported single-variable inequalities.
-- Added opt-in local AI question analysis via Ollama and Gemma 3 (4B or 12B). Uses editable recognised question text or a user-selected screenshot, not automatic screen capture. No API key or cloud endpoint is configured by Velocity.
-- AI output is marked as generated and may be wrong. A downloaded local model and running Ollama service are required. The native request runs off the UI thread with a single-job budget and timeout.
-- No credentials or automatic answer submission. Screenshot selection is explicit; users should crop personal details. Windows and actual local model inference need testing.
+- Added opt-in automatic maths question analysis with a start/stop control. Built-in supported answers are produced first; unfamiliar questions use local Gemma AI with an in-memory WebView2 screenshot and recognised text, without choosing a file each time.
+- Added automatic question fingerprinting, stale-result rejection, bounded inference, retry feedback and a two-minute local model keep-alive.
+- Optional numeric answer filling only for one explicitly labelled empty input on the same recognised question. Never overwrites an existing answer, clicks submit/next, enters credentials or attempts custom drawing widgets.
+- Screenshot capture covers the active WebView viewport; rendered text analysis covers the question page. AI requires Ollama and a downloaded Gemma 3 model. Model answers can be incorrect, and unchanged canvas-only diagrams may require Retry. No cloud endpoint is configured by Velocity.
+- Windows compilation, actual model inference and live authenticated site controls require verification before claiming reliable operation.

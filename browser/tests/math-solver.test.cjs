@@ -52,3 +52,35 @@ for(const [q,b,closed,right] of inequalities){
 }
 assert.equal(vm.runInContext('solveNumberLine("Draw the inequality x + 1 > 2 on a number line.")',ctx),null);
 console.log('Number-line convention checks passed.');
+
+const fillSrc=fs.readFileSync(path.join(__dirname,'../ui/math-fill.js'),'utf8');
+function fillHarness({fields=1,key='a1',answer='42',password=false,existing='',host='maths.sparx-learning.com'}={}){
+ class FakeInput{
+  constructor(){this._value=existing;this.type='text';this.labels=[];this.readOnly=false;this.disabled=false;this.events=[];}
+  get value(){return this._value;}set value(v){this._value=v;}
+  getAttribute(k){return k==='aria-label'?'Your answer':null;}
+  getClientRects(){return [1];}closest(){return null;}dispatchEvent(e){this.events.push(e.type);}
+ }
+ const inputs=Array.from({length:fields},()=>new FakeInput());
+ const root={querySelectorAll:()=>inputs};
+ const env={location:{protocol:'https:',hostname:host},document:{querySelector:s=>s.includes('password')?(password?{}:null):root,body:root},HTMLInputElement:FakeInput,getComputedStyle:()=>({visibility:'visible',display:'block'}),Event:class{constructor(type){this.type=type;}}};
+ const fn=vm.runInNewContext(fillSrc,env);const result=fn({pageKey:'a1'},key,answer);return {result,inputs};
+}
+let filled=fillHarness();assert.equal(filled.inputs[0].value,'42');assert.equal(filled.inputs[0].events.join(','),'input');
+for(const opts of [{fields:2},{key:'other'},{password:true},{answer:'UNKNOWN'},{host:'example.com'}])assert(fillHarness(opts).inputs.every(x=>x.value===''));
+assert.equal(fillHarness({existing:'7'}).inputs[0].value,'7');
+console.log('Answer field safety checks passed.');
+
+const autoStart=html.indexOf('function mathNumeric('),autoEnd=html.indexOf('function mathAiPanel(',autoStart);
+const autoCode=html.slice(autoStart,autoEnd);
+const fake=new Function('const window={};let mathAuto=true,mathContext={id:1},quickMode="math",mathPageKey="abcd1234",mathStableScans=2,mathAiRunning=false,mathAiAt=0,mathAiDone="",mathAiSource="",mathVisualOnly=true,mathCurrentMatches=[],mathFillStatus="",mathFillRequest=0,mathAiRequest=0,mathAiKey="";const calls=[];const nodes={"easy":{classList:{contains:()=>false}},"math-ai-text":{value:""},"math-ai-model":{value:"gemma3:4b"},"math-ai-output":{textContent:""},"math-auto-fill":{checked:true},"math-auto":{textContent:""}};const $=id=>nodes[id];const active=()=>({id:1,url:"https://maths.sparx-learning.com/student"});const isMathSite=()=>true;const send=(cmd,args)=>calls.push({cmd,args});const reportOverlay=()=>{};'+autoCode+';return {maybeAutoMath,calls,window,nodes,change:()=>{mathPageKey="abcd1235";mathAiDone="";mathAiRunning=false;mathAiRequest++;},unstable:()=>mathStableScans=1,stable:()=>mathStableScans=2};')();
+fake.unstable();fake.maybeAutoMath();assert.equal(fake.calls.length,0);
+fake.stable();fake.maybeAutoMath();assert.equal(fake.calls.length,1);assert.equal(fake.calls[0].args.capture,true);
+fake.maybeAutoMath();assert.equal(fake.calls.length,1);
+const request=fake.calls[0].args.request;
+fake.window.velocityMathAi(1,request,{answer:'ANSWER: 42\nWorking: 6 x 7'});
+assert.equal(fake.calls.length,2);assert.equal(fake.calls[1].cmd,'math_fill');assert.equal(fake.calls[1].args.answer,'42');
+fake.maybeAutoMath();assert.equal(fake.calls.length,2);
+fake.change();fake.window.velocityMathAi(1,request,{answer:'ANSWER: 99'});assert.equal(fake.calls.length,2);
+fake.maybeAutoMath();assert.equal(fake.calls.length,3);
+console.log('Automatic image-only analysis, duplicate-request and stale-result checks passed.');

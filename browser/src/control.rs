@@ -100,7 +100,7 @@ pub fn monitor(proxy: EventLoopProxy<Event>) {
 mod native {
     use super::*;
     use wry::{WebView, WebViewExtWindows, MemoryUsageLevel};
-    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, DownloadStartingEventHandler, BytesReceivedChangedEventHandler, StateChangedEventHandler, take_pwstr};
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, CapturePreviewCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, DownloadStartingEventHandler, BytesReceivedChangedEventHandler, StateChangedEventHandler, take_pwstr};
     use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
     pub fn install(v:&WebView, filter:Filter)->windows::core::Result<()> { unsafe {
         let web=v.webview(); let env=v.environment();
@@ -176,6 +176,31 @@ mod native {
         if let Some(op)=op{match action{"pause"=>{let _=op.Pause();},"resume"=>{let _=op.Resume();},"cancel"=>{let _=op.Cancel();},_=>{}}}
     }}
     pub fn downloads(v:&WebView)->windows::core::Result<()> {unsafe{v.webview().cast::<ICoreWebView2_9>()?.OpenDefaultDownloadDialog()}}
+    // Capture the active WebView viewport, not the desktop or other browser tabs.
+    pub fn capture_page(v:&WebView,done:impl FnOnce(Result<Vec<u8>,String>)+'static)->windows::core::Result<()> {unsafe{
+        use windows::Win32::System::Com::{StructuredStorage::CreateStreamOnHGlobal,STREAM_SEEK_SET};
+        let stream=CreateStreamOnHGlobal(Default::default(),true)?;
+        let reader=stream.clone();
+        let handler=CapturePreviewCompletedHandler::create(Box::new(move |status|{
+            let result=(||->Result<Vec<u8>,String>{
+                status.map_err(|e|format!("Screenshot failed: {e}"))?;
+                reader.Seek(0,STREAM_SEEK_SET,None).map_err(|e|e.to_string())?;
+                let mut bytes=Vec::new();let mut chunk=[0u8;32768];
+                loop {
+                    let mut size=0u32;
+                    reader.Read(chunk.as_mut_ptr().cast(),chunk.len() as u32,Some(&mut size)).ok().map_err(|e|e.to_string())?;
+                    if size as usize>chunk.len(){return Err("Invalid screenshot stream.".into());}
+                    bytes.extend_from_slice(&chunk[..size as usize]);
+                    if bytes.len()>20*1024*1024{return Err("Screenshot exceeds 20 MB.".into());}
+                    if size==0{break;}
+                }
+                if !bytes.starts_with(b"\x89PNG\r\n\x1a\n"){return Err("No valid screenshot returned by WebView2.".into());}
+                Ok(bytes)
+            })();
+            done(result);Ok(())
+        }));
+        v.webview().CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,&stream,&handler)
+    }}
     fn fetch_favicon(core:&ICoreWebView2,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{
         let mut raw=PWSTR::null();core.Source(&mut raw)?;
         let source=take_pwstr(raw);
@@ -296,3 +321,6 @@ mod youtube_saver_tests {
 }
 
 #[cfg(test)]mod ultra_tests{use super::*;#[test]fn ultra_is_opt_in_and_never_resets_never_sleep(){let mut c=Control::default();assert!(!c.ultra);assert!(!c.discard_due(Duration::from_secs(20),false));c.ultra=true;assert!(c.discard_due(Duration::from_secs(20),false));c.sleep_minutes=0;assert!(!c.discard_due(Duration::from_secs(500),true));assert!(!c.youtube_due(Duration::from_secs(500),true));}}
+
+#[cfg(not(windows))]
+pub fn capture_page(_: &wry::WebView,done:impl FnOnce(Result<Vec<u8>,String>)+'static)->Result<(), &'static str>{done(Err("Page capture is available on Windows.".into()));Ok(())}
