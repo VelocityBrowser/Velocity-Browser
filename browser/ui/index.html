@@ -207,8 +207,8 @@ function analyseMathPage(context,items,selected=''){
  return {matches,note:prose&&!matches.length?'The full word problem was recognised, but this problem type is not supported reliably. Partial numbers are not answers.':''};
 }
 function isMathSite(url){try{const u=new URL(url),h=u.hostname;return u.protocol==='https:'&&(h==='maths.sparx-learning.com'||h==='sparxmaths.uk'||h.endsWith('.sparxmaths.uk'));}catch{return false;}}
-let mathTimer=null,mathRequest=0,mathContext=null,mathPendingAt=0,mathLast='',mathAiRequest=0,mathAiKey='',mathAiRunning=false,mathAiSource='';
-function stopMathScan(){mathAiRequest++;mathAiRunning=false;mathAiKey='';mathAiSource='';clearInterval(mathTimer);mathTimer=null;mathContext=null;mathPendingAt=0;mathRequest++;}
+let mathTimer=null,mathRequest=0,mathContext=null,mathPendingAt=0,mathLast='',mathAiRequest=0,mathAiKey='',mathAiRunning=false,mathAiSource='',mathAuto=false,mathPageKey='',mathAiDone='',mathAiAt=0,mathFillRequest=0,mathFillStatus='',mathCurrentMatches=[];
+function stopMathScan(){mathAuto=false;mathPageKey='';mathAiDone='';mathAiAt=0;mathCurrentMatches=[];mathFillRequest++;mathFillStatus='';mathAiRequest++;mathAiRunning=false;mathAiKey='';mathAiSource='';clearInterval(mathTimer);mathTimer=null;mathContext=null;mathPendingAt=0;mathRequest++;}
 function askMathScan(force=false){
  if(!mathContext||quickMode!=='math'||$('easy').classList.contains('hidden')||S.panel||active()?.id!==mathContext.id||active()?.url!==mathContext.url){stopMathScan();return;}
  if(!isMathSite(mathContext.url))return;
@@ -222,16 +222,20 @@ window.velocityMathScan=(id,request,data)=>{
  const context=typeof data?.context==='string'?data.context.slice(0,12000):'';
  const selected=typeof data?.selected==='string'?data.selected.trim().slice(0,500):'';
  const items=[...new Set([...(selected?[selected]:[]),...raw])];
- const key=JSON.stringify([items,context,data?.visualOnly]);if(key===mathLast)return;mathLast=key;
+ const pageKey=typeof data?.pageKey==='string'&&/^[0-9a-f]{8}$/.test(data.pageKey)?data.pageKey:'';
+ const key=JSON.stringify([items,context,data?.visualOnly,pageKey]);
+ if(key===mathLast){maybeAutoMath();return;}mathLast=key;
+ if(pageKey!==mathPageKey){mathPageKey=pageKey;mathAiDone='';mathFillRequest++;mathFillStatus='';mathAiRequest++;mathAiRunning=false;mathAiAt=0;if($('math-ai-output'))$('math-ai-output').textContent='';}
+
  const relevant=context.split(/\n+/).map(x=>x.trim()).filter(Boolean);
  const first=relevant.findIndex(x=>/^(?:calculator (?:not )?allowed)$/i.test(x));
  const source=selected|| (first>=0?relevant.slice(first+1).join('\n'):relevant.filter(x=>/^(?:draw|show|represent|plot|calculate|evaluate|work out|find|solve|what|how|simplify|increase|decrease)\b/i.test(x)).join('\n'))||items.join('\n');
  if(source!==mathAiSource){
-  mathAiSource=source;mathAiRequest++;mathAiRunning=false;mathAiKey='';
+  mathAiSource=source;mathAiRequest++;mathAiRunning=false;mathAiKey='';mathAiDone='';mathAiAt=0;
   if($('math-ai-text'))$('math-ai-text').value=source.slice(0,5000);
   if($('math-ai-output'))$('math-ai-output').textContent='';
  }
- const {matches,note}=analyseMathPage(context,items,selected);
+ const {matches,note}=analyseMathPage(context,items,selected);mathCurrentMatches=matches;
  question.textContent='Page analysis'+(data?.truncated?' (length limit reached)':'')+' — '+matches.length+' supported calculation'+(matches.length===1?'':'s')+' found';
  result.replaceChildren();
  const details=el('details');const heading=el('summary','','Recognised page text');details.append(heading);
@@ -248,7 +252,7 @@ window.velocityMathScan=(id,request,data)=>{
  }
  if(data?.visualOnly)result.append(el('p','easy-note','This page also contains graphics or canvas content. These are not interpreted as images by the local solver.'));
  if(!note&&matches.length&&items.length>matches.length)result.append(el('p','easy-note','Other page text may be instructions or unsupported questions; check that the recognised expression matches your question.'));
- reportOverlay();
+ reportOverlay();maybeAutoMath();
 };
 function drawMathNumberLine({boundary,closed,right}){
  const wrap=el('div');const ns='http://www.w3.org/2000/svg';
@@ -261,31 +265,80 @@ function drawMathNumberLine({boundary,closed,right}){
  add('circle',{cx:140,cy:29,r:6,fill:closed?'var(--accent)':'var(--panel)',stroke:'var(--accent)','stroke-width':3});
  wrap.append(svg);return wrap;
 }
-function requestMathAi(image){
+function mathNumeric(answer){
+ const text=String(answer||'').trim();
+ return /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:\/[1-9]\d*)?$/.test(text)&&text.length<=80?text:'';
+}
+function maybeFillMath(answer){
+ const field=$('math-auto-fill');const value=mathNumeric(answer);
+ if(!mathAuto||!field?.checked||!mathPageKey||!value||mathFillStatus===mathPageKey)return;
+ mathFillStatus=mathPageKey;
+ send('math_fill',{request:++mathFillRequest,page_key:mathPageKey,answer:value});
+}
+window.velocityMathFilled=(id,request,message)=>{
+ if(!mathContext||id!==mathContext.id||request!==mathFillRequest||!mathAuto)return;
+ const out=$('math-fill-output');if(out)out.textContent=message;reportOverlay();
+};
+function maybeAutoMath(){
+ if(!mathAuto||!mathContext||quickMode!=='math'||$('easy').classList.contains('hidden')||!mathPageKey)return;
+ if(mathAiRunning){
+  if(Date.now()-mathAiAt<190000)return;
+  mathAiRunning=false;mathAiRequest++;mathAiDone=mathPageKey;
+  $('math-ai-output').textContent='Analysis timed out. Check the local model and press Retry.';
+  return;
+ }
+ if(mathAiDone===mathPageKey)return;
+ if(mathCurrentMatches.length===1){
+  mathAiDone=mathPageKey;maybeFillMath(mathCurrentMatches[0].value.answer);
+  $('math-ai-output').textContent='Solved by the built-in engine. Waiting for the next question.';
+  return;
+ }
+ if(!mathAiSource.trim()&&!$('math-ai-text').value.trim())return;
+ requestMathAi(false,true);
+}
+function requestMathAi(image,capture=false){
  if(!mathContext||mathAiRunning||active()?.id!==mathContext.id||!isMathSite(active()?.url))return;
- const text=$('math-ai-text').value.slice(0,5000),model=$('math-ai-model').value;
- if(!image&&!text.trim()){$('math-ai-output').textContent='Enter the question or choose a cropped screenshot.';return;}
- mathAiRunning=true;mathAiKey=mathAiSource;const request=++mathAiRequest;
- $('math-ai-output').textContent=image?'Choose a cropped screenshot, then the local model will analyse it.':'Local AI is analysing the question…';
- send('math_ai',{request,text,model,image});reportOverlay();
+ const text=$('math-ai-text').value.slice(0,3500),model=$('math-ai-model').value;
+ if(!image&&!capture&&!text.trim()){$('math-ai-output').textContent='Enter the question or capture the page.';return;}
+ mathAiRunning=true;mathAiAt=Date.now();mathAiKey=mathPageKey;mathAiDone=mathPageKey;
+ const request=++mathAiRequest;
+ $('math-ai-output').textContent=capture?'Capturing the active page and analysing it with local AI…':image?'Choose a cropped screenshot.':'Local AI is analysing the question…';
+ send('math_ai',{request,text,model,image,capture});reportOverlay();
 }
 window.velocityMathAi=(id,request,data)=>{
- if(!mathContext||id!==mathContext.id||request!==mathAiRequest||mathAiKey!==mathAiSource||quickMode!=='math'||$('easy').classList.contains('hidden'))return;
+ if(!mathContext||id!==mathContext.id||request!==mathAiRequest||mathAiKey!==mathPageKey||quickMode!=='math'||$('easy').classList.contains('hidden'))return;
  mathAiRunning=false;const out=$('math-ai-output');if(!out)return;
- out.textContent=data?.error||('AI-generated explanation (verify the result):\n\n'+(data?.answer||'No answer returned.'));
+ if(data?.error){
+  out.textContent=data.error;
+  // A changed question may race with a previous inference; allow a delayed retry, not a request storm.
+  if(/already running/i.test(data.error)){setTimeout(()=>{if(mathAuto&&request===mathAiRequest){mathAiDone='';maybeAutoMath();}},5000);}
+  else if(mathAuto){mathAuto=false;const toggle=$('math-auto');if(toggle)toggle.textContent='Start auto solver';}
+ }else{
+  out.textContent='AI-generated answer (verify before submission):\n\n'+(data?.answer||'No answer returned.');
+  const final=String(data?.answer||'').match(/^\s*ANSWER:\s*([^\r\n]+)\s*$/im);
+  if(final)maybeFillMath(final[1]);
+ }
  reportOverlay();
 };
 function mathAiPanel(){
- const panel=el('details');panel.open=true;panel.append(el('summary','','AI question analysis (optional)'));
- panel.append(el('p','easy-note','Requires Ollama running on this PC and a downloaded Gemma 3 model. Only the text below and an image you explicitly choose are sent to the local model. Check for personal details before starting.'));
- const field=el('textarea');field.id='math-ai-text';field.rows=4;field.maxLength=5000;field.placeholder='Recognised question text appears here. Edit it if needed.';field.style.cssText='width:100%;resize:vertical;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:6px';
- const model=el('select');model.id='math-ai-model';for(const [v,label] of [['gemma3:4b','Gemma 3 4B (smaller)'],['gemma3:12b','Gemma 3 12B (larger)']]){const option=el('option','',label);option.value=v;model.append(option);}
+ const panel=el('div','easy-group');panel.append(el('strong','','Auto solver'));
+ panel.append(el('p','easy-note','Start once to automatically analyse each new recognised question. Unsupported questions use an in-memory screenshot of the active browser viewport and the recognised text. Ollama runs on this PC; page data is not sent to a cloud service by Velocity.'));
+ const field=el('textarea');field.id='math-ai-text';field.rows=3;field.maxLength=3500;field.placeholder='Recognised question text appears here.';field.style.cssText='width:100%;resize:vertical;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:6px';
+ const model=el('select');model.id='math-ai-model';for(const [v,label] of [['gemma3:4b','Gemma 3 4B'],['gemma3:12b','Gemma 3 12B']]){const option=el('option','',label);option.value=v;model.append(option);}
  const output=el('div','easy-note');output.id='math-ai-output';output.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;padding:8px 0';
- panel.append(field,model,btn('Analyse with local AI',()=>requestMathAi(false),'primary'),btn('Choose question screenshot',()=>requestMathAi(true),'secondary'),el('p','easy-note','Setup: install Ollama, then run ollama pull gemma3:4b in Command Prompt.'),output);return panel;
+ const fill=el('input');fill.type='checkbox';fill.id='math-auto-fill';const label=el('label');label.append(fill,document.createTextNode(' Fill clearly labelled empty numeric answer fields (never submit)'));
+ const fillOutput=el('div','easy-note');fillOutput.id='math-fill-output';
+ const auto=btn('Start auto solver',()=>{
+  if(mathAuto){mathAuto=false;mathAiRequest++;mathAiRunning=false;mathAiDone='';auto.textContent='Start auto solver';output.textContent='Stopped. Existing local inference may finish but its result is ignored.';return;}
+  mathAuto=true;mathAiDone='';mathFillStatus='';auto.textContent='Stop auto solver';output.textContent='Watching for a question…';maybeAutoMath();
+ },'primary');auto.id='math-auto';
+ const retry=btn('Capture page / retry',()=>{mathAiDone='';requestMathAi(false,true);},'secondary');
+ panel.append(model,auto,label,retry,field,btn('Analyse text only',()=>requestMathAi(false,false),'secondary'),btn('Choose screenshot instead',()=>requestMathAi(true,false),'secondary'),output,fillOutput,el('p','easy-note','One-time setup: install and open Ollama, then run ollama pull gemma3:4b. A model is still required for AI analysis. Drawings, custom widgets and submission remain manual.'));
+ return panel;
 }
 function openMathHelper(){
  stopMathScan();closeMainMenu(false);hideBox();const p=$('easy');quickMode='math';p.replaceChildren();const head=el('div','easy-head','MATHS PAGE SOLVER');head.append(btn('×',closeEasy,'tool'));p.append(head);
- const hint=el('p','easy-note','Analyses the rendered question page, including formatted maths and surrounding text, before displaying supported answers. The built-in solver works locally. Optional local AI can explain unfamiliar questions and selected screenshots; no answers are submitted.');
+ const hint=el('p','easy-note','Automatically recognises questions. Start the auto solver to use local vision AI for unfamiliar questions and optionally fill supported answer fields.');
  const question=el('div','easy-note','Analysing the page…');question.id='math-question';question.style.whiteSpace='pre-wrap';
  const result=el('div');result.id='math-result';result.style.cssText='white-space:pre-wrap;line-height:1.6;padding:10px 0;overflow-wrap:anywhere';
  p.append(hint,question,result,btn('Scan again',()=>{mathLast='';askMathScan(true);},'primary'),mathAiPanel());p.classList.remove('hidden');reportOverlay();

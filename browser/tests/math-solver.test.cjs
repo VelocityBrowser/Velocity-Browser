@@ -52,3 +52,21 @@ for(const [q,b,closed,right] of inequalities){
 }
 assert.equal(vm.runInContext('solveNumberLine("Draw the inequality x + 1 > 2 on a number line.")',ctx),null);
 console.log('Number-line convention checks passed.');
+
+const fillSrc=fs.readFileSync(path.join(__dirname,'../ui/math-fill.js'),'utf8');
+function fillHarness({fields=1,key='a1',answer='42',password=false,existing='',host='maths.sparx-learning.com'}={}){
+ class FakeInput{
+  constructor(){this._value=existing;this.type='text';this.labels=[];this.readOnly=false;this.disabled=false;this.events=[];}
+  get value(){return this._value;}set value(v){this._value=v;}
+  getAttribute(k){return k==='aria-label'?'Your answer':null;}
+  getClientRects(){return [1];}closest(){return null;}dispatchEvent(e){this.events.push(e.type);}
+ }
+ const inputs=Array.from({length:fields},()=>new FakeInput());
+ const root={querySelectorAll:()=>inputs};
+ const env={location:{protocol:'https:',hostname:host},document:{querySelector:s=>s.includes('password')?(password?{}:null):root,body:root},HTMLInputElement:FakeInput,getComputedStyle:()=>({visibility:'visible',display:'block'}),Event:class{constructor(type){this.type=type;}}};
+ const fn=vm.runInNewContext(fillSrc,env);const result=fn({pageKey:'a1'},key,answer);return {result,inputs};
+}
+let filled=fillHarness();assert.equal(filled.inputs[0].value,'42');assert.equal(filled.inputs[0].events.join(','),'input');
+for(const opts of [{fields:2},{key:'other'},{password:true},{answer:'UNKNOWN'},{host:'example.com'}])assert(fillHarness(opts).inputs.every(x=>x.value===''));
+assert.equal(fillHarness({existing:'7'}).inputs[0].value,'7');
+console.log('Answer field safety checks passed.');
