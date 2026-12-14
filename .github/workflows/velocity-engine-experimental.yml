@@ -1,0 +1,74 @@
+name: Velocity Engine experimental Windows build
+on:
+  push:
+    branches: [experimental/velocity-engine]
+    paths:
+      - 'engine/**'
+      - 'browser/assets/velocity.ico'
+      - '.github/workflows/velocity-engine-experimental.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: velocity-engine-experimental
+  cancel-in-progress: true
+jobs:
+  build-engine:
+    if: github.ref == 'refs/heads/experimental/velocity-engine'
+    runs-on: windows-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.11'
+      - uses: astral-sh/setup-uv@v8.1.0
+        with:
+          version: '0.11.16'
+      - uses: KyleMayes/install-llvm-action@v2
+        with:
+          version: '20.1'
+          directory: ${{ runner.temp }}/llvm
+      - name: Prepare pinned Servo sources
+        shell: powershell
+        run: |
+          $work = Join-Path $env:RUNNER_TEMP 'velocity-engine'
+          .\engine\BUILD-ENGINE.ps1 -PrepareOnly -WorkDirectory $work
+          "ENGINE_WORK=$work" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "LIBCLANG_PATH=$(Join-Path $env:LLVM_PATH 'bin')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Install Windows packaging tools
+        shell: powershell
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          Install-Module -Name Microsoft.WinGet.Client -Repository PSGallery -Force
+          Repair-WinGetPackageManager -Latest -Force -AllUsers
+          winget install --silent --exact WiXToolset.WiXCLI --version 7.0.0.0 --accept-source-agreements --accept-package-agreements
+          if ($LASTEXITCODE -ne 0) { throw 'WiX installation failed' }
+          $wixBin = [Environment]::GetEnvironmentVariable('WIX7', 'Machine')
+          if (!$wixBin) { throw 'WiX installation directory missing' }
+          $wixBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Bootstrap Servo dependencies
+        shell: powershell
+        run: |
+          $lock = Get-Content engine/servo.lock.json -Raw | ConvertFrom-Json
+          Push-Location (Join-Path $env:ENGINE_WORK "servo-$($lock.tag)")
+          try {
+            Set-Content -Path NuGet.config -Encoding ascii -Value '<?xml version="1.0" encoding="utf-8"?><configuration><packageSources><clear /><add key="nuget.org" value="https://api.nuget.org/v3/index.json" /></packageSources></configuration>'
+            .\mach fetch
+            if ($LASTEXITCODE -ne 0) { throw 'Servo fetch failed' }
+            .\mach bootstrap-gstreamer
+            if ($LASTEXITCODE -ne 0) { throw 'GStreamer bootstrap failed' }
+          } finally { Pop-Location }
+      - name: Build and package independent experimental engine
+        shell: powershell
+        run: .\engine\BUILD-ENGINE.ps1 -SkipBootstrap -WorkDirectory $env:ENGINE_WORK
+      - name: Upload experimental artifact only
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velocity-Engine-Experimental-Windows-x64
+          path: engine/dist/Velocity-Engine-Experimental-Windows-x64.zip
+          if-no-files-found: error
+          retention-days: 7
