@@ -159,7 +159,7 @@ mod youtube_saver_tests {
     use super::*;
     #[test] fn legacy_defaults_and_timing() {
         let mut c:Control=serde_json::from_str("{}").unwrap();
-        assert!(c.youtube_saver);assert!(!c.youtube_pause_background);
+        assert!(c.youtube_saver);assert!(!c.youtube_pause_background);c.youtube_pause_background=true;c.normalize();assert!(!c.youtube_pause_background);
         assert!(!c.youtube_due(Duration::from_secs(19),false));
         assert!(c.youtube_due(Duration::from_secs(20),false));
         assert!(c.youtube_due(Duration::from_secs(10),true));
