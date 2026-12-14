@@ -10,6 +10,9 @@ permissions:
 jobs:
   build:
     runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: browser
     env:
       VELOCITY_RELEASE_REPO: ${{ github.repository }}
     steps:
@@ -27,6 +30,7 @@ jobs:
       - name: Restore Rust build cache
         uses: Swatinem/rust-cache@v2
         with:
+          workspaces: browser -> target
           prefix-key: velocity-windows-v1
           shared-key: x64-release
           cache-bin: false
@@ -62,7 +66,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: Velocity-Windows-Executable
-          path: dist/Velocity.exe
+          path: browser/dist/Velocity.exe
           if-no-files-found: error
   prepare-release:
     needs: build
@@ -138,12 +142,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $v = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))"').Groups[1].Value
+          $v = [regex]::Match((Get-Content browser/Cargo.toml -Raw), '(?m)^version\s*=\s*"((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))"').Groups[1].Value
           if (!$v) { throw 'Missing or invalid release version' }
           $tag = "v$v"
-          $public = (Get-Content PUBLIC-VERSION -Raw).Trim()
+          $public = (Get-Content browser/PUBLIC-VERSION -Raw).Trim()
           if ($public -cnotmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)(\.(0|[1-9]\d*))?$') { throw 'Invalid public version' }
-          if (!(Select-String -Path RELEASE-NOTES.md -Pattern "^# Velocity v$([regex]::Escape($public))$" -Quiet)) { throw 'Release notes do not match PUBLIC-VERSION' }
+          if (!(Select-String -Path browser/RELEASE-NOTES.md -Pattern "^# Velocity v$([regex]::Escape($public))$" -Quiet)) { throw 'Release notes do not match PUBLIC-VERSION' }
           $title = "Velocity v$public"
           $json = gh release list --limit 1000 --json tagName,isDraft,isPrerelease
           if ($LASTEXITCODE -ne 0) { throw 'Could not query existing releases' }
@@ -175,7 +179,7 @@ jobs:
             if ($asset.Length -le 0 -or $asset.Length -gt 150MB) { throw "Invalid update asset size: $($asset.Name)" }
           }
           # Publish only the standalone executable. Older releases retain their original assets.
-          gh release create $tag $assets[0].FullName --target $env:GITHUB_SHA --draft --title $title --notes-file RELEASE-NOTES.md
+          gh release create $tag $assets[0].FullName --target $env:GITHUB_SHA --draft --title $title --notes-file browser/RELEASE-NOTES.md
           if ($LASTEXITCODE -ne 0) { throw 'Release asset upload failed' }
           $pagesJson = gh api --paginate --slurp "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
           if ($LASTEXITCODE -ne 0) { throw 'Could not retrieve uploaded asset checksums' }

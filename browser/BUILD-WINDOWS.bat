@@ -12,7 +12,7 @@ cargo build --release > build.log 2>&1
 set "BUILD_RESULT=%ERRORLEVEL%"
 type build.log
 if not "%BUILD_RESULT%"=="0" (
- echo Build failed. Check build.log and see README.md for prerequisites.
+ echo Build failed. Check build.log and see PUBLISHING.md for prerequisites.
  pause
  exit /b 1
 )
