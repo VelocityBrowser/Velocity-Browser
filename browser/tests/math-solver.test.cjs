@@ -1,6 +1,6 @@
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
-const src=html.slice(html.indexOf('function solveMathExpression('),html.indexOf('function isMathSite('));
+const src=html.slice(html.indexOf('function normalizeMathText('),html.indexOf('function isMathSite('));
 const ctx=vm.createContext({});vm.runInContext(src,ctx);
 for(const [q,answer] of [['Calculate (3/4+1/2)*8','10'],['What is 15% of 80?','12'],['Increase 200 by 15%','230'],['Decrease 90 by 10%','81'],['25 as a percentage of 80','31.25%'],['Solve 3x + 5 = 20','x = 5'],['Solve -x + 5 = 20','x = -15'],['Evaluate 2^3^2','512']]){
  assert.equal(vm.runInContext('solvePageQuestion('+JSON.stringify(q)+').answer',ctx),answer,q);
@@ -13,4 +13,21 @@ assert(!html.includes("['Sparx Maths','https://maths.sparx-learning.com/']"));
 for(const [q,answer] of [['Calculate 6 multiplied by 7','42'],['Evaluate 5²','25'],['What is 36 divided by 4?','9']])assert.equal(vm.runInContext('solvePageQuestion('+JSON.stringify(q)+').answer',ctx),answer,q);
 for(const id of ['pin','download-status','extension','pinned-extensions','vault','chatgpt'])assert(html.includes('.toolbar #'+id));
 for(const id of ['reader-toggle','privacy','star','saved','performance','settings'])assert(html.includes('id="'+id+'"'));
-console.log('Page maths solver and toolbar checks passed.');
+for(const [q,answer] of [['Calculate 𝟛 × 𝟜','12'],['Evaluate 2⁵','32'],['Calculate ½ + ¼','0.75'],['Calculate 2½ + 1½','4'],['Evaluate 3⋅4','12'],['Solve for x: 𝑥 + 5 = 12','x = 7'],['Calculate 1⁄4 + 1⁄4','0.5']])assert.equal(vm.runInContext('solvePageQuestion('+JSON.stringify(q)+').answer',ctx),answer,q);
+console.log('Page maths solver, formatted notation and toolbar checks passed.');
+
+// Synthetic rendered page: formatted fractions, separated instructions, and
+// surrounding text should survive one full scan without reading controls.
+function element(tag,children=[],label=''){
+ const n={nodeType:1,localName:tag,childNodes:children,children:children.filter(c=>c.nodeType===1),get textContent(){return this.childNodes.map(c=>c.textContent||c.nodeValue||'').join('');},get innerText(){return this.textContent;},getClientRects:()=>[1],closest:()=>null,matches:()=>false,querySelector:()=>null,querySelectorAll:()=>[],getAttribute:()=>label||null};
+ return n;
+}
+const txt=nodeValue=>({nodeType:3,nodeValue,textContent:nodeValue});
+const frac=element('math',[element('mfrac',[element('mn',[txt('1')]),element('mn',[txt('2')])])]);
+const main=element('main',[element('p',[txt('Work out')]),element('p',[frac,txt(' + '),txt('¼')]),element('p',[txt('Calculate 𝟛 × 𝟜')]),element('p',[txt('Show your working.')])]);
+const sample=vm.runInNewContext(scan,{location:{hostname:'maths.sparx-learning.com',protocol:'https:'},document:{querySelector:s=>s.includes('password')?null:main,body:main},getSelection:()=>'',getComputedStyle:()=>({visibility:'visible',display:'block'}),TextEncoder});
+assert(sample.context.includes('Show your working.'));
+assert(sample.context.includes('(1)/(2)'));
+assert(sample.candidates.some(s=>s.includes('𝟛 × 𝟜')));
+assert(sample.candidates.some(s=>s.includes('(1)/(2) + ¼')));
+assert.equal(vm.runInContext('solvePageQuestion("Calculate 12½ + 1½").answer',ctx),'14');

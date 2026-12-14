@@ -1,6 +1,6 @@
-# Velocity v0.1.7
+# Velocity v0.1.8
 
-- Removed Pin, Downloads, Extensions, Saved Logins and ChatGPT from the top toolbar. Existing downloads remain available from the sidebar and Ctrl+J. Other toolbar controls are unchanged.
-- Temporarily hid extension toolbar shortcuts and extension menu/settings entry points; installed extension data is retained.
-- Improved local maths page scanning, support for text and MathML expressions, handling of encoded scan results, duplicate candidates, and scan timeout feedback. The solver now recognises more arithmetic notation.
-- Live authenticated Sparx question rendering and Windows runtime still require verification. Unsupported questions are not guessed, and answers are not submitted automatically.
+- Maths page analysis now collects rendered question-page text, including offscreen scrollable content, before displaying a local summary of supported calculations. Includes an expandable recognised-text section.
+- Improved Unicode mathematical digit and symbol normalization, superscripts, common fraction glyphs, semantic MathML, KaTeX and MathJax extraction, and SVG text labels.
+- Multiple recognised questions can be displayed with individual working rather than rejecting the entire scan. Scans are bounded and run only while the panel is open.
+- This is a local text and structured-maths analyser, not a vision AI or screenshot OCR engine. Canvas and image-only questions, unusual private-use font glyphs, and unsupported mathematical problems may remain unreadable. No automatic form submission or external AI upload.
