@@ -1,4 +1,10 @@
 fn main() {
+    // CI snapshots real site favicon PNGs. Local/offline builds use visited-site
+    // favicons when the optional snapshot is unavailable.
+    println!("cargo:rerun-if-changed=assets/site-icons.json");
+    let icons=std::fs::read_to_string("assets/site-icons.json").unwrap_or_else(|_|"{}".into());
+    let out=std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
+    std::fs::write(out.join("site-icons.json"),icons).expect("embed site favicon snapshot");
     println!("cargo:rerun-if-changed=PUBLIC-VERSION");
     let public=include_str!("PUBLIC-VERSION").trim();
     let pieces:Vec<_>=public.split('.').collect();
