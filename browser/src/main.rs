@@ -81,7 +81,7 @@ fn dial_values(title:&str,raw:&str,colour:&str)->Result<(String,String,String),S
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Disk { speed_dials: Option<Vec<SpeedDial>>, setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
+struct Disk { favicons:std::collections::HashMap<String,String>, speed_dials: Option<Vec<SpeedDial>>, setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
 struct Tab { audio:bool, last_audio:Option<Instant>, favicon:Option<String>, favicon_origin:Option<String>, zoom: u16, id: u64, data: SavedTab, view: Option<WebView>, generation: u64, loading: bool, back: bool, forward: bool, error: Option<String>, last_active: Instant, sleeping: bool, pending: bool, low: bool, last_probe: Option<Instant> }
 impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { audio:false,last_audio:None,favicon:None,favicon_origin:None,zoom: 100, id, data, view: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
@@ -171,6 +171,7 @@ impl App {
         // Upgrades from older versions must not be mistaken for new installations.
         if disk.setup_completed.is_none(){disk.setup_completed=Some(existing && !std::env::args_os().any(|arg|arg=="--setup-after-install"));}
         if disk.speed_dials.is_none(){disk.speed_dials=Some(default_dials());}
+        if disk.favicons.len()>100{disk.favicons.clear();}disk.favicons.retain(|key,val|key.len()<4096&&val.len()<12000&&val.starts_with("data:image/png;base64,"));
         disk.settings.control.normalize();
         disk.settings.cursor_glow_size=disk.settings.cursor_glow_size.clamp(40,240);
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
@@ -187,7 +188,7 @@ impl App {
         }
         app.panel=base_panel(&app.tabs[app.current()].data.url); app
     }
-    fn insert(&mut self, data: SavedTab) -> u64 { let id = self.next; self.next += 1; self.tabs.push(Tab::new(id,data)); id }
+    fn insert(&mut self, data: SavedTab) -> u64 { let id = self.next; self.next += 1; let mut tab=Tab::new(id,data);tab.favicon_origin=web_origin(&tab.data.url);tab.favicon=tab.favicon_origin.as_ref().and_then(|o|self.disk.favicons.get(o)).cloned();self.tabs.push(tab); id }
     fn index(&self, id: u64) -> Option<usize> { self.tabs.iter().position(|t| t.id == id) }
     fn current(&self) -> usize { self.index(self.active).unwrap_or(0) }
     fn rect(&self, page: bool) -> Rect {
@@ -410,7 +411,7 @@ impl App {
                 }
             }
         }
-        let data = serde_json::json!({"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"history_page":self.history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>(),"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_status":self.extension_status,"extension_busy":self.extension_busy,"logins":self.disk.logins,"update":{"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")}});
+        let data = serde_json::json!({"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"dial_favicons":self.disk.favicons,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"history_page":self.history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>(),"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_status":self.extension_status,"extension_busy":self.extension_busy,"logins":self.disk.logins,"update":{"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")}});
         if let Err(e) = c.evaluate_script(&format!("window.renderState && window.renderState({data});")) { startup_log(&self.dir, &format!("Interface update failed: {e}")); }
     }
     fn ensure(&mut self, i: usize) {
@@ -653,7 +654,7 @@ impl App {
                 if let Some(id)=existing{self.select(id);}else{self.new_tab("https://chatgpt.com/".into());}
             },
             Command::ChooseWallpaper=>{
-                if self.panel=="settings"||self.tabs[self.current()].data.url==HOME {
+                {
                     match artwork::choose(&self.dir,1920){Ok(Some(id))=>{self.disk.settings.wallpaper_image=Some(id);self.notice="Wallpaper saved.".into();},Ok(None)=>{},Err(e)=>self.notice=e}
                 }
             },
@@ -719,7 +720,7 @@ impl App {
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
             Command::Reopen=>{if let Some(d)=self.closed.pop_front(){if self.tabs.len()<200{let id=self.insert(d);self.select(id);}}},
             Command::Bookmark=>{let d=self.tabs[self.current()].data.clone();if allowed(&d.url){if let Some(i)=self.disk.bookmarks.iter().position(|b|b.url==d.url){self.disk.bookmarks.remove(i);self.notice="Bookmark removed".into();}else{self.disk.bookmarks.insert(0,Entry{url:d.url,title:d.title});self.notice="Bookmark saved".into();}}},
-            Command::RemoveBookmark{url}=>self.disk.bookmarks.retain(|b|b.url!=url), Command::ClearHistory=>{self.disk.history.clear();self.history_page=0;self.history_query.clear();},
+            Command::RemoveBookmark{url}=>self.disk.bookmarks.retain(|b|b.url!=url), Command::ClearHistory=>{self.disk.history.clear();self.disk.favicons.clear();self.history_page=0;self.history_query.clear();},
             Command::Panel{name}=>{if name=="settings"{self.open_settings();}else if ["history","bookmarks","performance","about","downloads"].contains(&name.as_str()){if self.panel==name{self.panel=base_panel(&self.tabs[self.current()].data.url);}else{if name=="history"{self.history_page=0;self.history_query.clear();}self.panel=name;}self.show(false);}else if name==""{self.panel=base_panel(&self.tabs[self.current()].data.url);self.show(false);}},
             Command::Sleep=>{let mut n=0;for t in &mut self.tabs{if t.id!=self.active && !self.detached.contains_key(&t.id) && !t.data.pinned && !t.audio && !recently_audible(t.last_audio) && t.view.as_ref().is_some_and(control::quiet) && !control::protected_site(&t.data.url) && t.view.take().is_some(){t.generation=0;t.loading=false;t.back=false;t.forward=false;t.sleeping=false;t.pending=false;t.low=false;n+=1;}}self.notice=format!("Unloaded {n} inactive tab(s)." );},
             Command::Pin{id}=>{if let Some(i)=self.index(id){self.tabs[i].data.pinned=!self.tabs[i].data.pinned;self.tabs.sort_by_key(|t|!t.data.pinned);self.apply_policy();}},
@@ -802,7 +803,7 @@ impl ApplicationHandler<Event> for App {
             if let Some(i)=self.index(id){let t=&mut self.tabs[i];
                 let origin=web_origin(&source);
                 if t.generation==generation&&origin.is_some()&&t.view.as_ref().and_then(|v|v.url().ok()).and_then(|u|web_origin(&u))==origin{
-                    if t.favicon!=icon||t.favicon_origin!=origin{t.favicon=icon;t.favicon_origin=origin;self.sync();}
+                    if let (Some(o),Some(data))=(&origin,&icon){if self.disk.favicons.len()>=100&&!self.disk.favicons.contains_key(o){if let Some(key)=self.disk.favicons.keys().next().cloned(){self.disk.favicons.remove(&key);}}self.disk.favicons.insert(o.clone(),data.clone());}if t.favicon!=icon||t.favicon_origin!=origin{t.favicon=icon;t.favicon_origin=origin;self.save();self.sync();}
                 }
             }
         },
@@ -969,3 +970,6 @@ mod branding_tests {
         assert!(!branded_html(SHELL).contains("__VELOCITY_LOGO_DATA__"));
     }
 }
+
+#[cfg(test)]
+mod media_customisation_tests {use super::*;#[test]fn old_profiles_keep_defaults(){let easy:Easy=serde_json::from_str("{}").unwrap();assert!(easy.home_brand&&easy.home_search&&easy.home_bookmarks);assert_eq!(easy.wallpaper_dim,35);let d:Disk=serde_json::from_str("{}").unwrap();assert!(d.favicons.is_empty());assert!(d.settings.wallpaper_image.is_none());}#[test]fn recent_audio_guard(){assert!(recently_audible(Some(Instant::now())));assert!(!recently_audible(None));}}
