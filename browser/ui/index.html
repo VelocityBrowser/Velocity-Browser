@@ -91,8 +91,19 @@ function presetFavicon(url){try{const host=new URL(url).hostname.toLowerCase();c
 function shortcutLogo(node,d){siteMark(node,dialSource(d),'globe');}
 const mathIcon='<svg viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="3"/><path d="M8 7h8M8 12h2m-1-1v2m5-1h2m-8 5h2m4 0h2"/></svg>';
 // A local expression parser, never eval; only typed arithmetic is processed.
+function normalizeMathText(raw){
+ const sup={'⁰':'0','¹':'1','²':'2','³':'3','⁴':'4','⁵':'5','⁶':'6','⁷':'7','⁸':'8','⁹':'9','⁻':'-','⁺':'+','⁽':'(','⁾':')'};
+ const fractions={'¼':'(1/4)','½':'(1/2)','¾':'(3/4)','⅐':'(1/7)','⅑':'(1/9)','⅒':'(1/10)','⅓':'(1/3)','⅔':'(2/3)','⅕':'(1/5)','⅖':'(2/5)','⅗':'(3/5)','⅘':'(4/5)','⅙':'(1/6)','⅚':'(5/6)','⅛':'(1/8)','⅜':'(3/8)','⅝':'(5/8)','⅞':'(7/8)'};
+ return String(raw).replace(/([0-9])\s*([¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞])/g,(_,a,b)=>'('+a+'+'+fractions[b]+')')
+ .replace(/[¼½¾⅐⅑⅒⅓⅔⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]/g,x=>fractions[x])
+ .replace(/[⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺⁽⁾]+/g,x=>'^('+[...x].map(y=>sup[y]).join('')+')')
+ .normalize('NFKC').replace(/[\u200b-\u200f\u2061-\u2064\ufeff]/g,'')
+ .replace(/[−–﹣]/g,'-').replace(/[×·∙⋅]/g,'*').replace(/[÷⁄∕]/g,'/')
+ .replace(/\bplus\b/gi,'+').replace(/\bminus\b/gi,'-').replace(/\bdivided by\b/gi,'/').replace(/\bmultiplied by\b/gi,'*')
+ .replace(/(\d),(\d{3})(?=\D|$)/g,'$1$2').replace(/\u00a0/g,' ');
+}
 function solveMathExpression(input){
- const src=input.replace(/×/g,'*').replace(/÷/g,'/').replace(/−/g,'-').replace(/\s+/g,'');
+ const src=normalizeMathText(input).replace(/\s+/g,'');
  if(!src||src.length>160||!/^[0-9.+*/^()%\-]+$/.test(src))throw Error('Enter an arithmetic expression, such as (3/4+1/2)*8.');
  const tokens=src.match(/\d+(?:\.\d*)?|\.\d+|[+\-*/^()%]/g)||[];if(tokens.join('')!==src)throw Error('Invalid expression.');
  let i=0,steps=[];const fmt=n=>Number.isFinite(n)?String(Number(n.toPrecision(12))):'undefined';
@@ -107,8 +118,8 @@ function solveMathExpression(input){
 }
 // Strict supported patterns only: never guess a result from unrelated numbers.
 function solvePageQuestion(raw){
- const q=raw.replace(/[−–]/g,'-').replace(/\bplus\b/gi,'+').replace(/\bminus\b/gi,'-').replace(/\bdivided by\b/gi,'/').replace(/\bmultiplied by\b/gi,'*').replace(/[·∙]/g,'*').replace(/([0-9)])²/g,'$1^2').replace(/([0-9)])³/g,'$1^3').replace(/×/g,'*').replace(/÷/g,'/').replace(/\u00a0/g,' ').trim().replace(/[?.]$/,'').trim();
- const clean=q.replace(/^(?:calculate|evaluate|work out|find the value of|what is|what's|simplify|find|solve)\s*:?\s*/i,'').trim().replace(/\s*=\s*$/,'');
+ const q=normalizeMathText(raw).trim().replace(/[?]$/,'').trim().replace(/\.(?=\s*$)/,'');
+ const clean=q.replace(/^(?:calculate|evaluate|work out|find the value of|what is|what's|simplify|find|solve(?:\s+for\s+[a-z])?)\s*:?\s*/i,'').trim().replace(/\s*=\s*$/,'');
  const num='[+-]?(?:\\d+(?:\\.\\d+)?|\\.\\d+)';
  let m;
  if((m=clean.match(new RegExp('^('+num+')\\s*%\\s+of\\s+('+num+')$','i')))){
@@ -146,22 +157,43 @@ function askMathScan(force=false){
 window.velocityMathScan=(id,request,data)=>{
  if(!mathContext||mathContext.id!==id||request!==mathRequest||quickMode!=='math'||$('easy').classList.contains('hidden')||active()?.url!==mathContext.url)return;
  mathPendingAt=0;const result=$('math-result'),question=$('math-question');if(!result||!question)return;if(typeof data==='string'){try{data=JSON.parse(data);}catch{data=null;}}if(data?.error){question.textContent='Could not scan the page';result.textContent=data.error;mathLast='';reportOverlay();return;}
- const raw=Array.isArray(data?.candidates)?data.candidates.filter(v=>typeof v==='string'&&v.length<=350).slice(0,16):[];
- const selected=typeof data?.selected==='string'&&data.selected.length<=350?data.selected.trim():'';
- const items=selected?[selected]:[...new Set(raw)];
- const key=JSON.stringify(items);if(key===mathLast)return;mathLast=key;
- let matches=[];const seen=new Set();for(const text of items){try{const value=solvePageQuestion(text);const normalized=text.toLowerCase().replace(/^(?:calculate|evaluate|work out|find the value of|what is|what's|simplify|find|solve)\s*:?\s*/,'').replace(/[×·∙]/g,'*').replace(/÷/g,'/').replace(/[−–]/g,'-').replace(/[\s?.]/g,'').replace(/=$/,'');if(!seen.has(normalized)){seen.add(normalized);matches.push({text,value});}}catch{}}
- if(matches.length!==1){question.textContent=matches.length>1?'Several calculations detected. Highlight the exact question.':(items[0]||'No supported visible question found.');result.textContent='No reliable answer yet. Highlight the question or open a text-based question. Diagrams and unsupported questions are not guessed.';reportOverlay();return;}
- const {text,value}=matches[0];question.textContent=text;result.textContent='Answer: '+value.answer+(value.steps.length?'\n\nWorking:\n'+value.steps.join('\n'):'');reportOverlay();
+ const raw=Array.isArray(data?.candidates)?data.candidates.filter(v=>typeof v==='string'&&v.length<=500).slice(0,48):[];
+ const context=typeof data?.context==='string'?data.context.slice(0,12000):'';
+ const selected=typeof data?.selected==='string'?data.selected.trim().slice(0,500):'';
+ const items=[...new Set([...(selected?[selected]:[]),...raw])];
+ const key=JSON.stringify([items,context,data?.visualOnly]);if(key===mathLast)return;mathLast=key;
+ const matches=[],seen=new Set();
+ for(const text of items){
+  try{
+   const value=solvePageQuestion(text);
+   const canonical=normalizeMathText(text).toLowerCase().replace(/^(?:calculate|evaluate|work out|find the value of|what is|what's|simplify|find|solve(?:\s+for\s+[a-z])?)\s*:?\s*/,'').replace(/[\s?]/g,'').replace(/=$/,'');
+   if(!seen.has(canonical)){seen.add(canonical);matches.push({text,value});}
+  }catch{}
+ }
+ question.textContent='Page analysis'+(data?.truncated?' (length limit reached)':'')+' — '+matches.length+' supported calculation'+(matches.length===1?'':'s')+' found';
+ result.replaceChildren();
+ const details=el('details');const heading=el('summary','','Recognised page text');details.append(heading);
+ const excerpt=el('div','easy-note',context||'No readable page text.');excerpt.style.whiteSpace='pre-wrap';details.append(excerpt);result.append(details);
+ if(selected)result.append(el('p','easy-note','Selected text: '+selected));
+ if(!matches.length)result.append(el('p','easy-note','No reliable calculation found. Check the recognised text. Image-only or unsupported questions cannot be solved by this local text analyser.'));
+ for(const [i,{text,value}] of matches.entries()){
+  const row=el('div','easy-group');
+  row.append(el('strong','',matches.length>1?'Question '+(i+1)+': '+text:text),el('div','','Answer: '+value.answer));
+  if(value.steps.length){const work=el('div','easy-note','Working:\n'+value.steps.join('\n'));work.style.whiteSpace='pre-wrap';row.append(work);}
+  result.append(row);
+ }
+ if(data?.visualOnly)result.append(el('p','easy-note','This page also contains graphics or canvas content. These are not interpreted as images by the local solver.'));
+ if(matches.length&&items.length>matches.length)result.append(el('p','easy-note','Other page text may be instructions or unsupported questions; check that the recognised expression matches your question.'));
+ reportOverlay();
 };
 function openMathHelper(){
  stopMathScan();closeMainMenu(false);hideBox();const p=$('easy');quickMode='math';p.replaceChildren();const head=el('div','easy-head','MATHS PAGE SOLVER');head.append(btn('×',closeEasy,'tool'));p.append(head);
- const hint=el('p','easy-note','Automatically scans visible questions while this panel is open. All calculations stay on this device. It never enters or submits answers.');
- const question=el('div','easy-note','Scanning current question…');question.id='math-question';question.style.whiteSpace='pre-wrap';
+ const hint=el('p','easy-note','Analyses the rendered question page, including formatted maths and surrounding text, before displaying supported answers. All processing stays on this device; no answers are submitted.');
+ const question=el('div','easy-note','Analysing the page…');question.id='math-question';question.style.whiteSpace='pre-wrap';
  const result=el('div');result.id='math-result';result.style.cssText='white-space:pre-wrap;line-height:1.6;padding:10px 0;overflow-wrap:anywhere';
  p.append(hint,question,result,btn('Scan again',()=>{mathLast='';askMathScan(true);},'primary'));p.classList.remove('hidden');reportOverlay();
  const t=active();if(!t||S.panel||!isMathSite(t.url)){question.textContent='Open a Sparx Maths question in a normal browser tab, then reopen this panel.';return;}
- mathContext={id:t.id,url:t.url};mathLast='';askMathScan(true);mathTimer=setInterval(()=>askMathScan(),1800);
+ mathContext={id:t.id,url:t.url};mathLast='';askMathScan(true);mathTimer=setInterval(()=>askMathScan(),3500);
 }
 function sidebarEditor(){closeMainMenu(false);hideBox();const p=$('easy');quickMode='sidebar';p.replaceChildren();const head=el('div','easy-head','SIDEBAR');head.append(btn('×',closeEasy,'tool'));p.append(head,el('p','easy-note','Choose which tools appear, or add your own website shortcuts.'));for(const [id,label] of sidebarBuiltins){const row=el('div','easy-row');const icon=el('span');icon.innerHTML=id==='math'?mathIcon:svg(id==='reader'?'book':id);const name=el('span','',label);name.style.flex='1';const visible=!(S.sidebar_hidden||[]).includes(id);row.append(icon,name,btn(visible?'Remove':'Add',()=>send('sidebar_builtin',{id}),'easy-action'));p.append(row);}
  const name=el('input'),url=el('input');name.placeholder='Shortcut name';url.placeholder='https://example.com';name.maxLength=80;url.maxLength=4096;for(const i of [name,url]){i.style.cssText='width:100%;padding:9px;margin:5px 0;background:var(--panel);border:1px solid var(--line);border-radius:6px';p.append(i);}p.append(btn('Add website',()=>{if(name.value.trim()&&url.value.trim())send('sidebar_add',{title:name.value,url:url.value});},'primary'));for(const [title,link] of sidebarPresets){if((S.sidebar_links||[]).some(d=>websiteOrigin(d.url)===websiteOrigin(link)))continue;p.append(btn('+ '+title,()=>send('sidebar_add',{title,url:link}),'easy-action'));}for(const d of S.sidebar_links||[]){const row=el('div','easy-row'),icon=el('span','sidebar-site-icon');shortcutLogo(icon,d);row.append(icon,el('span','',d.title),btn('Remove',()=>send('sidebar_remove',{id:d.id}),'easy-action'));p.append(row);}p.classList.remove('hidden');reportOverlay();}
