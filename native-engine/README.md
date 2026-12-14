@@ -1,4 +1,4 @@
-# Velocity Native Engine — 0.0.1
+# Velocity Native Engine — 0.0.2
 
 Independent, original browser engine prototype. This branch starts from the stable repository but the native-engine executable does not load or link Servo, Chromium, WebView2, Gecko or WebKit. It uses egui for native windowing/text drawing and reqwest/rustls for HTTP/TLS; these are general-purpose libraries, not web engines.
 
@@ -9,8 +9,12 @@ Independent, original browser engine prototype. This branch starts from the stab
 - Native browser chrome, tabs, back/forward, home, reload, HTTP/HTTPS and redirects, basic error handling.
 - Separate built-in demo page with CSS and real links. Bounded response and parser sizes, verified TLS, no page script execution.
 
+- Same-origin external CSS in document order, bounded PNG/JPEG/WebP/GIF-first-frame/static SVG decoding, image layout and texture caching.
+- Simplified equal-column grid and flex row/column layout, gaps, percentage widths, maximum widths, line height and rounded block backgrounds. Not standards-complete.
+- Crimson browser chrome, original project icon, dark new-tab page and native search box. Page layout is cached until width or document changes.
+
 ## Not implemented
-Full HTML5 parsing, external stylesheets, images, JavaScript, DOM scripting, forms, cookies, storage, media, CSS flex/grid, accessibility tree, multiprocess sandbox, full standards compliance, production security audit. Many websites will render poorly or not at all. This is not a replacement for the stable browser. Do not use it for sensitive accounts.
+Full HTML5 parsing, full CSS flex/grid algorithms, cross-origin resources, inline SVG, JavaScript, DOM scripting, forms, cookies, storage, media, accessibility tree, multiprocess sandbox, full standards compliance, production security audit. Many websites will render poorly or not at all. This is not a replacement for the stable browser. Do not use it for sensitive accounts.
 
 ## Build
 Install stable Rust (MSVC on Windows) and Visual Studio C++ build tools.
@@ -23,7 +27,7 @@ cargo build --release --manifest-path native-engine/Cargo.toml
 The branch-specific Windows workflow runs tests, builds the executable and uploads it as an artifact. It does not publish a stable release or modify the stable updater.
 
 ## Next milestones
-1. HTML5 parsing recovery, external CSS and richer CSS units, replaced elements and images.
+1. HTML5 parsing recovery, CSS media queries, cross-origin resource policy, advanced layout and typography.
 2. Flex/grid, form controls, accessibility and navigation policy.
 3. A scripting runtime and DOM bindings (or an independently written ECMAScript interpreter if desired), with process isolation and security design.
 4. Media, web platform APIs, conformance tests, fuzzing and security review.

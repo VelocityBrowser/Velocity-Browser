@@ -33,7 +33,7 @@ jobs:
       - name: Upload experimental browser
         uses: actions/upload-artifact@v4
         with:
-          name: Velocity-Native-Engine-Windows-x64
+          name: Velocity-Native-Engine-0.0.2-Windows-x64
           path: |
             native-engine/target/release/velocity-engine.exe
             native-engine/README.md

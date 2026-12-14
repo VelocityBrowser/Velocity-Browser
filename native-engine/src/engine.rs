@@ -151,9 +151,9 @@ fn matches_selector(s:&str,tag:&str,a:&Attrs,anc:&[(String,Attrs)])->bool {
     parts.all(|p|ancestors.any(|(t,a)|simple_match(p,t,a)))
 }
 #[derive(Clone,Copy,Debug,PartialEq)]
-enum Display { Block,Inline,None }
+enum Display { Block,Inline,Flex,Grid,None }
 #[derive(Clone,Debug)]
-struct Style {display:Display,color:Color,bg:Option<Color>,size:f32,margin:f32,padding:f32,width:Option<f32>,height:Option<f32>}
+struct Style {display:Display,color:Color,bg:Option<Color>,size:f32,margin:f32,padding:f32,width:Option<f32>,height:Option<f32>,width_percent:Option<f32>,max_width:Option<f32>,gap:f32,columns:usize,column_flow:bool,wrap:bool,line_height:Option<f32>,radius:f32}
 fn color(s:&str)->Option<Color>{
     let s=s.trim().to_ascii_lowercase();
     if let Some(h)=s.strip_prefix('#'){
@@ -173,17 +173,25 @@ fn length(s:&str,em:f32)->Option<f32>{
 }
 fn apply(s:&mut Style,d:&[(String,String)]){
     for (k,v) in d {let v=v.trim_end_matches("!important").trim();match k.as_str(){
-        "display"=>s.display=match v{"none"=>Display::None,"inline"|"inline-block"=>Display::Inline,_=>Display::Block},
+        "display"=>s.display=match v{"none"=>Display::None,"inline"|"inline-block"=>Display::Inline,"flex"|"inline-flex"=>Display::Flex,"grid"|"inline-grid"=>Display::Grid,_=>Display::Block},
         "color"=>{if let Some(c)=color(v){s.color=c;}},
         "background"|"background-color"=>{if let Some(c)=color(v){s.bg=Some(c);}},
         "font-size"=>{if let Some(n)=length(v,s.size){s.size=n.clamp(6.,128.);}},
         "margin"=>{if let Some(n)=length(v,s.size){s.margin=n;}},
         "padding"=>{if let Some(n)=length(v,s.size){s.padding=n;}},
-        "width"=>s.width=length(v,s.size),"height"|"min-height"=>s.height=length(v,s.size),_=>{}
+        "width"=>{s.width=length(v,s.size);s.width_percent=v.strip_suffix('%').and_then(|n|n.parse::<f32>().ok()).filter(|n|n.is_finite()).map(|n|n.clamp(0.,100.)/100.);},
+        "max-width"=>s.max_width=length(v,s.size),
+        "height"|"min-height"=>s.height=length(v,s.size),
+        "gap"|"column-gap"=>{if let Some(n)=length(v,s.size){s.gap=n;}},
+        "flex-direction"=>s.column_flow=v.starts_with("column"),
+        "flex-wrap"=>s.wrap=v!="nowrap",
+        "grid-template-columns"=>{if let Some(rest)=v.strip_prefix("repeat("){if let Some((n,_))=rest.split_once(','){s.columns=n.trim().parse::<usize>().unwrap_or(2).clamp(1,12);}}else{s.columns=v.split_whitespace().count().clamp(1,12);}},
+        "line-height"=>s.line_height=if v.ends_with("px")||v.ends_with("em"){length(v,s.size)}else{v.parse::<f32>().ok().filter(|n|n.is_finite()).map(|n|(n*s.size).clamp(6.,256.))},
+        "border-radius"=>{if let Some(n)=length(v,s.size){s.radius=n.min(80.);}},_=>{}
     }}
 }
 fn computed(tag:&str,a:&Attrs,parent:&Style,rules:&[Rule],anc:&[(String,Attrs)])->Style {
-    let mut s=Style{display:Display::Inline,color:parent.color,bg:None,size:parent.size,margin:0.,padding:0.,width:None,height:None};
+    let mut s=Style{display:Display::Inline,color:parent.color,bg:None,size:parent.size,margin:0.,padding:0.,width:None,height:None,width_percent:None,max_width:None,gap:0.,columns:2,column_flow:false,wrap:false,line_height:None,radius:0.};
     match tag {
         "head"|"script"|"style"|"title"|"meta"|"link"|"noscript"|"svg"|"template"|"iframe"=>s.display=Display::None,
         "#document"|"html"|"body"|"main"|"article"|"section"|"header"|"footer"|"nav"|"div"|"ul"|"ol"|"li"|"p"|"pre"|"blockquote"|"form"|"table"|"tr"|"hr"|"h1"|"h2"|"h3"|"h4"|"h5"|"h6"=>s.display=Display::Block,
@@ -198,7 +206,7 @@ fn computed(tag:&str,a:&Attrs,parent:&Style,rules:&[Rule],anc:&[(String,Attrs)])
     s
 }
 #[derive(Clone,Debug)]
-pub enum Paint {Rect{x:f32,y:f32,w:f32,h:f32,color:Color},Text{x:f32,y:f32,w:f32,h:f32,size:f32,color:Color,text:String,link:Option<String>}}
+pub enum Paint {Rect{x:f32,y:f32,w:f32,h:f32,color:Color,radius:f32},Image{x:f32,y:f32,w:f32,h:f32,src:String,link:Option<String>},Text{x:f32,y:f32,w:f32,h:f32,size:f32,color:Color,text:String,link:Option<String>}}
 #[derive(Clone,Debug)]
 pub struct Page {pub commands:Vec<Paint>,pub height:f32}
 struct Flow {left:f32,right:f32,x:f32,y:f32,line:f32,space:bool}
@@ -209,13 +217,13 @@ impl Flow {
 fn emit_text(t:&str,s:&Style,link:Option<&str>,f:&mut Flow,out:&mut Vec<Paint>,measure:&impl Fn(&str,f32)->f32){
     for part in t.split_inclusive(char::is_whitespace){
         let word=part.trim(); if word.is_empty(){f.space=true;continue;}
-        let h=s.size*1.35;let gap=if f.space&&f.x>f.left{measure(" ",s.size)}else{0.};let w=measure(word,s.size);
+        let h=s.line_height.unwrap_or(s.size*1.35).max(s.size);let gap=if f.space&&f.x>f.left{measure(" ",s.size)}else{0.};let w=measure(word,s.size);
         if f.x+gap+w>f.right&&f.x>f.left{f.flush();}else{f.x+=gap;}
         out.push(Paint::Text{x:f.x,y:f.y,w,h,size:s.size,color:s.color,text:word.to_owned(),link:link.map(str::to_owned)});
         f.x+=w;f.line=f.line.max(h);f.space=part.ends_with(char::is_whitespace);
     }
 }
-fn walk(n:&Node,parent:&Style,rules:&[Rule],anc:&mut Vec<(String,Attrs)>,link:Option<&str>,f:&mut Flow,out:&mut Vec<Paint>,measure:&impl Fn(&str,f32)->f32){
+fn walk(n:&Node,parent:&Style,rules:&[Rule],anc:&mut Vec<(String,Attrs)>,link:Option<&str>,f:&mut Flow,out:&mut Vec<Paint>,measure:&impl Fn(&str,f32)->f32,images:&BTreeMap<String,(u32,u32)>){
     if out.len()>80_000 || f.y>200_000.{return;}
     match n{
         Node::Text(t)=>emit_text(t,parent,link,f,out,measure),
@@ -223,34 +231,109 @@ fn walk(n:&Node,parent:&Style,rules:&[Rule],anc:&mut Vec<(String,Attrs)>,link:Op
             let s=computed(tag,attrs,parent,rules,anc);if s.display==Display::None{return;}
             let link=if tag=="a"{attrs.get("href").map(String::as_str).or(link)}else{link};
             if tag=="br"{if f.line==0.{f.line=s.size*1.35;}f.flush();return;}
-            if tag=="img"{let alt=attrs.get("alt").map(String::as_str).unwrap_or("Image");emit_text(&format!("[{}]",alt),&s,link,f,out,measure);return;}
+            if tag=="img"{
+                if let Some((src,(iw,ih)))=attrs.get("src").and_then(|src|images.get(src).map(|dim|(src,*dim))) {
+                    let available=(f.right-f.left).max(1.);
+                    let attrw=attrs.get("width").and_then(|v|length(v,s.size));
+                    let attrh=attrs.get("height").and_then(|v|length(v,s.size));
+                    let explicit_h=s.height.or(attrh);
+                    let w=s.width.or(s.width_percent.map(|p|p*available)).or(attrw).or(explicit_h.map(|h|h*iw as f32/ih.max(1) as f32)).unwrap_or(iw as f32).min(s.max_width.unwrap_or(available)).min(available).max(1.);
+                    let h=explicit_h.unwrap_or(w*ih as f32/iw.max(1) as f32).clamp(1.,2000.);
+                    if s.display!=Display::Inline || f.x+w>f.right {f.flush();}
+                    out.push(Paint::Image{x:f.x,y:f.y,w,h,src:src.clone(),link:link.map(str::to_owned)});
+                    f.x+=w;f.line=f.line.max(h);if s.display!=Display::Inline{f.flush();}
+                    return;
+                }
+                let alt=attrs.get("alt").map(String::as_str).unwrap_or("Image");emit_text(&format!("[{}]",alt),&s,link,f,out,measure);return;
+            }
             anc.push((tag.clone(),attrs.clone()));
-            if s.display==Display::Block{
+            if matches!(s.display,Display::Block|Display::Flex|Display::Grid){
                 f.flush();let m=s.margin.min((f.right-f.left).max(0.)/4.);let x=f.left+m;let y=f.y+m;
-                let w=s.width.unwrap_or(f.right-f.left-2.*m).min(f.right-x).max(1.);
+                let avail=(f.right-f.left-2.*m).max(1.);let w=s.width.or(s.width_percent.map(|p|p*avail)).unwrap_or(avail).min(s.max_width.unwrap_or(avail)).min(f.right-x).max(1.);
                 let pad=s.padding.min(w/3.);
                 let mut inner=Flow::new(x+pad,(x+w-pad).max(x+pad+1.),y+pad);
                 let index=out.len();
-                if tag=="hr"{out.push(Paint::Rect{x,y,w,h:1.,color:[160,160,160,255]});inner.y+=1.;}
+                if tag=="hr"{out.push(Paint::Rect{x,y,w,h:1.,color:[160,160,160,255],radius:0.});inner.y+=1.;}
                 if tag=="li"{emit_text("• ",&s,link,&mut inner,out,measure);}
-                for child in children{walk(child,&s,rules,anc,link,&mut inner,out,measure);}
+                if matches!(s.display,Display::Flex|Display::Grid)&&!s.column_flow{
+                    let items:Vec<_>=children.iter().filter(|n| match n{
+                        Node::Text(t)=>!t.trim().is_empty(),
+                        Node::Element{tag,attrs,..}=>computed(tag,attrs,&s,rules,anc).display!=Display::None
+                    }).collect();
+                    let space=(inner.right-inner.left).max(1.);
+                    let cols=if s.display==Display::Grid{s.columns}else if s.wrap{items.len().min((space/180.).floor().max(1.) as usize).max(1)}else{items.len().clamp(1,12)};
+                    let gap=s.gap.min(space/(cols.max(2) as f32*2.));
+                    let cell=((space-gap*(cols-1) as f32)/cols as f32).max(1.);
+                    for row in items.chunks(cols){
+                        let mut bottom=inner.y;
+                        for (i,child) in row.iter().enumerate(){
+                            let x=inner.left+i as f32*(cell+gap);
+                            let mut item=Flow::new(x,x+cell,inner.y);
+                            walk(child,&s,rules,anc,link,&mut item,out,measure,images);
+                            item.flush();bottom=bottom.max(item.y);
+                        }
+                        inner.y=bottom+gap;
+                    }
+                    if !items.is_empty(){inner.y-=gap;}
+                }else{
+                    for (i,child) in children.iter().enumerate(){
+                        walk(child,&s,rules,anc,link,&mut inner,out,measure,images);
+                        if s.display==Display::Flex&&s.column_flow&&i+1<children.len(){inner.flush();inner.y+=s.gap;}
+                    }
+                }
                 inner.flush();let h=(inner.y-y+pad).max(s.height.unwrap_or(0.));
-                if let Some(color)=s.bg{out.insert(index,Paint::Rect{x,y,w,h,color});}
+                if let Some(color)=s.bg{out.insert(index,Paint::Rect{x,y,w,h,color,radius:s.radius});}
                 f.y=y+h+m;
-            }else{for child in children{walk(child,&s,rules,anc,link,f,out,measure);}}
+            }else{for child in children{walk(child,&s,rules,anc,link,f,out,measure,images);}}
             anc.pop();
         }
     }
 }
-pub fn layout(root:&Node,rules:&[Rule],width:f32,measure:impl Fn(&str,f32)->f32)->Page {
-    let s=Style{display:Display::Block,color:[28,28,32,255],bg:None,size:16.,margin:0.,padding:0.,width:None,height:None};
+pub fn layout(root:&Node,rules:&[Rule],width:f32,measure:impl Fn(&str,f32)->f32)->Page { layout_images(root,rules,width,measure,&BTreeMap::new()) }
+pub fn layout_images(root:&Node,rules:&[Rule],width:f32,measure:impl Fn(&str,f32)->f32,images:&BTreeMap<String,(u32,u32)>)->Page {
+    let s=Style{display:Display::Block,color:[28,28,32,255],bg:None,size:16.,margin:0.,padding:0.,width:None,height:None,width_percent:None,max_width:None,gap:0.,columns:2,column_flow:false,wrap:false,line_height:None,radius:0.};
     let mut commands=vec![];let mut flow=Flow::new(0.,width.max(1.),0.);
-    walk(root,&s,rules,&mut vec![],None,&mut flow,&mut commands,&measure);flow.flush();
+    walk(root,&s,rules,&mut vec![],None,&mut flow,&mut commands,&measure,images);flow.flush();
     Page{commands,height:flow.y.max(1.)}
+}
+pub fn resource_urls(n:&Node,tag_name:&str,attribute:&str)->Vec<String>{
+    fn visit(n:&Node,tag_name:&str,attribute:&str,out:&mut Vec<String>){
+        if let Node::Element{tag,attrs,children}=n{
+            if tag==tag_name && (tag!="link" || attrs.get("rel").is_some_and(|r|r.split_whitespace().any(|x|x.eq_ignore_ascii_case("stylesheet")))){
+                if let Some(v)=attrs.get(attribute){if !out.contains(v)&&out.len()<64{out.push(v.clone());}}
+            }
+            for c in children{visit(c,tag_name,attribute,out);}
+        }
+    }
+    let mut out=vec![];visit(n,tag_name,attribute,&mut out);out
+}
+pub fn combined_styles(n:&Node,external:&BTreeMap<String,String>)->Vec<Rule>{
+    fn visit(n:&Node,external:&BTreeMap<String,String>,out:&mut Vec<Rule>){
+        if out.len()>=6000{return;}
+        if let Node::Element{tag,attrs,children}=n{
+            if tag=="style"{out.extend(parse_css(&text_content(n)));}
+            else if tag=="link"&&attrs.get("rel").is_some_and(|r|r.split_whitespace().any(|x|x.eq_ignore_ascii_case("stylesheet"))){
+                if let Some(css)=attrs.get("href").and_then(|v|external.get(v)){out.extend(parse_css(css));}
+            }else{for c in children{visit(c,external,out);}}
+        }
+    }
+    let mut out=vec![];visit(n,external,&mut out);out.truncate(6000);out
 }
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test] fn external_styles_in_document_order(){
+        let n=parse_html("<link rel='stylesheet' href='x.css'><style>p{color:blue}</style><p>hello</p>");
+        let ext=BTreeMap::from([("x.css".into(),"p{color:red}".into())]);
+        let page=layout(&n,&combined_styles(&n,&ext),300.,|t,s|t.len() as f32*s/2.);
+        assert!(page.commands.iter().any(|p|matches!(p,Paint::Text{color:[0,0,255,255],..})));
+    }
+    #[test] fn two_column_grid_and_image(){
+        let n=parse_html("<div style='display:grid;grid-template-columns:repeat(2,1fr);gap:10px'><div>Left</div><div><img src='a.png' width='50'></div></div>");
+        let images=BTreeMap::from([("a.png".into(),(100,60))]);
+        let p=layout_images(&n,&styles(&n),300.,|t,s|t.len() as f32*s/2.,&images);
+        assert!(p.commands.iter().any(|p|matches!(p,Paint::Image{x,w,h,..} if *x>140.&&*w==50.&&*h==30.)));
+    }
     #[test] fn parser_entities_and_raw_script(){let n=parse_html("<title>Hi &amp; bye</title><p class='a'>Hello <a href='/x'>world</a></p><script>bad < text</script>");assert_eq!(title(&n).as_deref(),Some("Hi & bye"));assert!(!text_content(&n).contains("bad"));}
     #[test] fn css_cascade_and_link_layout(){let n=parse_html("<style>p{color:red}.a{color:#123456} #x{color:blue}</style><p class=a id=x><a href='/a' style='color:green'>hello</a></p>");let p=layout(&n,&styles(&n),300.,|t,s|t.len() as f32*s/2.);assert!(p.commands.iter().any(|c|matches!(c,Paint::Text{text,link:Some(l),color:[0,128,0,255],..} if text=="hello"&&l=="/a")));}
     #[test] fn block_background_and_wrap(){let n=parse_html("<div style='background:#abc;padding:4px'>one two three four five six</div>");let p=layout(&n,&styles(&n),65.,|t,s|t.len() as f32*s/2.);assert!(matches!(p.commands[0],Paint::Rect{color:[170,187,204,255],..}));assert!(p.height>40.);}
