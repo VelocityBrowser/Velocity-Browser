@@ -40,7 +40,8 @@ fn application_icon()->Option<winit::window::Icon>{
 }
 fn branded_html(html:&str)->String {
     let logo=base64::Engine::encode(&base64::engine::general_purpose::STANDARD,BRAND_PNG);
-    html.replace("__VELOCITY_LOGO_DATA__",&logo).replace("__VELOCITY_PUBLIC_VERSION__",env!("VELOCITY_PUBLIC_VERSION"))
+    let raw=include_str!(concat!(env!("OUT_DIR"),"/site-icons.json"));let icons:std::collections::BTreeMap<String,String>=serde_json::from_str(raw).unwrap_or_default();let icons=icons.into_iter().filter(|(k,v)|k.len()<80&&k.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'.'||b==b'-')&&v.len()<12000&&v.starts_with("data:image/png;base64,")&&v[22..].bytes().all(|b|b.is_ascii_alphanumeric()||b==b'+'||b==b'/'||b==b'=')).collect::<std::collections::BTreeMap<_,_>>();let encoded=serde_json::to_string(&icons).unwrap_or_else(|_|"{}".into());
+    html.replace("__VELOCITY_LOGO_DATA__",&logo).replace("__VELOCITY_PUBLIC_VERSION__",env!("VELOCITY_PUBLIC_VERSION")).replace("__VELOCITY_SITE_ICONS_JSON__",&encoded)
 }
 const TOP: f64 = 91.;
 const DETACHED_HTML: &str = include_str!("../ui/detached.html");
@@ -648,7 +649,7 @@ impl App {
             Command::Overlay { rects } => { self.overlay=rects.iter().copied().take(6).collect(); self.layer(); return; }
             Command::Omnibox { open } => { self.set_omnibox(*open); return; }
             Command::MainMenu { open } => { if *open { self.set_omnibox(false); } self.set_main_menu(*open); return; }
-            Command::SidebarBuiltin{id}=>{if ["home","star","history","download","reopen","performance","chatgpt","settings","reader"].contains(&id.as_str()){if self.disk.sidebar_hidden.contains(id){self.disk.sidebar_hidden.retain(|v|v!=id);}else{self.disk.sidebar_hidden.push(id.clone());}}self.save();self.sync();return;},
+            Command::SidebarBuiltin{id}=>{if ["home","star","history","download","reopen","performance","chatgpt","settings","reader","math"].contains(&id.as_str()){if self.disk.sidebar_hidden.contains(id){self.disk.sidebar_hidden.retain(|v|v!=id);}else{self.disk.sidebar_hidden.push(id.clone());}}self.save();self.sync();return;},
             Command::SidebarAdd{title,url}=>{match dial_values(title,url,"#5865f2"){Ok((title,url,colour))=>{let links=self.disk.sidebar_links.get_or_insert_with(Vec::new);if links.len()<24&&!links.iter().any(|d|d.url==url){links.push(SpeedDial{id:uuid::Uuid::new_v4().to_string(),title,url,colour,icon:None});}},Err(e)=>self.notice=e}self.save();self.sync();return;},
             Command::SidebarRemove{id}=>{if let Some(v)=&mut self.disk.sidebar_links{v.retain(|d|d.id!=*id);}self.save();self.sync();return;},
             Command::SidebarToggle=>{self.disk.settings.sidebar=!self.disk.settings.sidebar;self.resize();self.save();self.sync();return;},

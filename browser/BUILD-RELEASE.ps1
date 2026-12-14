@@ -13,6 +13,7 @@ if (!(Test-Path Cargo.lock)) {
   cargo generate-lockfile
   if ($LASTEXITCODE -ne 0) { throw 'Cargo dependency resolution failed.' }
 }
+& (Join-Path $PSScriptRoot 'FETCH-SITE-ICONS.ps1')
 # Tests share the optimized dependency artifacts with the release build.
 # Tests fail the release rather than publishing a broken build.
 cargo test --release --locked --target x86_64-pc-windows-msvc

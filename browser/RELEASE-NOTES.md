@@ -1,12 +1,7 @@
-# Velocity v0.1.4
+# Velocity v0.1.5
 
-- Customise built-in and website sidebar shortcuts; the add button follows the shortcuts, with favicons and built-in service icons.
-- Move start-page customisation to the upper-right and size wallpaper to the visible page area.
-- Compact toolbar and selected-text read-aloud overlay using local speech voices.
-- Lightweight zoom indicator and deferred profile saves rather than rebuilding the interface on every scroll step.
-- Native Save As prompt, download progress flyout, cancel and pause/resume controls.
-- Avoid initial about:blank history entries.
-- Reinitialise video ad acceleration on navigation and document readiness. Optional Twitch ad-domain blocking and best-effort acceleration of explicitly identified ad playback. Server-side stream ads may remain; neither service is guaranteed.
-- Preserve the normal WebView2 engine, existing profiles, automatic updates and experimental engine branch.
-
-Windows CI and live browsing tests are required; native dialogs, playback and site-specific ad handling have not yet been manually verified.
+- Replaced drawn sidebar service symbols with actual cached website favicons and build-time favicon snapshots for preset domains. Unknown sites show their captured tab favicon or a generic globe.
+- Moved the new-tab button immediately after the tabs.
+- Reduced video ad accelerator overhead by removing document-wide mutation watching, using a single polling timer, skipping available ads promptly and reducing speed when playback stalls. YouTube uses up to 4x and Twitch up to 1.5x for recognised ads; no guaranteed ad skipping, especially for live streams.
+- Added an optional local arithmetic helper with calculation working and a Sparx Maths shortcut. It does not log in, scrape or submit assignments.
+- Retained stable WebView2 engine and public updater. Runtime testing of media playback and fetched favicons remains required.
