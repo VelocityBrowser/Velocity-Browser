@@ -1,16 +1,20 @@
-# Velocity v0.1.2
+# Velocity v0.1.3
 
-## Performance
-- Optional Ultra Performance mode releases eligible background renderers after 20 seconds. Audio, recent audio, pinned tabs, calls and edited pages remain protected on a best-effort basis. Never sleep overrides automatic unloading, including the YouTube saver.
-- The manual unload button now checks page safety, live URL and navigation generation before releasing renderers.
-- Release the hidden extension-management view when its work finishes. Installed extensions remain available; background extensions may stop when there are no website renderers.
-- Sample known browser processes every five seconds and rediscover descendants every fifteen seconds. Send telemetry to the interface only when it is relevant.
-- Report Windows private working set when available, or clearly labelled shared-inclusive resident working sets as a fallback. Display Velocity's own memory, descendant memory and total resident working sets separately.
+## Downloads
+- Added a built-in Downloads page and toolbar indicator, with file locations, download start and completion status, and access to the Downloads folder.
+- Active downloads are protected from automatic tab unloading. Download status is shown rather than live byte-by-byte progress.
 
-## Native interface development
-- Add an opt-in developer-only native Win32 shell prototype with native navigation, tab selection and lazy website rendering. The public executable retains the existing interface and isolated profiles. The native interface is not feature-complete and is not distributed in this release.
+## Sidebar and reading
+- Hide or restore the sidebar using the toolbar toggle; native website bounds are resized to match.
+- Add and remove website shortcuts using the sidebar plus button, with presets for YouTube, Netflix, Spotify, Gmail, Google Maps and Discord.
+- Reading mode extracts readable page text and offers read-aloud, pause, resume and stop with available local speech voices.
 
-Existing profiles, wallpapers, tabs, bookmarks, audio playback protection, automatic updates and standalone download are retained. No sandbox or GPU protections are disabled. Memory targets are advisory; Windows build, live browsing, extension and performance benchmarks are required before claiming measured savings.
+## Zoom and media
+- Native Ctrl + mouse wheel zoom, with per-site zoom preferences saved across restarts.
+- Click the tab speaker to mute and pause media or unmute. Eligible muted background tabs can be unloaded by the existing performance policy.
 
-## Unreleased usability preview
-Download tracking through native WebView2, sidebar shortcut editor and toggle, per-origin zoom persistence, native tab mute, local reading mode, and a 24 live-renderer admission budget with 4096 logical tabs. Download list records start/completion, not byte progress. Renderer cap is an admission guard, not an unlimited-tab guarantee. Manual Windows tests are required before release.
+## Tab management
+- Increased the logical tab limit to 4096 and added a 24-live-renderer admission budget. New website tabs may be queued unloaded when the budget is reached.
+- Existing session data, bookmarks, profiles, performance protections and automatic updates are retained. The renderer budget reduces memory pressure but does not guarantee crash-free browsing with arbitrary sites or tab counts.
+
+This release retains the normal WebView2 browser engine. The independent experimental engine is unaffected. The preview Windows CI build passed; live download, narration, zoom and 512-tab stress testing have not been independently verified.
