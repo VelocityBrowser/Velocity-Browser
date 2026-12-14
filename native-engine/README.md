@@ -1,0 +1,29 @@
+# Velocity Native Engine — 0.0.1
+
+Independent, original browser engine prototype. This branch starts from the stable repository but the native-engine executable does not load or link Servo, Chromium, WebView2, Gecko or WebKit. It uses egui for native windowing/text drawing and reqwest/rustls for HTTP/TLS; these are general-purpose libraries, not web engines.
+
+## Implemented
+- Original HTML tokenizer/tree builder with basic attributes, entities and raw text handling.
+- Original CSS parser, simple tag/class/id/descendant selectors, specificity, inline declarations and inherited colour/font size.
+- Original block and inline word layout, wrapping, margins/padding, background painting and link hit testing.
+- Native browser chrome, tabs, back/forward, home, reload, HTTP/HTTPS and redirects, basic error handling.
+- Separate built-in demo page with CSS and real links. Bounded response and parser sizes, verified TLS, no page script execution.
+
+## Not implemented
+Full HTML5 parsing, external stylesheets, images, JavaScript, DOM scripting, forms, cookies, storage, media, CSS flex/grid, accessibility tree, multiprocess sandbox, full standards compliance, production security audit. Many websites will render poorly or not at all. This is not a replacement for the stable browser. Do not use it for sensitive accounts.
+
+## Build
+Install stable Rust (MSVC on Windows) and Visual Studio C++ build tools.
+From the repository root:
+```powershell
+cargo test --manifest-path native-engine/Cargo.toml
+cargo build --release --manifest-path native-engine/Cargo.toml
+.\native-engine\target\release\velocity-engine.exe
+```
+The branch-specific Windows workflow runs tests, builds the executable and uploads it as an artifact. It does not publish a stable release or modify the stable updater.
+
+## Next milestones
+1. HTML5 parsing recovery, external CSS and richer CSS units, replaced elements and images.
+2. Flex/grid, form controls, accessibility and navigation policy.
+3. A scripting runtime and DOM bindings (or an independently written ECMAScript interpreter if desired), with process isolation and security design.
+4. Media, web platform APIs, conformance tests, fuzzing and security review.

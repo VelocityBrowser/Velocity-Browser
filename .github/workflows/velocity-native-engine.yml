@@ -1,0 +1,41 @@
+name: Velocity Native Engine Windows preview
+on:
+  push:
+    branches: [experimental/velocity-native-engine]
+    paths:
+      - 'native-engine/**'
+      - '.github/workflows/velocity-native-engine.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: velocity-native-engine
+  cancel-in-progress: true
+jobs:
+  build:
+    if: github.ref == 'refs/heads/experimental/velocity-native-engine'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select Rust stable
+        shell: pwsh
+        run: |
+          rustup default stable-x86_64-pc-windows-msvc
+          rustc --version
+          cargo --version
+      - name: Test the original engine
+        run: cargo test --manifest-path native-engine/Cargo.toml
+      - name: Build native Windows executable
+        run: cargo build --release --manifest-path native-engine/Cargo.toml
+      - name: Upload experimental browser
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velocity-Native-Engine-Windows-x64
+          path: |
+            native-engine/target/release/velocity-engine.exe
+            native-engine/README.md
+          if-no-files-found: error
+          retention-days: 14
