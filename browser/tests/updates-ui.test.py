@@ -23,7 +23,7 @@ with sync_playwright() as w:
     pg.get_by_role('button',name='Later').click()
     pg.evaluate('state.tabs.push({id:2,title:"Settings",url:"velocity://settings",zoom:100});state.active=2;state.panel="settings";renderState(state)')
     pg.get_by_role('button',name='Update and recovery').click()
-    assert pg.locator('#surface').get_by_text('Version 0.2.12 is available').is_visible()
+    assert pg.locator('#surface').get_by_text('Version v0.2.12 is available').is_visible()
     pg.locator('#surface').get_by_role('button',name='Check for updates').click();assert pg.evaluate('commands.some(c=>c.cmd==="update_check")')
     assert not errors,errors
     print('Update interface assertions passed',flush=True)

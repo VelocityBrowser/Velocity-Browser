@@ -10,7 +10,7 @@ use crate::Event;
 pub struct Control { pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub trackers: bool, pub background: bool, pub gaming: bool }
 impl Default for Control { fn default() -> Self { Self { youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, trackers: true, background: true, gaming: true } } }
 impl Control {
-    pub fn normalize(&mut self) { self.memory_mb = match self.memory_mb {0|512|1024|2048|4096=>self.memory_mb,_=>512}; self.sleep_minutes = match self.sleep_minutes {0|1|5|15|30=>self.sleep_minutes,_=>5}; }
+    pub fn normalize(&mut self) { self.youtube_pause_background=false; self.memory_mb = match self.memory_mb {0|512|1024|2048|4096=>self.memory_mb,_=>512}; self.sleep_minutes = match self.sleep_minutes {0|1|5|15|30=>self.sleep_minutes,_=>5}; }
     // Dedicated YouTube policy: independent of general sleep delay; keep music and calls exempt.
     pub fn youtube_due(&self, idle: Duration, pressure: bool) -> bool {
         self.youtube_saver && idle >= Duration::from_secs(if pressure {10} else {20})
@@ -45,7 +45,7 @@ pub fn monitor(proxy: EventLoopProxy<Event>) { std::thread::spawn(move || { let 
 mod native {
     use super::*;
     use wry::{WebView, WebViewExtWindows, MemoryUsageLevel};
-    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, take_pwstr};
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, take_pwstr};
     use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
     pub fn install(v:&WebView, filter:Filter)->windows::core::Result<()> { unsafe {
         let web=v.webview(); let env=v.environment();
@@ -59,6 +59,47 @@ mod native {
         }));let mut token=0i64;web.add_WebResourceRequested(&handler,&mut token)?;Ok(())
     }}
     pub fn downloads(v:&WebView)->windows::core::Result<()> {unsafe{v.webview().cast::<ICoreWebView2_9>()?.OpenDefaultDownloadDialog()}}
+    fn fetch_favicon(core:&ICoreWebView2,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{
+        let mut raw=PWSTR::null();core.Source(&mut raw)?;
+        let source=take_pwstr(raw);
+        let icon=core.cast::<ICoreWebView2_15>()?;
+        let handler=GetFaviconCompletedHandler::create(Box::new(move |status,stream|{
+            let data=(||{
+                status.ok()?;
+                let stream=stream?;
+                let mut bytes=Vec::new();
+                loop {
+                    let mut chunk=[0u8;4096];let mut read=0u32;
+                    stream.Read(chunk.as_mut_ptr().cast(),chunk.len() as u32,Some(&mut read)).ok().ok()?;
+                    if read as usize>chunk.len(){return None;}
+                    bytes.extend_from_slice(&chunk[..read as usize]);
+                    if bytes.len()>256*1024{return None;}
+                    if read==0{break;}
+                }
+                crate::artwork::favicon(&bytes)
+            })();
+            let _=proxy.send_event(Event::Favicon(id,generation,source.clone(),data));Ok(())
+        }));
+        icon.GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG,&handler)
+    }}
+    pub fn request_favicon(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()>{
+        fetch_favicon(&v.webview(),proxy,id,generation)
+    }
+    pub fn watch_media(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{
+        let core=v.webview();
+        let p=proxy.clone();
+        let audio=IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |sender,_|{
+            if let Some(sender)=sender{let mut flag=Default::default();sender.cast::<ICoreWebView2_8>()?.IsDocumentPlayingAudio(&mut flag)?;let _=p.send_event(Event::AudioChanged(id,generation,flag.as_bool()));}
+            Ok(())
+        }));
+        let mut token=0i64;core.cast::<ICoreWebView2_8>()?.add_IsDocumentPlayingAudioChanged(&audio,&mut token)?;
+        let icon=FaviconChangedEventHandler::create(Box::new(move |sender,_|{
+            if let Some(sender)=sender{let _=fetch_favicon(&sender,proxy.clone(),id,generation);}
+            Ok(())
+        }));
+        let mut token=0i64;core.cast::<ICoreWebView2_15>()?.add_FaviconChanged(&icon,&mut token)?;
+        Ok(())
+    }}
     pub fn watch_fullscreen(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{
         let handler=ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender,_|{
             if let Some(core)=sender {let mut flag=Default::default();core.ContainsFullScreenElement(&mut flag)?;let _=proxy.send_event(Event::SiteFullscreen(id,generation,flag.as_bool()));}
@@ -95,6 +136,8 @@ mod native {
 #[cfg(windows)] pub use native::*;
 #[cfg(not(windows))] pub fn install(_: &wry::WebView,_:Filter)->Result<(), &'static str>{Err("Native blocking is Windows-only")}
 #[cfg(not(windows))] pub fn downloads(_: &wry::WebView)->Result<(), &'static str>{Err("Windows only")}
+#[cfg(not(windows))] pub fn watch_media(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
+#[cfg(not(windows))] pub fn request_favicon(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn watch_fullscreen(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn shortcuts(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn quiet(_: &wry::WebView)->bool{false}
@@ -116,7 +159,7 @@ mod youtube_saver_tests {
     use super::*;
     #[test] fn legacy_defaults_and_timing() {
         let mut c:Control=serde_json::from_str("{}").unwrap();
-        assert!(c.youtube_saver);assert!(!c.youtube_pause_background);
+        assert!(c.youtube_saver);assert!(!c.youtube_pause_background);c.youtube_pause_background=true;c.normalize();assert!(!c.youtube_pause_background);
         assert!(!c.youtube_due(Duration::from_secs(19),false));
         assert!(c.youtube_due(Duration::from_secs(20),false));
         assert!(c.youtube_due(Duration::from_secs(10),true));

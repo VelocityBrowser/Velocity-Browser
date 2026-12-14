@@ -6,6 +6,8 @@ Velocity is a Windows browser shell using Microsoft WebView2. Browsing requests 
 
 Velocity stores browser preferences, tabs, bookmarks, browsing history and profile information on the local computer. Imported passwords handled by Velocity's experimental vault use Windows Credential Manager; WebView2 also has its own password and autofill features. Importing bookmarks, history or user-exported passwords is an explicit user action. The browser is experimental and has not undergone a security or privacy audit.
 
+Local wallpapers and custom shortcut logos are copied into the local profile as resized raster images. Website icons are obtained from WebView2 and a bounded cache of site origins and favicon images is kept locally. No external favicon lookup service is used. Clearing Velocity's saved history also clears its persisted favicon cache.
+
 ## Network connections
 
 - Update checks contact GitHub's release API at launch and periodically. With automatic updates enabled, release assets are downloaded and applied. Turning automatic updates off disables automatic downloading and installation, not all checks.

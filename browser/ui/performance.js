@@ -4,7 +4,7 @@
   let enabled=false, sheet=null, style=null, waiting=false;
   const css=`*,*::before,*::after{animation-duration:0.001ms!important;animation-delay:0ms!important;animation-iteration-count:1!important;transition-duration:0.001ms!important;transition-delay:0ms!important;scroll-behavior:auto!important;view-transition-name:none!important;}html{scroll-behavior:auto!important;}::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation-duration:0.001ms!important;}`;
   const isYouTube=location.hostname==='www.youtube.com'||location.hostname==='youtube.com'||location.hostname==='m.youtube.com';
-  function pausePreview(e){const v=e.target;if(enabled&&isYouTube&&v instanceof HTMLVideoElement&&v.closest('ytd-moving-thumbnail-renderer,ytd-video-preview')&&!v.closest('#movie_player'))v.pause();}
+  function pausePreview(e){const v=e.target;if(enabled&&isYouTube&&v instanceof HTMLVideoElement&&(v.muted||v.volume===0)&&v.closest('ytd-moving-thumbnail-renderer,ytd-video-preview')&&!v.closest('#movie_player'))v.pause();}
   function apply(){
     if(!enabled)return;
     if(!document.documentElement){if(!waiting){waiting=true;document.addEventListener('DOMContentLoaded',()=>{waiting=false;apply();},{once:true});}return;}
