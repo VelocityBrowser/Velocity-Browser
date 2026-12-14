@@ -1,4 +1,4 @@
-# Velocity Native Engine — 0.0.2
+# Velocity Native Engine — 0.0.3
 
 Independent, original browser engine prototype. This branch starts from the stable repository but the native-engine executable does not load or link Servo, Chromium, WebView2, Gecko or WebKit. It uses egui for native windowing/text drawing and reqwest/rustls for HTTP/TLS; these are general-purpose libraries, not web engines.
 
@@ -34,3 +34,6 @@ The branch-specific Windows workflow runs tests, builds the executable and uploa
 
 ### Layout correction
 Viewport-based width/height, basic auto horizontal centring, HTML/body background propagation, common omitted end-tag recovery and basic :link selectors. Includes a local regression fixture, not a site-specific rendering override.
+
+### 0.0.3 site compatibility pass
+Basic table row/cell sizing, legacy width/height/bgcolor, child selectors, noninteractive form placeholders and selected-option rendering, CSS link decoration, bounded unsized image fallback and detailed network errors. The CERN shortcut explicitly uses HTTP; HTTPS verification remains enabled. Table alignment across rows, form submission, cross-origin resources and full CSS layout remain incomplete.
