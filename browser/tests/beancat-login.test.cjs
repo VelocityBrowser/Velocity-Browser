@@ -26,3 +26,44 @@ const clip=fs.readFileSync(path.join(__dirname,'../assets/beancat.mp4'));assert.
 assert.equal(require('node:crypto').createHash('sha256').update(clip).digest('hex'),'a6ab1d36e0a5a4a89e17c3cfaea8e2dac0083c6be8547c661d4aebf942236c26');
 assert.equal(clip.subarray(4,8).toString(),'ftyp');assert(html.includes('.toolbar #vault'));
 console.log('BeanCat UI and login focus checks passed.');
+
+// Settings search regression coverage.
+{
+
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
+const code=html.slice(html.indexOf('const settingSections='),html.indexOf('function perf(){'));
+class Node{
+ constructor(tag,cls='',text=''){this.tagName=tag.toUpperCase();this.cls=cls;this.children=[];this.textContent=text;this.dataset={};this.value='';this.classList={add:()=>{}};}
+ append(...nodes){this.children.push(...nodes);} replaceChildren(){this.children=[];}
+ setAttribute(){} focus(){} scrollIntoView(){this.scrolled=true;}
+ querySelectorAll(q){const selectors=q.split(',');const found=[];for(const c of this.children){if(selectors.some(s=>s==='[data-setting-search]'?c.dataset.settingSearch!==undefined:s.startsWith('.')?c.cls.split(' ').includes(s.slice(1)):c.tagName.toLowerCase()===s))found.push(c);found.push(...c.querySelectorAll(q));}return found;}
+ querySelector(q){return this.querySelectorAll(q)[0]||null;}click(){this.onclick?.();}
+}
+const el=(...args)=>new Node(...args),btn=(t,fn,c)=>{const n=el('button',c,t);n.onclick=fn;return n;};
+const page=(t,d)=>{const p=el('div','page');p.append(el('h1','',t),el('p','',d));return [p];};
+const surface=el('div'),commands=[],S={settings:{easy:{},control:{},accent:'red'},logins:[{site:'private.example',username:'private-user'}],default_browser:'default'};
+const ctx={el,btn,page,S,$:()=>surface,normalGlowSize:()=>70,send:(...args)=>commands.push(args),dialManager:()=>el('div','dial-manager'),transferPanel:()=>el('div','transfer-box'),updateDetails:p=>p.append(el('div','setting'),el('div','update-actions')),settingQuery:'',settingSection:'appearance'};
+vm.createContext(ctx);vm.runInContext(code+'\nthis.root=settings();',ctx);
+const root=ctx.root,search=root.querySelector('.settings-search'),main=root.querySelector('.settings-content');
+const query=q=>{search.value=q;search.oninput();return main.querySelectorAll('.settings-result');};
+const titles=rows=>rows.map(r=>r.children[0].children[0].textContent);
+assert(titles(query('cursor light size')).includes('Cursor light size'));
+assert(titles(query('COLOR MODE')).includes('Colour mode'));
+assert(titles(query('background dimming')).includes('Background dimming'));
+assert(titles(query('password autosave')).includes('Offer to save passwords'));
+assert(titles(query('automatic updates')).includes('Automatic updates'));
+assert(titles(query('block trackers')).includes('Block trackers'));
+assert(titles(query('memory target')).includes('Velocity Control'));
+assert(titles(query('import password')).includes('Import browser data'));
+assert.equal(query('private-user').length,0);assert.equal(query('private.example').length,0);
+assert.equal(query('xyznonexistent').length,0);
+const target=query('cursor light size').find(r=>r.children[0].children[0].textContent==='Cursor light size');target.click();
+assert.equal(ctx.settingSection,'appearance');assert.equal(search.value,'');assert(main.querySelectorAll('[data-setting-search]').find(n=>n.dataset.settingSearch==='Cursor light size').scrolled);
+const t=query('automatic updates').find(r=>r.children[0].children[0].textContent==='Automatic updates');t.click();
+assert.equal(ctx.settingSection,'updates');assert(main.querySelectorAll('[data-setting-search]').find(n=>n.dataset.settingSearch==='Automatic updates').scrolled);
+assert.equal(commands.length,0,'searching must not send commands or change settings');
+console.log('Settings search and navigation tests passed.');
+
+}
