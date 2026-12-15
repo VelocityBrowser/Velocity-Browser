@@ -95,7 +95,7 @@ impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { muted:false,download
 #[serde(tag="cmd", rename_all="snake_case")]
 enum Command { MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
-enum Event { MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), DownloadPrompt(String,String), DownloadProgress(String,i64,i64), DownloadStart(String,String,String), DownloadEnd(String,Option<PathBuf>,bool), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
+enum Event { MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), DownloadPrompt(String,String), DownloadProgress(String,i64,i64), DownloadStart(String,String,String), DownloadEnd(String,Option<PathBuf>,bool), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), StartupPage(u64), StartupMaintenance, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
 #[derive(Debug,Deserialize)]
 #[serde(tag="cmd",rename_all="snake_case")]
@@ -108,7 +108,7 @@ struct App {
     panel: String, closed: VecDeque<SavedTab>, notice: String, reader_text:String, zoom_dirty:bool,
     filter: control::Filter, usage: control::Usage, filter_errors: u64,
     extensions: Vec<extensions::Info>, extension_pending: Option<extensions::Manifest>, extension_status:String, extension_busy:bool,
-    source_profiles: Vec<browser_import::SourceProfile>,
+    source_profiles: Vec<browser_import::SourceProfile>, profiles_busy:bool, profiles_refresh_notice:bool,
     history_page: usize, history_query: String,
     update_staged: Option<PathBuf>, update_release: Option<updates::Release>, update_status: String, update_busy: bool, update_last: Option<Instant>,
     site_fullscreen:Option<(u64,u64,bool)>, main_hidden:bool, main_menu: bool, omnibox: bool, overlay: Vec<[f64;4]>, suggest_tx: std::sync::mpsc::Sender<(u64, String)>,
@@ -129,9 +129,10 @@ fn write_profile(dir:&Path,disk:&Disk)->Result<(),String>{
     result
 }
 fn shell_url(s: &str) -> bool { s == SHELL_URL || s == SHELL_WINDOWS_URL }
+static STARTED:std::sync::OnceLock<Instant>=std::sync::OnceLock::new();
 fn startup_log(dir: &Path, msg: &str) {
     if let Ok(mut file) = fs::OpenOptions::new().create(true).append(true).open(dir.join("startup.log")) {
-        let _ = writeln!(file, "{msg}");
+        let _ = writeln!(file, "[{} ms] {msg}",STARTED.get().map_or(0,|t|t.elapsed().as_millis()));
     }
 }
 fn sparx_site(s:&str)->bool{
@@ -189,8 +190,7 @@ impl App {
         disk.settings.cursor_glow_size=disk.settings.cursor_glow_size.clamp(40,240);
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
         let suggest_tx = suggestion_worker(proxy.clone());
-        control::monitor(proxy.clone());
-        let mut app = Self { source_profiles:browser_import::detect_profiles(),history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false, context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
+        let mut app = Self { source_profiles:Vec::new(),profiles_busy:false,profiles_refresh_notice:false,history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false, context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
         let restore = if app.disk.settings.restore { app.disk.tabs.clone() } else { vec![] };
         for tab in restore.into_iter().take(TAB_LIMIT) { if internal(&tab.url) || allowed(&tab.url) { app.insert(tab); } }
         if app.tabs.is_empty() { app.insert(SavedTab::home()); }
@@ -424,7 +424,7 @@ impl App {
                 }
             }
         }
-        let mut data = serde_json::json!({"sidebar_hidden":self.disk.sidebar_hidden,"sidebar_links":self.disk.sidebar_links,"downloads":self.disk.downloads,"reader_text":if self.panel=="reader"{self.reader_text.as_str()}else{""},"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"dial_favicons":self.disk.favicons,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"history_page":self.history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>()});
+        let mut data = serde_json::json!({"sidebar_hidden":self.disk.sidebar_hidden,"sidebar_links":self.disk.sidebar_links,"downloads":self.disk.downloads,"reader_text":if self.panel=="reader"{self.reader_text.as_str()}else{""},"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"dial_favicons":self.disk.favicons,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"profiles_busy":self.profiles_busy,"history_page":self.history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>()});
         let more = serde_json::json!({"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_status":self.extension_status,"extension_busy":self.extension_busy,"logins":self.disk.logins});
         let update = serde_json::json!({"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")} );
         if let (Some(target),Some(extra))=(data.as_object_mut(),more.as_object()){
@@ -483,8 +483,16 @@ impl App {
     fn open_settings(&mut self) {
         if let Some(id)=self.tabs.iter().find(|t| t.data.url==SETTINGS_URL).map(|t|t.id) { self.select(id); } else { self.new_tab(SETTINGS_URL.into()); }
     }
+    // Profile discovery is local I/O and must never block the window or startup.
+    fn scan_profiles(&mut self,notify:bool){
+        self.profiles_refresh_notice|=notify;
+        if self.profiles_busy{return;}
+        self.profiles_busy=true;
+        let p=self.proxy.clone();
+        std::thread::spawn(move||{let _=p.send_event(Event::ProfilesDetected(browser_import::detect_profiles()));});
+    }
     fn open_setup(&mut self){
-        self.source_profiles=browser_import::detect_profiles();
+        self.scan_profiles(false);
         if let Some(id)=self.tabs.iter().find(|t|t.data.url==SETUP_URL).map(|t|t.id){self.select(id);}else{self.new_tab(SETUP_URL.into());}
     }
     fn finish_setup(&mut self){
@@ -632,8 +640,25 @@ impl App {
         v.evaluate_script_with_callback(&script,move |result|{let _=p.send_event(Event::VaultFilled(tab,generation,result.trim()=="true"));}).map_err(|_|"Could not fill the selected field.".into())
     }
     fn action(&mut self, cmd:Command) {
-        // Keystrokes and dropdown geometry do not trigger state saves or full UI redraws.
+        // The handshake can arrive from both script startup and page-load completion.
+        // Paint the shell first; only initialise once, without a synchronous profile save.
         match &cmd {
+            Command::Ready=>{
+                if self.ready{return;}
+                self.ready=true;
+                startup_log(&self.dir,"Interface ready; bridge connected");
+                if let Some(w)=&self.window{w.set_title(concat!("Velocity Browser v",env!("VELOCITY_PUBLIC_VERSION")));}
+                self.scan_profiles(false);
+                if self.panel.is_empty()&&!internal(&self.tabs[self.current()].data.url){
+                    self.sync();
+                    let id=self.active;let p=self.proxy.clone();
+                    std::thread::spawn(move||{std::thread::sleep(Duration::from_millis(80));let _=p.send_event(Event::StartupPage(id));});
+                }else{self.show(false);}
+                let p=self.proxy.clone();
+                std::thread::spawn(move||{std::thread::sleep(Duration::from_millis(1500));let _=p.send_event(Event::StartupMaintenance);});
+                return;
+            },
+            Command::DetectProfiles=>{if matches!(self.panel.as_str(),"settings"|"setup"){self.scan_profiles(true);self.sync();}return;},
             Command::MakeDefaultBrowser=>{if self.panel=="settings"{self.notice=match default_browser::register_and_open(){Ok(())=>"Select Velocity Browser in Windows Default apps and confirm your choice. If it does not open directly, search for Velocity Browser there.".into(),Err(e)=>e};self.sync();}return;},
             Command::OpenDefaultApps=>{if self.panel=="settings"{self.notice=match default_browser::open_default_apps(){Ok(())=>"Search for Velocity Browser in Windows Default apps and select it for HTTP and HTTPS.".into(),Err(e)=>e};self.sync();}return;},
             Command::RefreshDefaultBrowser=>{if self.panel=="settings"{self.sync();}return;},
@@ -772,7 +797,7 @@ impl App {
                     self.filter.configure(&self.disk.settings.control);self.apply_policy();self.finish_setup();
                 }
             },
-            Command::DetectProfiles=>{if matches!(self.panel.as_str(),"settings"|"setup"){self.source_profiles=browser_import::detect_profiles();self.notice="Browser profiles refreshed.".into();}},
+            Command::DetectProfiles=>{},
             Command::ImportDetected{id,bookmarks,history}=>{if matches!(self.panel.as_str(),"settings"|"setup"){self.notice=browser_import::import_detected(&mut self.disk,&self.source_profiles,&id,bookmarks,history);}},
             Command::ImportProfile{browser,bookmarks,history}=>{if matches!(self.panel.as_str(),"settings"|"setup"){self.notice=browser_import::import_profile(&mut self.disk,&browser,bookmarks,history);}},
             Command::ImportPasswords=>{if matches!(self.panel.as_str(),"settings"|"setup"){self.notice=browser_import::import_passwords(&mut self.disk);}},
@@ -792,7 +817,7 @@ impl App {
             Command::SidebarOpen{url}=>{if allowed(&url){self.new_tab(url);}},
             Command::MuteTab{id}=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];let on=!t.muted;if let Some(v)=&t.view{if control::mute(v,on).is_ok(){t.muted=on;if on{t.audio=false;t.last_audio=None;t.last_active=Instant::now();let _=v.evaluate_script("document.querySelectorAll(\'audio,video\').forEach(m=>m.pause())");}else{control::resume(v);t.sleeping=false;}}}else{t.muted=on;}}},
             Command::Reader=>{if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityReaderToggle && window.velocityReaderToggle();");}},
-            Command::Ready=>{if !self.ready { startup_log(&self.dir, "Interface ready; bridge connected"); if let Some(w)=&self.window { w.set_title(concat!("Velocity Browser v",env!("VELOCITY_PUBLIC_VERSION"))); } } self.ready=true; self.show(false);if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty(){self.extension_run(extensions::Operation::List);}}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
+            Command::Ready=>{}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
             Command::Navigate{text}=>self.navigate(&text), Command::Open{url}=>if allowed(&url){self.navigate(&url)}, Command::Home=>self.navigate(HOME),
             Command::Back=>{let i=self.current();if self.tabs[i].back{if let Some(v)=&self.tabs[i].view{let _=v.go_back();}}}, Command::Forward=>{if let Some(v)=&self.tabs[self.current()].view{let _=v.go_forward();}},
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
@@ -985,6 +1010,20 @@ impl ApplicationHandler<Event> for App {
         Event::SuspendDone(id,generation)=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];if t.generation==generation {t.pending=false;if let Some(v)=&t.view {if t.downloads.get()>0 || id==self.active || self.detached.contains_key(&id) || t.data.pinned || t.audio || recently_audible(t.last_audio) || !control::quiet(v) || self.disk.settings.control.sleep_minutes==0{control::resume(v);t.sleeping=false;}else{t.sleeping=control::suspended(v);}}}}self.sync();},
         Event::Ui(c)=>self.action(c),
         Event::Suggestions(id, query, suggestions)=>{if self.omnibox && self.disk.settings.online_suggestions && self.disk.settings.search=="google" {if let Some(c)=&self.chrome {let payload=serde_json::json!({"id":id,"query":query,"items":suggestions});let _=c.evaluate_script(&format!("window.velocitySuggestions && window.velocitySuggestions({payload});"));}}},
+        Event::StartupPage(id)=>{
+            // Never restore a stale tab if the user has already navigated elsewhere.
+            if self.ready&&self.active==id&&self.panel.is_empty()&&!internal(&self.tabs[self.current()].data.url)&&self.tabs[self.current()].view.is_none(){self.show(false);}
+        },
+        Event::StartupMaintenance=>{
+            // Normal exit still saves immediately; all user-initiated saves are unchanged.
+            if self.ready{self.save();control::monitor(self.proxy.clone());if self.update_last.is_none(){self.check_updates();}if !self.disk.extension_pins.is_empty()&&!self.extension_busy&&self.extensions.is_empty(){self.extension_run(extensions::Operation::List);}}
+        },
+        Event::ProfilesDetected(profiles)=>{
+            self.source_profiles=profiles;self.profiles_busy=false;
+            if self.profiles_refresh_notice&&matches!(self.panel.as_str(),"settings"|"setup"){self.notice="Browser profiles refreshed.".into();}
+            self.profiles_refresh_notice=false;
+            if matches!(self.panel.as_str(),"settings"|"setup"){self.sync();}
+        },
         Event::ShellLoaded=>{startup_log(&self.dir,"Interface navigation completed");if let Some(c)=&self.chrome { let _=c.evaluate_script("window.velocityHandshake && window.velocityHandshake();"); }},
         Event::ShellTimeout=>{if !self.ready {startup_log(&self.dir,"Interface did not send ready within 8 seconds");if let Some(w)=&self.window {w.set_title("Velocity - interface not ready (see startup.log)");}}},
         Event::ShellError(msg)=>{startup_log(&self.dir,&format!("Interface JavaScript error: {msg}"));},
@@ -994,6 +1033,7 @@ impl ApplicationHandler<Event> for App {
     }}
 }
 fn main(){
+    let _=STARTED.set(Instant::now());
     let mut url=std::env::args_os().skip(1).filter_map(|a|a.into_string().ok()).find_map(|a|instance::external_url(&a));
     // Keep the per-profile lock until the event loop and all webviews are dropped.
     #[cfg(windows)]
