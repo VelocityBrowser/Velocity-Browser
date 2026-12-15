@@ -1,6 +1,6 @@
-# Velocity v0.1.13
+# Velocity v0.1.14
 
-- BeanCat plays the bundled original MP4 directly when its start-page button is clicked, without any file picker, external website or network media request. Closing the player stops playback.
-- Fixed the start-page content security policy to allow same-origin local video and a local Blob playback fallback, while external media and external connections remain blocked.
-- The original MP4 must be present at browser/assets/beancat.mp4 to compile the release. CI verifies its SHA-256 and byte count; the executable includes those exact bytes.
-- Existing saved-login and other browser features are unchanged. Windows playback still needs runtime verification.
+- Search individual settings across all Settings categories, including names, descriptions, group headings and available option labels.
+- Click a search result to jump straight to the matching control or group, with a highlighted location. Press Enter to open the first result or Escape to clear the search.
+- Searches are local and do not index saved login details or send queries over the network.
+- Existing preferences and browser functionality are unchanged.
