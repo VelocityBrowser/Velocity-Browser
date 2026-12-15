@@ -644,7 +644,7 @@ impl App {
         // Paint the shell first; only initialise once, without a synchronous profile save.
         match &cmd {
             Command::Ready=>{
-                if self.ready{return;}
+                if self.ready{self.sync();return;}
                 self.ready=true;
                 startup_log(&self.dir,"Interface ready; bridge connected");
                 if let Some(w)=&self.window{w.set_title(concat!("Velocity Browser v",env!("VELOCITY_PUBLIC_VERSION")));}
