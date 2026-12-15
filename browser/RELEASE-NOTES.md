@@ -1,6 +1,7 @@
-# Velocity v0.1.14
+# Velocity v0.1.15
 
-- Search individual settings across all Settings categories, including names, descriptions, group headings and available option labels.
-- Click a search result to jump straight to the matching control or group, with a highlighted location. Press Enter to open the first result or Escape to clear the search.
-- Searches are local and do not index saved login details or send queries over the network.
-- Existing preferences and browser functionality are unchanged.
+- Faster startup path: display the browser interface before restoring the active website and defer nonessential maintenance until after startup.
+- Detect other browser profiles in the background instead of blocking launch or opening import settings.
+- Delay initial resource sampling, update checking and pinned extension enumeration; prevent repeated startup work from duplicate ready messages.
+- Keep cached and built-in request filtering enabled, while delaying the initial online filter-list refresh.
+- Add elapsed-time startup diagnostics to help measure launch performance on Windows. Actual speed gains depend on the device and WebView2 runtime.
