@@ -234,14 +234,14 @@ function velocityCad(openOnshape) {
     tool='select';state.sketch=null;pending=null;pointer=null;
     canvas.classList.remove('drawing');
   }
-  function change(next,selected=state.selected,history=true) {
+  function change(next,selected=state.selected,history=true,keepFields=false) {
     try {
       const project=K.read(next), mesh=K.build(project.features);
       if(history) {
         undo.push(state.project);if(undo.length>60)undo.shift();redo.length=0;
       }
       state.project=project;state.mesh=mesh;state.selected=selected;
-      resetTool();refresh();saveLocal();
+      resetTool();refresh(keepFields);saveLocal();
       return true;
     } catch(err){toast(err.message);refresh();return false;}
   }
@@ -251,12 +251,12 @@ function velocityCad(openOnshape) {
     const prev=state.project;
     if(change(from.at(-1),-1,false)){from.pop();to.push(prev);refresh();viewport.view('fit');}
   }
-  function edit(index,patch) {
+  function edit(index,patch,keepFields=false) {
     const f=state.project.features.slice();
     f[index]={...f[index],...patch};
     if(f[index].kind==='rect' && ('w' in patch||'d' in patch))
       f[index].radius=Math.min(f[index].radius,Math.floor(Math.min(f[index].w,f[index].d)*50)/100);
-    change({...state.project,features:f},index);
+    change({...state.project,features:f},index,true,keepFields);
   }
   function remove() {
     if(state.selected<0)return;
@@ -399,23 +399,23 @@ function velocityCad(openOnshape) {
         b.style.backgroundColor=color;
       });box.append(sw);
     }
-    function update(patch) {
-      if(!pending) return edit(idx,patch);
+    function update(patch,keepFields=false) {
+      if(!pending) return edit(idx,patch,keepFields);
       try {
         const next={...pending,...patch};
         if('w' in patch||'d' in patch)next.radius=Math.min(next.radius,Math.floor(Math.min(next.w,next.d)*50)/100);
         pending=K.read({...state.project,features:[next]}).features[0];
         state.sketch=pending;
       }catch(err){toast(err.message);}
-      refresh();
+      refresh(keepFields);
     }
     function field(box,name,key) {
       const row=node('label','field',name), input=node('input');
       input.type='number';input.value=f[key];input.step='any';input.setAttribute('aria-label',name);
-      input.onchange=()=>update({[key]:input.valueAsNumber});row.append(input);box.append(row);
+      input.dataset.field=key;input.onchange=()=>update({[key]:input.valueAsNumber},true);row.append(input);box.append(row);
     }
     const info=block(''),name=node('input');name.value=f.name;name.maxLength=64;name.setAttribute('aria-label','Feature name');
-    name.onchange=()=>update({name:name.value});info.append(name);
+    name.dataset.field="name";name.onchange=()=>update({name:name.value},true);info.append(name);
     const group=node('div','group');
     for(const [k,label] of [['add','Extrude'],['cut','Cut']])
       button(group,'',label,k,()=>setOp(k,true),k+(k===f.op?' on':''));
@@ -444,8 +444,9 @@ function velocityCad(openOnshape) {
     }
     inspector.scrollTop=same?old:0;
   }
-  function refresh() {
+  function refresh(keepFields=false) {
     $('project').value=state.project.name;
+    $('project').disabled=tool!=='select';
     $('undo').disabled=!undo.length&&!pending;$('redo').disabled=!redo.length||!!pending;
     $('export').disabled=!state.mesh.tris.length||!!pending;
     $('save').disabled=!!pending;
@@ -460,14 +461,21 @@ function velocityCad(openOnshape) {
       hint.append(node('strong','',labels[tool]+' · Top plane'),node('span','sub',pending?'Adjust the dimensions, then press Enter.':radial?'Drag from the centre to set the radius.':'Drag between two opposite corners.'));
     }
     $('status').textContent=tool==='select'?'Drag to orbit   ·   Shift + drag to pan   ·   Scroll to zoom':'Sketch on XY   ·   Esc to cancel';
-    features();properties();viewport.request();
+    features();
+    // A change event can be fired while clicking the next field or the
+    // confirmation button. Preserve its DOM node until the click completes.
+    const edited=pending||state.project.features[state.selected];
+    if(keepFields&&edited) {
+      for(const input of inspector.querySelectorAll('input'))input.value=edited[input.dataset.field];
+    } else properties();
+    viewport.request();
   }
   const point=e=>{const r=canvas.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top];};
   const world=p=>viewport.unproject(...p)?.map(snap);
   function drawSketch(p,q) {
     const [x,y]=p,a=q[0]-x,b=q[1]-y;
     const radial=tool==='circle'||tool==='hex',size=Math.round(200*Math.hypot(a,b))/100;
-    const w=radial?size:Math.abs(a),d=radial?size:Math.abs(b);
+    const w=radial?size:Math.round(Math.abs(a)*100)/100,d=radial?size:Math.round(Math.abs(b)*100)/100;
     const z=op==='cut'?state.mesh.min[2]:0;
     const height=op==='cut'?Math.min(1000,Math.max(10,state.mesh.max[2]-z)):12;
     return {kind:tool,name:(op==='cut'?'Cut ':labels[tool]+' ')+(state.project.features.length+1),

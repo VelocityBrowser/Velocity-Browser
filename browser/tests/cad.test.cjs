@@ -43,3 +43,22 @@ for(const patch of [{w:NaN},{h:-5},{kind:'script'},{op:'bad'},{color:'url()'},{a
 }
 assert.throws(()=>K.read({...sample,features:Array(33).fill(box)}));
 console.log('CAD mesh, dimensions, feature order, project validation and STL passed.');
+
+// Exercise the actual shell bundle and the only outbound CAD action.
+{
+  const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+  const read=file=>fs.readFileSync(path.join(__dirname,'../ui/',file),'utf8');
+  const html=read('index.html');
+  const bundle=['cad-mesh.js','cad-view.js','cad.js'].map(read).join('\n');
+  assert(!/<\/script/i.test(bundle));
+  const shell=html.replace('/*__VELOCITY_CAD__*/',()=>bundle);
+  for(const [,script] of shell.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(script);
+  const calls=[],scope={send:(command,{text})=>calls.push([command,text]),velocityCad:open=>({open})};
+  vm.runInNewContext(html.slice(html.indexOf('let cadWorkspace='),html.indexOf('icons.cad=')),scope);
+  const page=scope.cadPage();
+  assert.equal(scope.cadPage(),page);
+  assert.equal(calls.length,0);
+  page.open();
+  assert.deepEqual(calls,[['navigate','velocity://onshape']]);
+  console.log('CAD shell syntax, workspace reuse and Onshape action passed.');
+}
