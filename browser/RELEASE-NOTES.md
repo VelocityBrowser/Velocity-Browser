@@ -1,7 +1,6 @@
-# Velocity v0.1.15
+# Velocity v0.1.16
 
-- Faster startup path: display the browser interface before restoring the active website and defer nonessential maintenance until after startup.
-- Detect other browser profiles in the background instead of blocking launch or opening import settings.
-- Delay initial resource sampling, update checking and pinned extension enumeration; prevent repeated startup work from duplicate ready messages.
-- Keep cached and built-in request filtering enabled, while delaying the initial online filter-list refresh.
-- Add elapsed-time startup diagnostics to help measure launch performance on Windows. Actual speed gains depend on the device and WebView2 runtime.
+- Fix stale Back and Forward buttons on YouTube videos, Shorts and other single-page websites by listening to native WebView2 history and source changes.
+- Keep the address bar, saved tab URL and browsing history synchronised with same-document navigation.
+- Query the renderer's current navigation capabilities before executing Back or Forward instead of relying on cached state.
+- Preserve native site history semantics and the startup improvements from v0.1.15.
