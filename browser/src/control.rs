@@ -100,7 +100,7 @@ pub fn monitor(proxy: EventLoopProxy<Event>) {
 mod native {
     use super::*;
     use wry::{WebView, WebViewExtWindows, MemoryUsageLevel};
-    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, CapturePreviewCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, DownloadStartingEventHandler, BytesReceivedChangedEventHandler, StateChangedEventHandler, take_pwstr};
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, CapturePreviewCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, DownloadStartingEventHandler, BytesReceivedChangedEventHandler, StateChangedEventHandler, HistoryChangedEventHandler, SourceChangedEventHandler, take_pwstr};
     use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
     pub fn install(v:&WebView, filter:Filter)->windows::core::Result<()> { unsafe {
         let web=v.webview(); let env=v.environment();
@@ -242,6 +242,28 @@ mod native {
         let mut token=0i64;core.cast::<ICoreWebView2_15>()?.add_FaviconChanged(&icon,&mut token)?;
         Ok(())
     }}
+    // Native top-level navigation events also fire for same-document SPA transitions.
+    pub fn watch_navigation(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{
+        let core=v.webview();
+        let p=proxy.clone();
+        let history=HistoryChangedEventHandler::create(Box::new(move |_,_|{
+            let _=p.send_event(Event::NavigationChanged(id,generation,false));Ok(())
+        }));
+        let mut token=0i64;core.add_HistoryChanged(&history,&mut token)?;
+        let source=SourceChangedEventHandler::create(Box::new(move |_,args|{
+            if let Some(args)=args{
+                let mut new_document=Default::default();
+                args.IsNewDocument(&mut new_document)?;
+                if !new_document.as_bool(){let _=proxy.send_event(Event::NavigationChanged(id,generation,true));}
+            }
+            Ok(())
+        }));
+        let mut token=0i64;core.add_SourceChanged(&source,&mut token)?;
+        Ok(())
+    }}
+    pub fn navigation_title(v:&WebView)->Option<String>{unsafe{
+        let mut raw=PWSTR::null();v.webview().DocumentTitle(&mut raw).ok()?;Some(take_pwstr(raw))
+    }}
     pub fn watch_fullscreen(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{
         let handler=ContainsFullScreenElementChangedEventHandler::create(Box::new(move |sender,_|{
             if let Some(core)=sender {let mut flag=Default::default();core.ContainsFullScreenElement(&mut flag)?;let _=proxy.send_event(Event::SiteFullscreen(id,generation,flag.as_bool()));}
@@ -285,6 +307,8 @@ mod native {
 #[cfg(not(windows))] pub fn downloads(_: &wry::WebView)->Result<(), &'static str>{Err("Windows only")}
 #[cfg(not(windows))] pub fn watch_media(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn request_favicon(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
+#[cfg(not(windows))] pub fn watch_navigation(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
+#[cfg(not(windows))] pub fn navigation_title(_: &wry::WebView)->Option<String>{None}
 #[cfg(not(windows))] pub fn watch_fullscreen(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn shortcuts(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn quiet(_: &wry::WebView)->bool{false}
