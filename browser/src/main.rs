@@ -516,6 +516,7 @@ impl App {
         let result = builder
             .with_initialization_script(init)
             .with_initialization_script(passwords::FOCUS_JS)
+            .with_initialization_script(include_str!("../ui/picture-in-picture.js"))
             .with_initialization_script("(()=>{let selected='';document.addEventListener('pointerdown',()=>{selected='';},true);document.addEventListener('selectionchange',()=>{const s=String(getSelection()||'');if(s.trim())selected=s.slice(0,30000);});window.__velocitySelectedText=()=>String(getSelection()||'').trim()||selected;})();")
             .with_ipc_handler(move |request| {
                 // Website IPC carries only a validated, non-secret focus hint.
@@ -822,7 +823,7 @@ impl App {
             },
             Command::ChooseWallpaper=>{
                 {
-                    match artwork::choose(&self.dir,1920){Ok(Some(id))=>{self.disk.settings.wallpaper_image=Some(id);self.notice="Wallpaper saved.".into();},Ok(None)=>{},Err(e)=>self.notice=e}
+                    match artwork::choose_wallpaper(&self.dir){Ok(Some(id))=>{self.disk.settings.wallpaper_image=Some(id);self.notice="Wallpaper saved.".into();},Ok(None)=>{},Err(e)=>self.notice=e}
                 }
             },
             Command::ClearWallpaper=>{self.disk.settings.wallpaper_image=None;},
@@ -943,7 +944,7 @@ impl ApplicationHandler<Event> for App {
                 if request.uri().path()=="/media/beancat.mp4"{return bean_cat::response(&request);}
                 if request.method()==wry::http::Method::GET && request.uri().path().starts_with("/artwork/") {
                     if let Some(bytes)=artwork::read(&log_protocol,request.uri().path()){
-                        return wry::http::Response::builder().status(200).header("Content-Type","image/png").header("X-Content-Type-Options","nosniff").header("Cache-Control","private, max-age=86400").body(Cow::Owned(bytes)).expect("artwork response");
+                        return wry::http::Response::builder().status(200).header("Content-Type",if request.uri().path().ends_with(".gif"){"image/gif"}else{"image/png"}).header("X-Content-Type-Options","nosniff").header("Cache-Control","private, max-age=86400").body(Cow::Owned(bytes)).expect("artwork response");
                     }
                 }
                 let valid = request.method() == wry::http::Method::GET && request.uri().path() == "/index.html";
@@ -1084,7 +1085,7 @@ impl ApplicationHandler<Event> for App {
         Event::YouTubeProbe(id,generation,epoch,url,safe)=>self.finish_youtube_probe(id,generation,epoch,url,safe),
         Event::SuspendDone(id,generation)=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];if t.generation==generation {t.pending=false;if let Some(v)=&t.view {if t.downloads.get()>0 || id==self.active || self.detached.contains_key(&id) || t.data.pinned || t.audio || recently_audible(t.last_audio) || !control::quiet(v) || self.disk.settings.control.sleep_minutes==0{control::resume(v);t.sleeping=false;}else{t.sleeping=control::suspended(v);}}}}self.sync();},
         Event::Ui(c)=>self.action(c),
-        Event::Suggestions(id, query, suggestions)=>{if self.omnibox && self.disk.settings.online_suggestions && self.disk.settings.search=="google" {if let Some(c)=&self.chrome {let payload=serde_json::json!({"id":id,"query":query,"items":suggestions});let _=c.evaluate_script(&format!("window.velocitySuggestions && window.velocitySuggestions({payload});"));}}},
+        Event::Suggestions(id, query, suggestions)=>{if (self.omnibox || (self.panel.is_empty() && self.tabs[self.current()].data.url==HOME)) && self.disk.settings.online_suggestions && self.disk.settings.search=="google" {if let Some(c)=&self.chrome {let payload=serde_json::json!({"id":id,"query":query,"items":suggestions});let _=c.evaluate_script(&format!("window.velocitySuggestions && window.velocitySuggestions({payload});"));}}},
         Event::StartupPage(id)=>{
             // Never restore a stale tab if the user has already navigated elsewhere.
             if self.ready&&self.active==id&&self.panel.is_empty()&&!internal(&self.tabs[self.current()].data.url)&&self.tabs[self.current()].view.is_none(){self.show(false);}

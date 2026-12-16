@@ -1,4 +1,4 @@
-//! User-selected local artwork. Decode bounded raster files and save only re-encoded images.
+//! User-selected local artwork. Bound and decode raster files; preserve validated GIF animation for wallpapers.
 use std::{fs, io::{Cursor, Read}, path::{Path,PathBuf}};
 const MAX_INPUT:u64=20*1024*1024;
 const MAX_OUTPUT:u64=12*1024*1024;
@@ -21,25 +21,49 @@ pub(crate) fn raster(bytes:&[u8],size:u32)->Result<Vec<u8>,String>{
     if bytes.len() as u64>MAX_OUTPUT{return Err("Image is too large after conversion.".into());}
     Ok(bytes)
 }
+fn validate_gif(bytes:&[u8])->Result<(),String>{
+    use image::{AnimationDecoder,ImageDecoder};
+    if bytes.len() as u64>MAX_INPUT||!(bytes.starts_with(b"GIF87a")||bytes.starts_with(b"GIF89a")){return Err("Invalid GIF or file exceeds 20 MB.".into());}
+    let mut decoder=image::codecs::gif::GifDecoder::new(Cursor::new(bytes)).map_err(|e|format!("Cannot decode GIF: {e}"))?;
+    let (w,h)=decoder.dimensions();
+    if w==0||h==0||w>1920||h>1920{return Err("GIF dimensions must be at most 1920 × 1920.".into());}
+    let mut limits=image::Limits::default();limits.max_image_width=Some(1920);limits.max_image_height=Some(1920);limits.max_alloc=Some(64*1024*1024);
+    decoder.set_limits(limits).map_err(|e|e.to_string())?;
+    let mut count=0u64;
+    for frame in decoder.into_frames(){count+=1;if count>600||count*u64::from(w)*u64::from(h)>160_000_000{return Err("GIF is too long or too large to animate efficiently.".into());}frame.map_err(|e|format!("Cannot decode GIF frame: {e}"))?;}
+    if count==0{return Err("GIF contains no frames.".into());}Ok(())
+}
 #[cfg(windows)]
-pub fn choose(dir:&Path,size:u32)->Result<Option<String>,String>{
-    let Some(file)=rfd::FileDialog::new().set_title("Choose a local image").add_filter("Images",&["png","jpg","jpeg","webp","bmp","ico"]).pick_file() else{return Ok(None)};
+fn choose_local(dir:&Path,size:u32,allow_gif:bool)->Result<Option<String>,String>{
+    let extensions:&[&str]=if allow_gif{&["png","jpg","jpeg","webp","bmp","ico","gif"]}else{&["png","jpg","jpeg","webp","bmp","ico"]};
+    let Some(file)=rfd::FileDialog::new().set_title("Choose a local image").add_filter("Images",extensions).pick_file() else{return Ok(None)};
     let f=fs::File::open(file).map_err(|e|e.to_string())?;
     let mut bytes=Vec::new();f.take(MAX_INPUT+1).read_to_end(&mut bytes).map_err(|e|e.to_string())?;
     if bytes.len() as u64>MAX_INPUT{return Err("Choose an image smaller than 20 MB.".into());}
-    let bytes=raster(&bytes,size)?;
+    let gif=allow_gif&&(bytes.starts_with(b"GIF87a")||bytes.starts_with(b"GIF89a"));
+    let bytes=if gif{validate_gif(&bytes)?;bytes}else{raster(&bytes,size)?};
     fs::create_dir_all(dir.join("artwork")).map_err(|e|e.to_string())?;
     let id=uuid::Uuid::new_v4().to_string();
-    fs::write(path(dir,&id).unwrap(),bytes).map_err(|e|e.to_string())?;
-    Ok(Some(id))
+    let target=if gif{dir.join("artwork").join(format!("{id}.gif"))}else{path(dir,&id).unwrap()};
+    fs::write(target,bytes).map_err(|e|e.to_string())?;
+    Ok(Some(if gif{format!("{id}.gif")}else{id}))
 }
+#[cfg(windows)]
+pub fn choose(dir:&Path,size:u32)->Result<Option<String>,String>{choose_local(dir,size,false)}
+#[cfg(windows)]
+pub fn choose_wallpaper(dir:&Path)->Result<Option<String>,String>{choose_local(dir,1920,true)}
+#[cfg(not(windows))]
+pub fn choose_wallpaper(_: &Path)->Result<Option<String>,String>{Err("Local wallpaper selection requires Windows.".into())}
 #[cfg(not(windows))]
 pub fn choose(_: &Path,_:u32)->Result<Option<String>,String>{Err("Local artwork selection requires Windows.".into())}
 pub fn read(dir:&Path,uri_path:&str)->Option<Vec<u8>>{
-    let id=uri_path.strip_prefix("/artwork/")?.strip_suffix(".png")?;
-    let file=fs::File::open(path(dir,id)?).ok()?;
-    let mut bytes=Vec::new();file.take(MAX_OUTPUT+1).read_to_end(&mut bytes).ok()?;
-    (bytes.len() as u64<=MAX_OUTPUT&&bytes.starts_with(b"\x89PNG\r\n\x1a\n")).then_some(bytes)
+    let name=uri_path.strip_prefix("/artwork/")?;
+    let (id,gif)=if let Some(id)=name.strip_suffix(".gif"){(id,true)}else{(name.strip_suffix(".png")?,false)};
+    if !valid_id(id){return None;}
+    let file=fs::File::open(if gif{dir.join("artwork").join(format!("{id}.gif"))}else{path(dir,id)?}).ok()?;
+    let limit=if gif{MAX_INPUT}else{MAX_OUTPUT};let mut bytes=Vec::new();file.take(limit+1).read_to_end(&mut bytes).ok()?;
+    let valid=if gif{bytes.starts_with(b"GIF87a")||bytes.starts_with(b"GIF89a")}else{bytes.starts_with(b"\x89PNG\r\n\x1a\n")};
+    (bytes.len() as u64<=limit&&valid).then_some(bytes)
 }
 pub fn favicon(bytes:&[u8])->Option<String>{
     if bytes.len()>256*1024 || !bytes.starts_with(b"\x89PNG\r\n\x1a\n"){return None;}
@@ -57,6 +81,10 @@ mod tests{
         assert!(read(root,"/artwork/../state.json").is_none());
         let id=uuid::Uuid::new_v4().to_string();
         assert_eq!(path(root,&id).unwrap(),root.join("artwork").join(format!("{id}.png")));
+    }
+    #[test]fn gif_validation_and_path(){
+        let bytes=base64::Engine::decode(&base64::engine::general_purpose::STANDARD,"R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7").unwrap();
+        assert!(validate_gif(&bytes).is_ok());assert!(validate_gif(b"GIF89a").is_err());assert!(read(Path::new("profile"),"/artwork/../state.gif").is_none());
     }
     #[test]fn favicon_rejects_non_png(){assert!(favicon(b"<svg onload='alert(1)'/>").is_none());}
 }
