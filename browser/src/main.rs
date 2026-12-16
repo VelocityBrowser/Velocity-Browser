@@ -99,10 +99,13 @@ struct Disk { sidebar_hidden:Vec<String>, zoom_sites:std::collections::HashMap<S
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct DownloadRow { id:String, url:String, path:String, status:String, #[serde(default)] received:i64, #[serde(default)] total:i64 }
 struct Tab { muted:bool, downloads:std::rc::Rc<std::cell::Cell<usize>>, navigation_epoch:u64, audio:bool, last_audio:Option<Instant>, favicon:Option<String>, favicon_origin:Option<String>, zoom: u16, id: u64, data: SavedTab, view: Option<WebView>, generation: u64, loading: bool, back: bool, forward: bool, error: Option<String>, last_active: Instant, sleeping: bool, pending: bool, low: bool, last_probe: Option<Instant> }
+fn disposable_new_tab(t:&Tab,detached:bool,protected:bool)->bool{
+    t.data.url==HOME&&!t.data.pinned&&t.view.is_none()&&!t.loading&&t.downloads.get()==0&&!detached&&!protected
+}
 impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { muted:false,downloads:std::rc::Rc::new(std::cell::Cell::new(0)),navigation_epoch:0,audio:false,last_audio:None,favicon:None,favicon_origin:None,zoom: 100, id, data, view: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
 #[serde(tag="cmd", rename_all="snake_case")]
-enum Command { MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
+enum Command { MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
 enum Event { MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), DownloadPrompt(String,String), DownloadProgress(String,i64,i64), DownloadStart(String,String,String), DownloadEnd(String,Option<PathBuf>,bool), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), NavigationChanged(u64,u64,bool), StartupPage(u64), StartupMaintenance, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
@@ -454,7 +457,7 @@ impl App {
         if !self.ready { return; }
         let Some(c) = &self.chrome else { return; };
         self.sync_detached();
-        let tabs: Vec<_> = self.tabs.iter().filter(|t|!self.detached.contains_key(&t.id)).map(|t| serde_json::json!({"audio":t.audio,"muted":t.muted,"favicon":t.favicon,"id":t.id,"zoom":t.zoom,"url":t.data.url,"title":t.data.title,"pinned":t.data.pinned,"group":t.data.group,"loading":t.loading,"sleeping":t.sleeping || (t.view.is_none() && !internal(&t.data.url)),"suspended":t.sleeping,"back":t.back,"forward":t.forward,"error":t.error})).collect();
+        let tabs: Vec<_> = self.tabs.iter().filter(|t|!self.detached.contains_key(&t.id)).map(|t| serde_json::json!({"audio":t.audio,"muted":t.muted,"favicon":t.favicon,"id":t.id,"zoom":t.zoom,"url":t.data.url,"title":t.data.title,"pinned":t.data.pinned,"group":t.data.group,"empty_new_tab":self.empty_new_tab(t),"loading":t.loading,"sleeping":t.sleeping || (t.view.is_none() && !internal(&t.data.url)),"suspended":t.sleeping,"back":t.back,"forward":t.forward,"error":t.error})).collect();
         let (ads,trackers)=self.filter.counts();
         let mut history_total=0usize;
         let mut history_rows=Vec::new();
@@ -549,6 +552,30 @@ impl App {
     }
     fn select(&mut self,id:u64) { if id!=self.active && !self.detached.contains_key(&id){self.leave_site_fullscreen();} if let Some(d)=self.detached.get(&id){d.window.focus_window();return;} if self.index(id).is_some() { self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear(); if id!=self.active {let old=self.current();self.tabs[old].last_active=Instant::now();self.active=id;}let i=self.current();self.tabs[i].last_active=Instant::now();self.tabs[i].last_probe=None; self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
     fn new_tab(&mut self, url: String) { if self.tabs.len() >= TAB_LIMIT { self.notice="Tab safety limit reached (4096).".into(); return; } let mut d=SavedTab::home(); if url != HOME { d.title=match url.as_str(){SETTINGS_URL=>"Settings".into(),SETUP_URL=>"Welcome to Velocity".into(),_=>url.clone()}; d.url=url; } let id=self.insert(d); if self.tabs.iter().filter(|t|t.view.is_some()).count()>=LIVE_LIMIT.saturating_sub(2)&&!internal(&self.tabs[self.index(id).unwrap()].data.url){self.notice="New tab queued in background to protect memory.".into();self.apply_policy();}else{self.select(id);} }
+    fn empty_new_tab(&self,t:&Tab)->bool{
+        disposable_new_tab(t,self.detached.contains_key(&t.id),t.id==self.active&&!self.panel.is_empty())
+    }
+    fn close_new_tabs(&mut self,keep_active:bool){
+        let mut ids:std::collections::HashSet<u64>=self.tabs.iter().filter(|t|self.empty_new_tab(t)&&!(keep_active&&t.id==self.active)).map(|t|t.id).collect();
+        // Leave one usable main-window tab when every tab is an empty start page.
+        if self.tabs.iter().all(|t|self.detached.contains_key(&t.id)||ids.contains(&t.id)){
+            ids.remove(&self.active);
+        }
+        if ids.is_empty(){return;}
+        let switch=ids.contains(&self.active);
+        let next=if switch{
+            let i=self.current();
+            self.tabs.iter().skip(i+1).chain(self.tabs[..i].iter().rev()).find(|t|!ids.contains(&t.id)&&!self.detached.contains_key(&t.id)).map(|t|t.id)
+        }else{None};
+        // Batch removal: do not fill the recently closed list with disposable pages,
+        // activate intermediate tabs, or recreate any surviving native renderer.
+        self.tabs.retain(|t|!ids.contains(&t.id));
+        if let Some(id)=next{
+            self.active=id;
+            let i=self.current();self.tabs[i].last_active=Instant::now();self.tabs[i].last_probe=None;
+            self.panel=base_panel(&self.tabs[i].data.url);self.show(false);
+        }
+    }
     fn close(&mut self,id:u64) { if self.site_fullscreen.is_some_and(|(a,_,_)|a==id){self.leave_site_fullscreen();} if let Some(i)=self.index(id) { if self.tabs[i].downloads.get()>0{self.notice="Wait for this tab’s download to finish before closing it.".into();self.sync();return;}let t=self.tabs.remove(i); self.closed.push_front(t.data.clone()); self.closed.truncate(30); drop(t); self.detached.remove(&id); if !self.tabs.iter().any(|t|!self.detached.contains_key(&t.id)) { self.active=self.insert(SavedTab::home()); } else if id==self.active { self.active=self.tabs.iter().skip(i).chain(self.tabs.iter().take(i)).find(|t|!self.detached.contains_key(&t.id)).unwrap().id;let a=self.current();self.tabs[a].last_active=Instant::now(); } self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
     fn open_settings(&mut self) {
         if let Some(id)=self.tabs.iter().find(|t| t.data.url==SETTINGS_URL).map(|t|t.id) { self.select(id); } else { self.new_tab(SETTINGS_URL.into()); }
@@ -887,7 +914,7 @@ impl App {
             Command::SidebarOpen{url}=>{if allowed(&url){self.new_tab(url);}},
             Command::MuteTab{id}=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];let on=!t.muted;if let Some(v)=&t.view{if control::mute(v,on).is_ok(){t.muted=on;if on{t.audio=false;t.last_audio=None;t.last_active=Instant::now();let _=v.evaluate_script("document.querySelectorAll(\'audio,video\').forEach(m=>m.pause())");}else{control::resume(v);t.sleeping=false;}}}else{t.muted=on;}}},
             Command::Reader=>{if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityReaderToggle && window.velocityReaderToggle();");}},
-            Command::Ready=>{}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id),
+            Command::Ready=>{}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id), Command::CloseNewTabs{keep_active}=>self.close_new_tabs(keep_active),
             Command::Navigate{text}=>self.navigate(&text), Command::Open{url}=>if allowed(&url){self.navigate(&url)}, Command::Home=>self.navigate(HOME),
             Command::Back=>{let i=self.current();if let Some(v)=&self.tabs[i].view{if v.can_go_back().unwrap_or(self.tabs[i].back){let _=v.go_back();}}}, Command::Forward=>{let i=self.current();if let Some(v)=&self.tabs[i].view{if v.can_go_forward().unwrap_or(self.tabs[i].forward){let _=v.go_forward();}}},
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
@@ -1254,4 +1281,23 @@ mod tab_group_tests{
     use super::*;
     #[test]fn old_profiles_still_load(){let t:SavedTab=serde_json::from_str(r#"{"url":"velocity://newtab","title":"New tab","pinned":false}"#).unwrap();assert!(t.group.is_none());}
     #[test]fn group_persists_and_validates(){let mut t=SavedTab::home();let mut g=TabGroup{id:uuid::Uuid::new_v4().to_string(),name:"  Work  ".into(),colour:"blue".into(),collapsed:true};g.sanitize();assert!(g.valid());assert_eq!(g.name,"Work");t.group=Some(g.clone());let copy:SavedTab=serde_json::from_str(&serde_json::to_string(&t).unwrap()).unwrap();assert_eq!(copy.group,Some(g));assert_eq!(group_colour("bad"),"red");assert_eq!(group_name(" "), "Group");assert_eq!(group_name(&"a".repeat(60)).len(),40);}
+}
+
+#[cfg(test)]
+mod close_new_tab_tests{
+    use super::*;
+    #[test]fn only_empty_start_pages_are_disposable(){
+        let mut t=Tab::new(1,SavedTab::home());
+        assert!(disposable_new_tab(&t,false,false));
+        assert!(!disposable_new_tab(&t,true,false));
+        assert!(!disposable_new_tab(&t,false,true));
+        t.data.pinned=true;assert!(!disposable_new_tab(&t,false,false));t.data.pinned=false;
+        t.loading=true;assert!(!disposable_new_tab(&t,false,false));t.loading=false;
+        t.downloads.set(1);assert!(!disposable_new_tab(&t,false,false));t.downloads.set(0);
+        for url in [SETTINGS_URL,SETUP_URL,"https://www.youtube.com/watch?v=example","https://example.com/"]{
+            t.data.url=url.into();assert!(!disposable_new_tab(&t,false,false));
+        }
+        t.data.url=HOME.into();t.data.group=Some(TabGroup{id:uuid::Uuid::new_v4().to_string(),name:"Work".into(),colour:"blue".into(),collapsed:true});
+        assert!(disposable_new_tab(&t,false,false));
+    }
 }
