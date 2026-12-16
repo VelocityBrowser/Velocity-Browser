@@ -54,7 +54,6 @@ function velocityCad(openOnshape) {
     #project:hover,#project:focus{border-color:#64738b}
     #saved{display:inline-flex;align-items:center;gap:4px;color:#adb9ce;font-size:11px;white-space:nowrap}
     #saved svg{width:14px;color:#6ddcb7}
-    .badge{font-size:10px;letter-spacing:.6px;text-transform:uppercase;font-weight:600;background:#ff49631f;border-radius:4px;color:#ff96aa;margin-left:6px;padding:3px 6px}
     nav{height:49px;gap:2px;background:white;padding:0 11px;border-bottom:1px solid var(--line);flex:none;overflow-x:auto;scrollbar-width:thin}
     nav button{height:33px}nav .shape svg{color:#235eb9}nav .label{font-weight:600;color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.7px;padding:0 4px}
     main{display:flex;min-height:0;flex:1;position:relative;overflow:hidden}
@@ -99,7 +98,7 @@ function velocityCad(openOnshape) {
     dialog{padding:22px;border:1px solid #dce3ed;border-radius:12px;width:min(420px,90%);color:#263448;box-shadow:0 8px 36px #15263b2e;background:white}
     dialog::backdrop{background:#101d344f}dialog p{margin:12px 0 18px;white-space:pre-line}dialog .row{justify-content:flex-end;flex-wrap:wrap}
     #treeToggle,#propsToggle,.dismiss{display:none}
-    @container (max-width:1150px){#saved,.badge{display:none}header{gap:2px}nav button{padding:0 7px}}
+    @container (max-width:1150px){#saved{display:none}header{gap:2px}nav button{padding:0 7px}}
     @container (max-width:990px){
       #treeToggle,#tree .dismiss{display:inline-flex}
       #tree{display:none;position:absolute;top:0;bottom:0;left:0;width:225px;box-shadow:4px 0 14px #2a3a5314}
@@ -117,7 +116,7 @@ function velocityCad(openOnshape) {
   <div id="studio">
     <header>
       <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M1 5h8l7 14L23 5h8L19 28h-6zM12 5h8l-4 8z"/></svg><span>Velocity CAD</span></div>
-      <span class="badge">Preview</span><span class="sep"></span>
+      <span class="sep"></span>
       <input id="project" aria-label="Project name" title="Rename project" maxlength="64"><span id="saved"></span><span class="flex"></span>
       <input type="file" id="pickFile" accept=".vcad,.json" hidden>
     </header>
@@ -284,7 +283,7 @@ function velocityCad(openOnshape) {
     resetTool();select(-1);if(wasDrawing)setView('iso');
   }
   function start(kind) {
-    if(state.project.features.length>=K.limit){toast('This preview supports 32 features.');return;}
+    if(state.project.features.length>=K.limit){toast('A part can have up to 32 features.');return;}
     if(!state.project.features.some(f=>!f.hidden&&f.op==='add'))op='add';
     resetTool();tool=kind;state.selected=-1;
     canvas.classList.add('drawing');tree.classList.remove('open');inspector.classList.remove('open');

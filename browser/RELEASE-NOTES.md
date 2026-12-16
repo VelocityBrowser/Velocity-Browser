@@ -1,7 +1,6 @@
-# Velocity v0.1.20
+# Velocity v0.1.21
 
-- Replace the main window's separate Windows title bar with integrated Velocity window controls on the tab row.
-- Minimise, maximise/restore and close using themed buttons; double-click or drag the empty tab-bar space to manage the window.
-- Resize the restored window from its edges and corners using native window operations.
-- Restore standard Windows decorations if the interface fails during startup. Detached windows keep their existing native title bars.
-- Retain existing tab groups, empty-tab cleanup, media and start-page features.
+- Open Velocity CAD from the Velocity menu or type velocity://cad. Sketch, extrude, cut, edit dimensions and export STL files. Save editable projects as .vcad files.
+- Open Onshape in a separate tab from the editor or Velocity menu. Your local model stays on your device.
+- Press Ctrl+H to search browsing history as you type. Use the × next to a result to remove just that entry. Clear all history still asks for confirmation.
+- The sidebar now shows Home, Bookmarks, History and Performance followed by YouTube, Netflix, Twitch, Spotify, Google, Discord and GitHub. Use + to show other tools and previous custom shortcuts.

@@ -9,7 +9,7 @@ function velocitySolid() {
   const check = (ok, reason) => { if (!ok) throw Error(reason); };
   function read(data) {
     check(data?.format === 'velocity-cad-1' && Array.isArray(data.features), 'Choose a Velocity CAD project.');
-    check(data.features.length <= limit, 'The preview supports up to 32 features.');
+    check(data.features.length <= limit, 'A part can have up to 32 features.');
     const title = t => {
       check(typeof t === 'string' && t.trim().length && t.length <= 64 && !/[\x00-\x1f]/.test(t), 'Enter a name of 1–64 characters.');
       return t.trim();
@@ -123,7 +123,7 @@ function velocitySolid() {
         if(inside.has(a.id)) inside.delete(a.id); else inside.add(a.id);
         if(!inside.size||b.at(mid)-a.at(mid)<1e-9) continue;
         work+=zOrder.length;
-        check(work<160000,'Too many overlapping sketches for the preview.');
+        check(work<160000,'Too many overlapping sketches. Simplify this part.');
         const ids=zOrder.map(order=>order.find(id=>inside.has(id)));
         const solid=ids.map(id=>id!==undefined&&features[id].op==='add');
         if(!solid.includes(true)) continue;

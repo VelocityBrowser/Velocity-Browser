@@ -1,19 +1,15 @@
-# Velocity CAD preview
+# Moving a project from the CAD preview
 
-This draft is for Windows 10 and 11 x64. Keep the test executable in its own folder. The build uses the separate %LOCALAPPDATA%\VelocityCADPreview profile, skips first-run setup and disables browser updates and default-browser registration. The first launch opens a local sample part.
+1. In the preview, finish any open sketch and click **Save** to download the editable .vcad file.
+2. Open the regular Velocity Browser. Choose **Velocity CAD** from the Velocity menu or enter `velocity://cad`.
+3. Choose **Open**, select the .vcad file and confirm **Replace**. Save any previous part first.
 
-## Try the editor
+The Windows preview and regular browser keep their profiles separate. The desktop editor autosaves one working project locally. Use Save for additional projects and backups. The same steps work for files saved in the standalone HTML preview.
 
-1. Open Velocity CAD from the cube in the sidebar, the main menu or `velocity://cad`.
-2. Drag to orbit, Shift-drag to pan and scroll to zoom. Select a feature on the left to change its dimensions. Click the eye to suppress it.
-3. Choose New, then Replace. Draw a rectangle on the grid, enter the height in millimetres and click Extrude. Choose Cut and draw a circle over the part. Check the depth and confirm Cut.
-4. Save an editable .vcad project, open it again, and export a binary STL in millimetres. One working project autosaves locally. Save a file before switching projects or removing the preview profile.
-5. Choose Open Onshape. A normal website tab opens the Onshape documents page or focuses an existing tab at that origin. Sign in there if needed. The editor does not upload, sync or convert local projects to Onshape. Use the CAD tab to return to your sketch.
+## Working on a part
 
-## Preview scope
+Drag to orbit, Shift-drag to pan and scroll to zoom. Choose a shape and drag on the top plane to sketch. Enter the height in millimetres, then select **Extrude** or **Cut**. Click the eye beside a feature to suppress it. Reorder a feature to change how it interacts with earlier features.
 
-One part studio with up to 32 ordered features, XY profiles and Z extrusions. Curves are tessellated. Inspect exported meshes before using them. Features touching only along an edge or at a point can yield a non-manifold part. There is no sketch constraint solver, assembly workbench, STEP support or account sync.
+**Open Onshape** opens or focuses the Onshape website in a regular tab. Local files stay on your device unless you choose to share them.
 
-Run `node tests/cad.test.cjs` from the browser folder. The main shell embeds the local modules with its existing content security policy. No website receives privileged browser commands. Windows smoke tests should cover save/open, reloading the draft, native window resizing, switching website tabs, WebGL in Onshape and the normal browser running alongside the preview.
-
-Keep this PR in draft. The preview flag, profile handling and versioning require review before any release.
+The editor supports 32 ordered features per part, XY profiles and Z extrusions. STL export uses millimetres and approximates curves with triangles. Inspect exported meshes before using them. Touching only at an edge or point can produce a non-manifold mesh. For editable backups, keep your .vcad files.
