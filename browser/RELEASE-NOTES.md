@@ -1,6 +1,7 @@
-# Velocity v0.1.16
+# Velocity v0.1.17
 
-- Fix stale Back and Forward buttons on YouTube videos, Shorts and other single-page websites by listening to native WebView2 history and source changes.
-- Keep the address bar, saved tab URL and browsing history synchronised with same-document navigation.
-- Query the renderer's current navigation capabilities before executing Back or Forward instead of relying on cached state.
-- Preserve native site history semantics and the startup improvements from v0.1.15.
+- Organise tabs into named, colour-coded groups using the tab context menu.
+- Click a group label to collapse or expand its tabs; right-click to rename, change colour, add a new tab or ungroup without closing pages.
+- Drag tabs into another group or onto an ungrouped tab to change membership.
+- Group membership and collapsed state are saved when session restoration is enabled. Pinned and detached tabs remain separate.
+- Keyboard tab cycling skips collapsed groups. Existing YouTube navigation and startup improvements are retained.
