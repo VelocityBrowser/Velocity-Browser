@@ -22,9 +22,18 @@ use wry::WebViewBuilderExtWindows;
 
 const HOME: &str = "velocity://newtab";
 const SETTINGS_URL: &str = "velocity://settings";
+// Preview only. Keep normal user data and update checks separate until sign-off.
+const CAD_PREVIEW: bool = true;
+const CAD_URL: &str = "velocity://cad";
+const ONSHAPE_URL: &str = "https://cad.onshape.com/documents";
+const CAD_JS: &str = concat!(
+    include_str!("../ui/cad-mesh.js"), "\n",
+    include_str!("../ui/cad-view.js"), "\n",
+    include_str!("../ui/cad.js"), "\n"
+);
 const SETUP_URL: &str = "velocity://setup";
-fn internal(url: &str) -> bool { matches!(url, HOME | SETTINGS_URL | SETUP_URL) }
-fn base_panel(url: &str) -> String { match url { SETTINGS_URL => "settings".into(), SETUP_URL => "setup".into(), _ => String::new() } }
+fn internal(url: &str) -> bool { matches!(url, HOME | SETTINGS_URL | SETUP_URL | CAD_URL) }
+fn base_panel(url: &str) -> String { match url { CAD_URL => "cad".into(), SETTINGS_URL => "settings".into(), SETUP_URL => "setup".into(), _ => String::new() } }
 const SHELL_URL: &str = "velocityui://localhost/index.html";
 const SHELL_WINDOWS_URL: &str = "http://velocityui.localhost/index.html";
 const SHELL: &str = include_str!("../ui/index.html");
@@ -44,6 +53,7 @@ fn branded_html(html:&str)->String {
     let logo=base64::Engine::encode(&base64::engine::general_purpose::STANDARD,BRAND_PNG);
     let raw=include_str!(concat!(env!("OUT_DIR"),"/site-icons.json"));let icons:std::collections::BTreeMap<String,String>=serde_json::from_str(raw).unwrap_or_default();let icons=icons.into_iter().filter(|(k,v)|k.len()<80&&k.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'.'||b==b'-')&&v.len()<12000&&v.starts_with("data:image/png;base64,")&&v[22..].bytes().all(|b|b.is_ascii_alphanumeric()||b==b'+'||b==b'/'||b==b'=')).collect::<std::collections::BTreeMap<_,_>>();let encoded=serde_json::to_string(&icons).unwrap_or_else(|_|"{}".into());
     html.replace("__VELOCITY_LOGO_DATA__",&logo).replace("__VELOCITY_PUBLIC_VERSION__",env!("VELOCITY_PUBLIC_VERSION")).replace("__VELOCITY_SITE_ICONS_JSON__",&encoded)
+        .replace("/*__VELOCITY_CAD__*/",CAD_JS)
 }
 const TOP: f64 = 91.;
 const FRAME_GRIP:f64=10.;
@@ -129,7 +139,7 @@ struct App {
     update_staged: Option<PathBuf>, update_release: Option<updates::Release>, update_status: String, update_busy: bool, update_last: Option<Instant>,
     site_fullscreen:Option<(u64,u64,bool)>, main_hidden:bool, main_menu: bool, omnibox: bool, overlay: Vec<[f64;4]>, suggest_tx: std::sync::mpsc::Sender<(u64, String)>,
 }
-fn data_dir() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("VelocityBrowser") }
+fn data_dir() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join(if CAD_PREVIEW { "VelocityCADPreview" } else { "VelocityBrowser" }) }
 fn write_profile(dir:&Path,disk:&Disk)->Result<(),String>{
     let bytes=serde_json::to_vec_pretty(disk).map_err(|e|e.to_string())?;
     let temp=dir.join(format!("state-{}.tmp",uuid::Uuid::new_v4()));
@@ -211,6 +221,11 @@ impl App {
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
         let suggest_tx = suggestion_worker(proxy.clone());
         let mut app = Self { source_profiles:Vec::new(),profiles_busy:false,profiles_refresh_notice:false,history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false, context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
+        if CAD_PREVIEW && !existing {
+            app.disk.setup_completed = Some(true);
+            app.disk.settings.auto_updates = false;
+            app.insert(SavedTab { url: CAD_URL.into(), title: "Velocity CAD".into(), pinned: false, group: None });
+        }
         let restore = if app.disk.settings.restore { app.disk.tabs.clone() } else { vec![] };
         for tab in restore.into_iter().take(TAB_LIMIT) { if internal(&tab.url) || allowed(&tab.url) { app.insert(tab); } }
         if app.tabs.is_empty() { app.insert(SavedTab::home()); }
@@ -557,7 +572,14 @@ impl App {
         self.sync();
     }
     fn select(&mut self,id:u64) { if id!=self.active && !self.detached.contains_key(&id){self.leave_site_fullscreen();} if let Some(d)=self.detached.get(&id){d.window.focus_window();return;} if self.index(id).is_some() { self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear(); if id!=self.active {let old=self.current();self.tabs[old].last_active=Instant::now();self.active=id;}let i=self.current();self.tabs[i].last_active=Instant::now();self.tabs[i].last_probe=None; self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
-    fn new_tab(&mut self, url: String) { if self.tabs.len() >= TAB_LIMIT { self.notice="Tab safety limit reached (4096).".into(); return; } let mut d=SavedTab::home(); if url != HOME { d.title=match url.as_str(){SETTINGS_URL=>"Settings".into(),SETUP_URL=>"Welcome to Velocity".into(),_=>url.clone()}; d.url=url; } let id=self.insert(d); if self.tabs.iter().filter(|t|t.view.is_some()).count()>=LIVE_LIMIT.saturating_sub(2)&&!internal(&self.tabs[self.index(id).unwrap()].data.url){self.notice="New tab queued in background to protect memory.".into();self.apply_policy();}else{self.select(id);} }
+    fn new_tab(&mut self, url: String) {
+        if url == CAD_URL {
+            if let Some(id) = self.tabs.iter().find(|t| t.data.url == CAD_URL).map(|t| t.id) {
+                self.select(id);
+                return;
+            }
+        }
+        if self.tabs.len() >= TAB_LIMIT { self.notice="Tab safety limit reached (4096).".into(); return; } let mut d=SavedTab::home(); if url != HOME { d.title=match url.as_str(){CAD_URL=>"Velocity CAD".into(),SETTINGS_URL=>"Settings".into(),SETUP_URL=>"Welcome to Velocity".into(),_=>url.clone()}; d.url=url; } let id=self.insert(d); if self.tabs.iter().filter(|t|t.view.is_some()).count()>=LIVE_LIMIT.saturating_sub(2)&&!internal(&self.tabs[self.index(id).unwrap()].data.url){self.notice="New tab queued in background to protect memory.".into();self.apply_policy();}else{self.select(id);} }
     fn empty_new_tab(&self,t:&Tab)->bool{
         disposable_new_tab(t,self.detached.contains_key(&t.id),t.id==self.active&&!self.panel.is_empty())
     }
@@ -609,6 +631,16 @@ impl App {
     }
     fn navigate(&mut self, text:&str) {
         self.leave_site_fullscreen();
+        if text.trim() == CAD_URL { self.new_tab(CAD_URL.into()); return; }
+        if text.trim() == "velocity://onshape" {
+            // Use an ordinary website tab, never a frame in the privileged browser UI.
+            let existing = self.tabs.iter().find(|tab|
+                web_origin(&tab.data.url).as_deref() == Some("https://cad.onshape.com")
+            ).map(|t| t.id);
+            if let Some(id) = existing { self.select(id); }
+            else { self.new_tab(ONSHAPE_URL.into()); }
+            return;
+        }
         if text.trim()==SETUP_URL {self.open_setup();return;}
         if text.trim()==SETTINGS_URL {self.open_settings();return;}
         if text.trim()=="velocity://extensions" {self.panel="extensions".into();self.show(false);self.extension_run(extensions::Operation::List);return;}
@@ -716,6 +748,11 @@ impl App {
     }
     fn configure_passwords(&mut self){for t in &self.tabs{if let Some(v)=&t.view{if let Err(e)=passwords::configure(v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){self.notice=format!("Autofill unavailable: {e}");}}}}
     fn check_updates(&mut self) {
+        if CAD_PREVIEW {
+            self.update_status = "Updates are disabled for the CAD preview.".into();
+            self.sync();
+            return;
+        }
         if self.update_busy {return;} self.update_last=Some(Instant::now());
         if updates::repo().is_none(){self.update_status="No release channel configured for this local build.".into();self.sync();return;}
         self.update_busy=true;self.update_status="Checking for updates…".into();self.sync();let p=self.proxy.clone();
@@ -767,6 +804,11 @@ impl App {
             Command::WindowResize{edge}=>{if let Some(w)=&self.window{if frame_resizable(w){if let Some(direction)=frame_direction(edge){let _=w.drag_resize_window(direction);}}}return;},
             Command::WindowClose=>return,
             Command::DetectProfiles=>{if matches!(self.panel.as_str(),"settings"|"setup"){self.scan_profiles(true);self.sync();}return;},
+            Command::MakeDefaultBrowser if CAD_PREVIEW => {
+                self.notice="The CAD preview cannot register as your default browser.".into();
+                self.sync();
+                return;
+            },
             Command::MakeDefaultBrowser=>{if self.panel=="settings"{self.notice=match default_browser::register_and_open(){Ok(())=>"Select Velocity Browser in Windows Default apps and confirm your choice. If it does not open directly, search for Velocity Browser there.".into(),Err(e)=>e};self.sync();}return;},
             Command::OpenDefaultApps=>{if self.panel=="settings"{self.notice=match default_browser::open_default_apps(){Ok(())=>"Search for Velocity Browser in Windows Default apps and select it for HTTP and HTTPS.".into(),Err(e)=>e};self.sync();}return;},
             Command::RefreshDefaultBrowser=>{if self.panel=="settings"{self.sync();}return;},
@@ -794,7 +836,7 @@ impl App {
             Command::Overlay { rects } => { self.overlay=rects.iter().copied().take(6).collect(); self.layer(); return; }
             Command::Omnibox { open } => { self.set_omnibox(*open); return; }
             Command::MainMenu { open } => { if *open { self.set_omnibox(false); } self.set_main_menu(*open); return; }
-            Command::SidebarBuiltin{id}=>{if ["home","star","history","download","reopen","performance","chatgpt","settings","reader","math"].contains(&id.as_str()){if self.disk.sidebar_hidden.contains(id){self.disk.sidebar_hidden.retain(|v|v!=id);}else{self.disk.sidebar_hidden.push(id.clone());}}self.save();self.sync();return;},
+            Command::SidebarBuiltin{id}=>{if ["home","star","history","download","reopen","performance","chatgpt","settings","reader","math","cad"].contains(&id.as_str()){if self.disk.sidebar_hidden.contains(id){self.disk.sidebar_hidden.retain(|v|v!=id);}else{self.disk.sidebar_hidden.push(id.clone());}}self.save();self.sync();return;},
             Command::SidebarAdd{title,url}=>{match dial_values(title,url,"#5865f2"){Ok((title,url,colour))=>{let links=self.disk.sidebar_links.get_or_insert_with(Vec::new);if links.len()<24&&!links.iter().any(|d|d.url==url){links.push(SpeedDial{id:uuid::Uuid::new_v4().to_string(),title,url,colour,icon:None});}},Err(e)=>self.notice=e}self.save();self.sync();return;},
             Command::SidebarRemove{id}=>{if let Some(v)=&mut self.disk.sidebar_links{v.retain(|d|d.id!=*id);}self.save();self.sync();return;},
             Command::SidebarToggle=>{self.disk.settings.sidebar=!self.disk.settings.sidebar;self.resize();self.save();self.sync();return;},
@@ -970,7 +1012,7 @@ impl App {
 impl ApplicationHandler<Event> for App {
     fn resumed(&mut self, el:&ActiveEventLoop) {
         if self.window.is_some(){return;}
-        let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(application_icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true);
+        let attrs=Window::default_attributes().with_title(if CAD_PREVIEW { "Velocity CAD Preview" } else { "Velocity Browser" }).with_window_icon(application_icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true);
         #[cfg(windows)] let attrs={use winit::platform::windows::WindowAttributesExtWindows;attrs.with_taskbar_icon(application_icon()).with_decorations(false).with_undecorated_shadow(true)};
         let w=el.create_window(attrs).expect("window creation"); self.window=Some(w);
         let _ = fs::write(self.dir.join("startup.log"), concat!("Velocity v",env!("VELOCITY_PUBLIC_VERSION")," (build ",env!("CARGO_PKG_VERSION"),") startup\n"));
@@ -1315,3 +1357,29 @@ mod close_new_tab_tests{
 }
 
 #[cfg(test)]mod window_frame_tests{use super::*;#[test]fn validates_resize_directions(){for edge in ["n","ne","e","se","s","sw","w","nw"]{assert!(frame_direction(edge).is_some());}assert!(frame_direction("invalid").is_none());}}
+
+#[cfg(test)]
+mod cad_tests {
+    use super::*;
+
+    #[test]
+    fn cad_is_local_and_onshape_is_a_website() {
+        assert!(internal(CAD_URL));
+        assert!(!allowed(CAD_URL));
+        assert_eq!(base_panel(CAD_URL), "cad");
+        assert!(!internal(ONSHAPE_URL));
+        assert!(allowed(ONSHAPE_URL));
+        assert_eq!(web_origin(ONSHAPE_URL).as_deref(), Some("https://cad.onshape.com"));
+        assert_ne!(web_origin("https://cad.onshape.com.example.org").as_deref(), web_origin(ONSHAPE_URL).as_deref());
+    }
+
+    #[test]
+    fn shell_includes_the_local_modeller() {
+        let page = branded_html(SHELL);
+        assert!(page.contains("function velocityCad("));
+        assert!(page.contains("function velocitySolid("));
+        assert!(page.contains("function velocityViewport("));
+        assert!(!page.contains("/*__VELOCITY_CAD__*/"));
+        if CAD_PREVIEW { assert!(data_dir().ends_with("VelocityCADPreview")); }
+    }
+}
