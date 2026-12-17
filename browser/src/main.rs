@@ -14,6 +14,7 @@ mod browser_import;
 mod default_browser;
 mod instance;
 mod cad_files;
+mod cad_import;
 use std::time::{Instant, Duration};
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, collections::VecDeque, fs, io::Write, path::{Path, PathBuf}};

@@ -34,7 +34,7 @@ function velocityViewport(canvas, K, state, update) {
     }
     if(tris.length) for(const t of tris) {include(t.a);include(t.b);include(t.c);}
     else {include(min);include(max);include([-40,30,0]);include([40,-30,0]);}
-    scale=clamp(0.03,Math.min(width*0.36/mx,height*0.335/my),400);
+    scale=clamp(state.project.mesh?1e-7:0.03,Math.min(width*0.36/mx,height*0.335/my),400);
     manual=false;
   }
   function view(name) {
@@ -43,7 +43,7 @@ function velocityViewport(canvas, K, state, update) {
     basis();bounds();request();
   }
   function zoom(mult,x=width/2,y=height/2) {
-    const next=clamp(0.03,scale*mult,400), ratio=next/scale;
+    const next=clamp(state.project.mesh?1e-7:0.03,scale*mult,400), ratio=next/scale;
     dx=(dx+width/2-x)*ratio+x-width/2;dy=(dy+height/2-y)*ratio+y-height/2;
     scale=next;manual=true;request(true);
   }
@@ -86,11 +86,12 @@ function velocityViewport(canvas, K, state, update) {
     depth.fill(-Infinity);picks.fill(-1);pixels.data.fill(0);
     if(!state.mesh.tris.length) return;
     const rgba=pixels.data;
-    const colours=state.project.features.map(f=>[1,3,5].map(i=>parseInt(f.color.slice(i,i+2),16)));
+    const colours=(state.project.mesh?[state.project.mesh]:state.project.features).map(f=>[1,3,5].map(i=>parseInt(f.color.slice(i,i+2),16)));
     const point=p=>{const q=project(p);q[0]*=density;q[1]*=density;return q;};
-    for(const {a,b,c,n,id} of state.mesh.tris) {
-      const facing=dot(n,w);
-      if(facing<=1e-8) continue;
+    for(const {a,b,c,n:normalVector,id} of state.mesh.tris) {
+      const originalFacing=dot(normalVector,w);
+      if(state.project.mesh?Math.abs(originalFacing)<=1e-8:originalFacing<=1e-8)continue;
+      const n=originalFacing<0?normalVector.map(x=>-x):normalVector,facing=Math.abs(originalFacing);
       const [x,y,z]=point(a),[bx,by,bz]=point(b),[cx,cy,cz]=point(c);
       const xmin=Math.max(0,Math.ceil(Math.min(x,bx,cx)-0.5)),xmax=Math.min(W-1,Math.floor(Math.max(x,bx,cx)-0.5));
       const ymin=Math.max(0,Math.ceil(Math.min(y,by,cy)-0.5)),ymax=Math.min(H-1,Math.floor(Math.max(y,by,cy)-0.5));
@@ -175,3 +176,4 @@ function velocityViewport(canvas, K, state, update) {
   new ResizeObserver(()=>request()).observe(canvas);
   return {view,orbit,pan,zoom,request,unproject,pick:(x,y)=>picks?.[Math.floor(y*rh/height)*rw+Math.floor(x*rw/width)]??-1};
 }
+
