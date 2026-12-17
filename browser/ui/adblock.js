@@ -2,15 +2,31 @@
  if(window.top!==window)return;
  const yt=/(^|\.)youtube\.com$/.test(location.hostname),tw=/(^|\.)twitch\.tv$/.test(location.hostname);
  if((!yt&&!tw)||window.__velocityAds)return;
- let enabled=false,timer=null,style=null,saved=null,waiting=false,lastSkip=null;
- const selectors=yt?['ytd-display-ad-renderer','ytd-promoted-sparkles-web-renderer','ytd-promoted-video-renderer','ytd-ad-slot-renderer','ytd-in-feed-ad-layout-renderer','ytd-banner-promo-renderer','ytd-action-companion-ad-renderer','.ytp-ad-overlay-container']:[];
+ let accelerate=false,block=false,timer=null,style=null,saved=null,waiting=false,lastSkip=null;
+ const speeds=[15,8,4,2,1];
+ const youtubeAds=['ytd-display-ad-renderer','ytd-promoted-sparkles-web-renderer','ytd-promoted-video-renderer','ytd-ad-slot-renderer','ytd-in-feed-ad-layout-renderer','ytd-banner-promo-renderer','ytd-action-companion-ad-renderer','.ytp-ad-overlay-container'];
+ // Cosmetic blocking only for explicit ad placements, never the player or its ad markers.
+ const twitchAds=['[data-a-target="display-ad"]','[data-test-selector="display-ad"]','[data-a-target="stream-display-ad"]','[data-a-target="sponsored-content"]'];
+ const twitchMarker='[data-a-target="video-ad-label"],[data-test-selector="ad-banner-default-text"],[data-a-target="ad-countdown"],[data-test-selector="ad-countdown"],.player-ad-notice';
+ function visible(node){return !!node&&!node.hidden&&node.getAttribute?.('aria-hidden')!=='true'&&!!node.getClientRects?.().length;}
  function restore(){if(!saved)return;const s=saved;saved=null;try{if(s.video.muted===true)s.video.muted=s.muted;if(s.forced!==null&&s.video.playbackRate===s.forced)s.video.playbackRate=s.rate;}catch{}}
- function rate(s,n){try{if(s.video.playbackRate!==n)s.video.playbackRate=n;s.forced=n;}catch{s.gaveUp=true;}}
+ function rate(s,n){
+  try{if(s.video.playbackRate!==n)s.video.playbackRate=n;s.forced=s.video.playbackRate;return Math.abs(s.forced-n)<0.01;}
+  catch{return false;}
+ }
+ function accelerateAt(s){
+  while(s.step<speeds.length-1){if(rate(s,speeds[s.step]))return;s.step++;}
+  rate(s,s.rate);s.gaveUp=true;
+ }
  function tick(){
-  if(!enabled)return;
+  if(!accelerate)return;
   const player=yt?document.querySelector('#movie_player'):document.querySelector('[data-a-target="video-player"]');
   const v=player?.querySelector('video');
-  const ad=yt?player?.classList.contains('ad-showing'):!!player?.querySelector('[data-a-target="video-ad-label"],[data-test-selector="ad-banner-default-text"]');
+  // Twitch can mount the ad countdown beside the video-player element.
+  // Do not infer an ad from a generic banner, chat message, or video URL.
+  const ad=yt?player?.classList.contains('ad-showing'):
+   visible(player?.querySelector(twitchMarker))||visible(document.querySelector(twitchMarker))||
+   Array.from(document.querySelectorAll?.(twitchMarker)||[]).some(visible);
   if(!player||!v||!ad){restore();lastSkip=null;return;}
   if(saved&&saved.video!==v){restore();lastSkip=null;}
   const now=Date.now();
@@ -19,30 +35,35 @@
   if(!v.muted)v.muted=true;
   if(yt){
    const skip=player.querySelector('.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-container button');
-   if(skip&&!skip.disabled&&skip.getClientRects().length&&(!lastSkip||lastSkip.node!==skip||now-lastSkip.at>1200)){lastSkip={node:skip,at:now};skip.click();return;}
+   if(visible(skip)&&!skip.disabled&&(!lastSkip||lastSkip.node!==skip||now-lastSkip.at>1200)){lastSkip={node:skip,at:now};skip.click();return;}
   }
-  // Live Twitch streams frequently cannot be accelerated without buffering.
-  // For YouTube start at 4x; back off on stalls instead of forcing 16x repeatedly.
   if(s.gaveUp)return;
   if(v.paused||v.seeking||v.readyState<2){
-   if(s.forced!==null)rate(s,s.rate);s.lastProgress=now;return;
-  }
-  if(Math.abs(v.currentTime-s.lastTime)>0.04){s.lastTime=v.currentTime;s.lastProgress=now;}
-  if(now-s.lastProgress>1300){
-   if(s.step===0){s.step=1;s.lastProgress=now;rate(s,yt?2:1);if(tw)s.gaveUp=true;}
-   else{rate(s,s.rate);s.gaveUp=true;}
+   if(s.forced!==null){rate(s,s.rate);}
+   // Don't keep trying 15x when the live edge is unable to supply frames.
+   if(v.paused||v.seeking)s.lastProgress=now;
+   else if(now-s.lastProgress>1400){s.step++;s.lastProgress=now;if(s.step>=speeds.length-1)s.gaveUp=true;}
    return;
   }
-  const desired=s.step===0?(yt?4:1.5):2;
-  if(s.forced===null||s.forced!==desired)rate(s,desired);
+  if(Math.abs(v.currentTime-s.lastTime)>0.04){s.lastTime=v.currentTime;s.lastProgress=now;}
+  if(now-s.lastProgress>1400){s.step++;s.lastProgress=now;accelerateAt(s);return;}
+  // Sites can reset playbackRate between segments; only enforce while marked as an ad.
+  if(s.forced!==speeds[s.step]||v.playbackRate!==speeds[s.step])accelerateAt(s);
  }
- function start(){
-  if(!enabled)return;
-  if(!document.documentElement){if(!waiting){waiting=true;document.addEventListener('DOMContentLoaded',()=>{waiting=false;start();},{once:true});}return;}
+ function sync(){
+  if(!document.documentElement){
+   if((accelerate||block)&&!waiting){waiting=true;document.addEventListener('DOMContentLoaded',()=>{waiting=false;sync();},{once:true});}
+   return;
+  }
+  const selectors=yt?(block?youtubeAds:[]):(block?twitchAds:[]);
   if(selectors.length&&!style?.isConnected){style=document.createElement('style');style.textContent=selectors.join(',')+'{display:none!important}';(document.head||document.documentElement).append(style);}
-  if(timer===null){timer=setInterval(tick,220);tick();}
+  if(!selectors.length){style?.remove();style=null;}
+  if(accelerate&&timer===null){timer=setInterval(tick,150);tick();}
+  if(!accelerate){if(timer!==null){clearInterval(timer);timer=null;}lastSkip=null;restore();}
  }
- function navigation(){if(!enabled)return;restore();lastSkip=null;start();tick();}
- window.__velocityAds=(youtube,twitch)=>{const on=Boolean(yt?youtube:twitch);if(on===enabled){if(on)start();return;}enabled=on;if(on){start();return;}if(timer!==null){clearInterval(timer);timer=null;}style?.remove();style=null;lastSkip=null;restore();};
- document.addEventListener('visibilitychange',()=>{if(enabled){start();tick();}});window.addEventListener('pageshow',navigation);document.addEventListener('yt-navigate-finish',navigation);
+ function navigation(){restore();lastSkip=null;sync();tick();}
+ window.__velocityAds=(youtube,twitch,twitchBlock=false,youtubeBlock=youtube)=>{
+  accelerate=Boolean(yt?youtube:twitch);block=Boolean(yt?youtubeBlock:twitchBlock);sync();
+ };
+ document.addEventListener('visibilitychange',()=>{sync();tick();});window.addEventListener('pageshow',navigation);document.addEventListener('yt-navigate-finish',navigation);
 })();
