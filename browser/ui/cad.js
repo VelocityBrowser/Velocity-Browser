@@ -1,6 +1,6 @@
 // One persistent workspace per Velocity window. Project names are always text.
-// Only the fixed Onshape action crosses back into the browser shell.
-function velocityCad(openOnshape, logoSource) {
+// File operations use a trusted shell bridge; standalone previews can download.
+function velocityCad(openOnshape, logoSource, fileBridge) {
   'use strict';
   const host=document.createElement('div');
   host.style.cssText='height:100%;width:100%;position:relative;overflow:hidden;container-type:inline-size';
@@ -163,6 +163,7 @@ function velocityCad(openOnshape, logoSource) {
   };
   const undo=[],redo=[];
   let tool='select',op='add',pointer=null,toastTimer,restoreWarning='',pending=null;
+  let fileRequest=null,fileSequence=0;
   const snap=n=>Math.round(n*($('snap').checked?1:100))/($('snap').checked?1:100);
   const fmt=n=>Number(n.toFixed(2)).toLocaleString('en-GB',{maximumFractionDigits:2});
   const node=(tag,cls='',text='')=>{
@@ -207,20 +208,67 @@ function velocityCad(openOnshape, logoSource) {
       $('saved').innerHTML=icon('check')+'Saved locally';
     } catch {$('saved').textContent='Use Save to keep changes';}
   }
-  function download(stl=false) {
+  function updateFileButtons() {
+    const busy=!!fileRequest;
+    $('export').disabled=!state.mesh.tris.length||!!pending||busy;
+    $('save').disabled=!!pending||busy;
+    for(const id of ['open','new','example'])$(id).disabled=busy;
+  }
+  function requestFile(cmd,fields,afterSave) {
+    if(fileRequest)return;
+    const id=++fileSequence;
+    fileRequest={id,cmd,afterSave};updateFileButtons();
+    try {fileBridge(cmd,{request:id,...fields});}
+    catch(e){fileRequest=null;updateFileButtons();toast(e.message||'Could not open the file dialog.');}
+  }
+  function encodeStl(buffer) {
+    const bytes=new Uint8Array(buffer);let output='';
+    // Encode whole triples per chunk, so padding is only at the end.
+    for(let i=0;i<bytes.length;i+=0x6000)output+=btoa(String.fromCharCode(...bytes.subarray(i,i+0x6000)));
+    return output;
+  }
+  function download(stl=false,afterSave=null) {
+    if(fileRequest)return;
     if(pending!==null){toast('Finish the sketch or cancel it first.');return;}
     try {
       const name=state.project.name.replace(/[^a-z0-9 _-]/gi,'_').slice(0,60)||'Velocity';
       const data=stl?K.stl(state.mesh):JSON.stringify(state.project,null,2);
+      if(typeof fileBridge==='function'){
+        requestFile('cad_write',{kind:stl?'stl':'project',name,payload:stl?encodeStl(data):data},afterSave);
+        return;
+      }
       const url=URL.createObjectURL(new Blob([data],{type:stl?'model/stl':'application/json'}));
       const a=node('a');a.download=name+(stl?'.stl':'.vcad');a.href=url;
       root.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
     } catch(e){toast(e.message);}
   }
-  function replaceProject(project) {
-    dialog('Replace current project?', 'Save a copy first if you want to keep the current project. The new project will become your local draft.',
-      [['Cancel'],['Save current',()=>download()],['Replace',()=>{if(change(project,-1)) setView('iso');},'primary']]);
+  function openProject() {
+    if(fileRequest)return;
+    if(typeof fileBridge==='function')requestFile('cad_open',{});
+    else $('pickFile').click();
   }
+  function replaceProject(project) {
+    const replace=()=>{if(change(project,-1))setView('iso');};
+    const save=typeof fileBridge==='function'?['Save & replace',()=>download(false,replace)]:['Save current',()=>download()];
+    dialog('Replace current project?', 'Save a copy first if you want to keep the current project. The new project will become your local draft.',
+      [['Cancel'],save,['Replace',replace,'primary']]);
+  }
+  host.velocityFileResult=(id,result)=>{
+    if(!fileRequest||fileRequest.id!==id)return;
+    const request=fileRequest;
+    fileRequest=null;updateFileButtons();
+    switch(result?.status){
+      case 'saved':
+        toast((result.kind==='stl'?'STL exported: ':'Project saved: ')+result.name);
+        request.afterSave?.();break;
+      case 'opened':
+        try{const project=K.read(result.project);K.build(project.features);replaceProject(project);}catch(e){toast(e.message);}
+        break;
+      case 'cancelled':
+        toast(request.cmd==='cad_open'?'Open cancelled.':'Save cancelled. Your project is unchanged.');break;
+      default:toast(result?.message||'File operation failed.');
+    }
+  };
   $('pickFile').onchange=async e=>{
     const file=e.target.files[0];e.target.value='';if(!file)return;
     try {
@@ -338,7 +386,7 @@ function velocityCad(openOnshape, logoSource) {
   }
   $('project').onchange=e=>change({...state.project,name:e.target.value});
   button(header,'new','New','new',()=>replaceProject({format:'velocity-cad-1',name:'Untitled part',features:[]}));
-  button(header,'open','Open','open',()=>$('pickFile').click());
+  button(header,'open','Open','open',openProject);
   button(header,'save','Save','save',()=>download(),'','Save editable project (Ctrl+S)');
   for(const id of ['new','open','save']) $(id).querySelector('span').className='minor';
   button(header,'export','Export STL','out',()=>download(true));
@@ -471,8 +519,7 @@ function velocityCad(openOnshape, logoSource) {
     $('project').value=state.project.name;
     $('project').disabled=tool!=='select';
     $('undo').disabled=!undo.length&&!pending;$('redo').disabled=!redo.length||!!pending;
-    $('export').disabled=!state.mesh.tris.length||!!pending;
-    $('save').disabled=!!pending;
+    updateFileButtons();
     $('cut').disabled=!state.mesh.tris.length;
     for(const k of ['select',...K.kinds])$(k).classList.toggle('on',k===tool);
     const action=tool!=='select'?op:null;
@@ -559,3 +606,4 @@ function velocityCad(openOnshape, logoSource) {
   if(restoreWarning) toast(restoreWarning);else saveLocal();
   return host;
 }
+

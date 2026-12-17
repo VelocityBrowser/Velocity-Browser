@@ -88,3 +88,8 @@ console.log('Automatic image-only analysis, duplicate-request and stale-result c
 
 // Downloads share the toolbar and must remain dynamically visible.
 require('./downloads.test.cjs');
+
+
+// CAD uses the same internal shell and native file bridge.
+require('./cad-theme.test.cjs');
+require('./cad-orbit.test.cjs');

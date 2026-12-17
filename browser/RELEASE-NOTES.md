@@ -1,5 +1,6 @@
-# Velocity v0.1.25
+# Velocity v0.1.26
 
-- Completed downloads now display a checkmark and “Download complete”.
-- Fixed downloads lingering at 100%: when WebView2 delays its completion notification, Velocity confirms the newly saved final file matches the reported transfer size, is stable, and is not still held open by a writer before updating the display.
-- Native completion and interruption states remain authoritative. Partial files, old files, unknown download sizes and failed transfers are never marked complete by the fallback.
+- Fixed CAD Save and Export STL buttons: they now use native Windows file dialogs instead of internal browser downloads.
+- Save creates an editable .vcad project; Export STL writes the binary mesh in millimetres. Completion messages appear only after the file has been written.
+- Open supports .vcad and .json projects through the native file picker. Save & replace keeps the draft intact if saving fails or is cancelled.
+- Added CAD file round-trip, error, cancellation and STL byte-integrity regression tests.

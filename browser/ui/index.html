@@ -167,8 +167,9 @@ address.addEventListener('input',e=>{addressDirty=true;if(e.isComposing)return;u
 address.addEventListener('keydown',e=>{if(e.isComposing)return;if(e.key===' '&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&opened&&address.selectionStart===typed.length&&address.selectionEnd===address.value.length&&address.value!==typed&&address.value.startsWith(typed)){e.preventDefault();address.value=typed+' ';address.setSelectionRange(address.value.length,address.value.length);addressDirty=true;updateSuggestions(false);return;}if(e.key==='Escape'&&opened){e.preventDefault();address.value=typed;hideBox();return;}if(opened&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();highlight=e.key==='ArrowDown'?(highlight+1)%rows.length:(highlight<=0?rows.length-1:highlight-1);markRow();return;}if(opened&&e.key==='Tab'&&highlight>=0&&rows[highlight].kind==='url'){e.preventDefault();address.value=rows[highlight].value;typed=address.value;hideBox();}});window.addEventListener('resize',()=>{if(opened)positionBox();});
 /*__VELOCITY_CAD__*/
 let cadWorkspace=null;
+window.velocityCadFileResult=(id,result)=>cadWorkspace?.velocityFileResult(id,result);
 function cadPage(){
- if(!cadWorkspace)cadWorkspace=velocityCad(()=>send('navigate',{text:'velocity://onshape'}),velocityLogoSource);
+ if(!cadWorkspace)cadWorkspace=velocityCad(()=>send('navigate',{text:'velocity://onshape'}),velocityLogoSource,(cmd,data)=>send(cmd,data));
  return cadWorkspace;
 }
 icons.cad='<path d="M3 7 12 2l9 5v10l-9 5-9-5zM3 7l9 5 9-5m-9 5v10"/>';
@@ -1027,5 +1028,6 @@ function installWindowFrame(){
 installWindowFrame();
 window.velocityHandshake=()=>{if(!S)send('ready');};window.velocityHandshake();
 </script></body></html>
+
 
 
