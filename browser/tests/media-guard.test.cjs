@@ -69,7 +69,7 @@ console.log('Video pop-out click checks passed.');
 // UI calls open only on installed, enabled extensions with a declared page.
 {
  const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
- const code=html.slice(html.indexOf('function extensionRows('),html.indexOf('function openQuick(',html.indexOf('function refreshPinned(')));
+ const code=html.slice(html.indexOf('function openExtensionManager('),html.indexOf('function openQuick(',html.indexOf('function refreshPinned(')));
  class Item{
   constructor(tag,cls='',label=''){this.tag=tag;this.cls=cls;this.label=label;this.children=[];this.classList={toggle(){}};}
   append(...nodes){this.children.push(...nodes);}
@@ -77,8 +77,12 @@ console.log('Video pop-out click checks passed.');
   setAttribute(){}
  }
  const calls=[],pinned=new Item('div'),S={extension_pins:['test'],extensions:[{id:'test',name:'Test',enabled:true}],extension_manifests:{test:{popup:'popup.html',options:'options.html',version:'1',permissions:[]}}};
- const ctx=vm.createContext({S,$:()=>pinned,el:(...a)=>new Item(...a),btn:(label,action,cls)=>Object.assign(new Item('button',cls,label),{action}),send:(cmd,data)=>calls.push({cmd,...data})});
+ const ctx=vm.createContext({S,active:()=>({url:"https://chromewebstore.google.com/detail/test/abcdefghijklmnopabcdefghijklmnop"}),page:(a,b)=>[new Item("section","",a)],closeEasy(){},closeMainMenu(){},$:()=>pinned,el:(...a)=>new Item(...a),btn:(label,action,cls)=>Object.assign(new Item('button',cls,label),{action}),send:(cmd,data)=>calls.push({cmd,...data})});
  vm.runInContext(code,ctx);
+ assert(!/\.toolbar[^{}]*#extension[^{}]*\{display:none!important\}/.test(html));
+ assert(html.includes("$('extension').onclick=openExtensionManager;"));
+ assert(html.includes("menuItem('Extensions',openExtensionManager)"));
+ ctx.openExtensionManager();assert.equal(calls.pop().cmd,'extension_manager');
  const rows=new Item('div');ctx.extensionRows(rows);
  rows.children[0].children.find(n=>n.label==='Open').action();
  assert.deepEqual(JSON.parse(JSON.stringify(calls.pop())),{cmd:'extension_open',id:'test',options:false});
@@ -88,5 +92,17 @@ console.log('Video pop-out click checks passed.');
  assert.deepEqual(JSON.parse(JSON.stringify(calls.pop())),{cmd:'extension_open',id:'test',options:false});
  S.extensions[0].enabled=false;ctx.refreshPinned();pinned.children[0].action();
  assert.deepEqual(JSON.parse(JSON.stringify(calls.pop())),{cmd:'extension_manager'});
- console.log('Extension Open, Options and pinned-action controls passed.');
+ // The automatic Store route presents permission review first, never
+ // auto-installs, and requires a separate user action.
+ S.extension_status='Developer signature checked. Review permissions before installing.';
+ S.extension_pending={name:'Test',version:'1',path:'managed/test',permissions:['tabs','https://example.com/*']};
+ const pane=ctx.extensionsPage();
+ assert.equal(pane.children[1].children[0].label,'Review Test · v1');
+ assert(pane.children[1].children.some(n=>n.label==='tabs'));
+ assert(!calls.length);
+ pane.children[1].children.find(n=>n.label==='Add extension').action();
+ assert.equal(calls.pop().cmd,'extension_install');
+ pane.children[1].children.find(n=>n.label==='Cancel').action();
+ assert.equal(calls.pop().cmd,'extension_cancel');
+ console.log('Extension toolbar, menu, Store permission review, Open, Options and pinned-action controls passed.');
 }

@@ -128,7 +128,7 @@ impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { muted:false,download
 #[serde(tag="cmd", rename_all="snake_case")]
 enum Command { MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin{id:String}, ExtensionOpen{id:String,options:bool}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
-enum Event { CadFile(cad_files::Request), MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), DownloadPrompt(String,String), DownloadPoll, DownloadStart(String,String,String), DownloadUpdate(String,i64,i64,&'static str,Option<PathBuf>), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), NavigationChanged(u64,u64,bool), StartupPage(u64), StartupMaintenance, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
+enum Event { CadFile(cad_files::Request), MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), StoreInstallRequested(String,Option<String>), DownloadPrompt(String,String), DownloadPoll, DownloadStart(String,String,String), DownloadUpdate(String,i64,i64,&'static str,Option<PathBuf>), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), NavigationChanged(u64,u64,bool), StartupPage(u64), StartupMaintenance, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
 #[derive(Debug,Deserialize)]
 #[serde(tag="cmd",rename_all="snake_case")]
@@ -752,6 +752,20 @@ impl App {
             } else {if t.low{control::low(v,false);t.low=false;}t.pending=control::suspend(v,self.proxy.clone(),id,generation);}
         }}
     }
+    fn download_extension(&mut self,text:&str,offered:Option<String>){
+        if self.extension_busy{return;}
+        self.extension_pending=None;self.extension_busy=true;
+        self.extension_status="Downloading and checking package signature…".into();
+        let dir=self.dir.clone();let p=self.proxy.clone();let text=text.to_owned();
+        let version=self.tabs.iter().find_map(|t|t.view.as_ref().and_then(extensions::runtime_version)).or_else(extensions::available_runtime_version);
+        std::thread::spawn(move||{
+            let result=if let Some(uri)=offered.as_deref(){
+                store::download_from_store(&text,&dir,version.as_deref(),Some(uri))
+            }else{store::download(&text,&dir,version.as_deref())};
+            let _=p.send_event(Event::PackageReady(result));
+        });
+        self.sync();
+    }
     fn extension_run(&mut self,op:extensions::Operation){
         if self.extension_busy{return;}
         #[cfg(windows)] {
@@ -848,7 +862,7 @@ impl App {
             Command::UpdateDownload=>{self.stage_update();return;},
             Command::UpdatePreference{enabled}=>{self.disk.settings.auto_updates=*enabled;self.save();self.sync();if *enabled{self.stage_update();}return;},
             Command::UpdateInstall=>return,
-            Command::ExtensionDownload{text}=>{if !self.extension_busy{self.extension_pending=None;self.extension_busy=true;self.extension_status="Downloading and checking package signature…".into();let dir=self.dir.clone();let p=self.proxy.clone();let text=text.clone();let version=self.tabs.iter().find_map(|t|t.view.as_ref().and_then(extensions::runtime_version)).or_else(extensions::available_runtime_version);std::thread::spawn(move||{let _=p.send_event(Event::PackageReady(store::download(&text,&dir,version.as_deref())));});self.sync();}return;},
+            Command::ExtensionDownload{text}=>{self.download_extension(text,None);return;},
             Command::ExtensionCrx=>{if !self.extension_busy{if let Some(path)=store::choose(){self.extension_pending=None;self.extension_busy=true;self.extension_status="Checking package signature…".into();let dir=self.dir.clone();let p=self.proxy.clone();std::thread::spawn(move||{let _=p.send_event(Event::PackageReady(store::local(&path,&dir)));});self.sync();}}return;},
             Command::ExtensionRefresh=>{self.extension_run(extensions::Operation::List);return;},
             Command::ExtensionChoose=>{if !self.extension_busy {self.extension_pending=None;if let Some(path)=extensions::choose(){match extensions::inspect(&path){Ok(m)=>{self.extension_pending=Some(m);self.extension_status="Review permissions before installing.".into();},Err(e)=>self.extension_status=e}}self.sync();}return;},
@@ -1145,6 +1159,14 @@ impl ApplicationHandler<Event> for App {
                 cad_files::handle(request,self.window.as_ref())
             }else{serde_json::json!({"status":"error","message":"Open Velocity CAD before using its file controls."})};
             if let Some(c)=&self.chrome{let _=c.evaluate_script(&format!("window.velocityCadFileResult && window.velocityCadFileResult({id},{result});"));}
+        },
+        Event::StoreInstallRequested(id,offered)=>{
+            self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear();
+            self.panel="extensions".into();
+            if self.extension_busy||self.extension_pending.is_some(){
+                self.extension_status="Finish the current extension action, then retry Add to Chrome.".into();
+            }else{self.download_extension(&id,offered);}
+            self.show(true);
         },
         Event::DownloadPrompt(id,path)=>{control::choose_download(&id,&path);},
         Event::DownloadPoll=>{control::poll_downloads(&self.proxy);},

@@ -211,9 +211,26 @@ mod native {
     }
     pub fn watch_downloads(v:&WebView,proxy:EventLoopProxy<Event>,count:std::rc::Rc<std::cell::Cell<usize>>)->windows::core::Result<()> {unsafe{
         let web=v.webview().cast::<ICoreWebView2_4>()?;
-        let handler=DownloadStartingEventHandler::create(Box::new(move |_,args|{
+        let handler=DownloadStartingEventHandler::create(Box::new(move |sender,args|{
             let Some(args)=args else{return Ok(());};
             let mut raw=PWSTR::null();args.ResultFilePath(&mut raw)?;let path=take_pwstr(raw);
+            // The Web Store's Add to Chrome button produces a CRX download in
+            // WebView2. Route only official listing/package downloads through
+            // Velocity's signature and permission-review flow, without Save As.
+            if let Some(core)=sender{
+                let mut page=PWSTR::null();
+                if core.Source(&mut page).is_ok(){
+                    let source=take_pwstr(page);
+                    let uri=args.DownloadOperation().and_then(|op|{
+                        let mut raw=PWSTR::null();op.Uri(&mut raw)?;Ok(take_pwstr(raw))
+                    }).unwrap_or_default();
+                    if let Some((id,offered))=crate::store::store_download_request(&source,&uri,&path){
+                        args.SetCancel(true)?;
+                        let _=proxy.send_event(Event::StoreInstallRequested(id,offered));
+                        return Ok(());
+                    }
+                }
+            }
             let deferral=args.GetDeferral()?;let id=uuid::Uuid::new_v4().to_string();
             count.set(count.get().saturating_add(1));
             PROMPTS.with(|p|p.borrow_mut().insert(id.clone(),PendingDownload{args:args.clone(),deferral:deferral.clone(),proxy:proxy.clone(),count:count.clone()}));
