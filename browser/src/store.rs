@@ -11,7 +11,7 @@ const LIMIT:usize=64*1024*1024;
 #[derive(Clone,PartialEq,Message)]struct Header{#[prost(message,repeated,tag="2")]rsa:Vec<Proof>,#[prost(message,repeated,tag="3")]ecdsa:Vec<Proof>,#[prost(bytes,tag="10000")]signed:Vec<u8>}
 #[derive(Clone,PartialEq,Message)]struct Signed{#[prost(bytes,tag="1")]id:Vec<u8>}
 use crate::extensions::valid_id;
-pub fn id_from(s:&str)->Result<String,String>{let s=s.trim();if valid_id(s){return Ok(s.into())}let u=url::Url::parse(s).map_err(|_|"Paste a Chrome Web Store listing URL or its 32-letter ID.")?;if u.scheme()!="https"||!(matches!((u.host_str(),u.path()),(Some("chromewebstore.google.com"),p) if p.starts_with("/detail/"))||matches!((u.host_str(),u.path()),(Some("chrome.google.com"),p) if p.starts_with("/webstore/detail/"))){return Err("Use an official Chrome Web Store listing URL.".into())}u.path_segments().and_then(|mut x|x.find(|p|valid_id(p))).map(str::to_owned).ok_or("No extension ID found in listing URL.".into())}
+pub fn id_from(s:&str)->Result<String,String>{let s=s.trim();if valid_id(s){return Ok(s.into())}let u=url::Url::parse(s).map_err(|_|"Paste a Chrome Web Store listing URL or its 32-letter ID.")?;if u.scheme()!="https"||!u.username().is_empty()||u.password().is_some()||u.port().is_some()||!(matches!((u.host_str(),u.path()),(Some("chromewebstore.google.com"),p) if p.starts_with("/detail/"))||matches!((u.host_str(),u.path()),(Some("chrome.google.com"),p) if p.starts_with("/webstore/detail/"))){return Err("Use an official Chrome Web Store listing URL.".into())}u.path_segments().and_then(|mut x|x.find(|p|valid_id(p))).map(str::to_owned).ok_or("No extension ID found in listing URL.".into())}
 fn key_id(k:&[u8])->String{Sha256::digest(k)[..16].iter().flat_map(|b|[char::from(b'a'+(b>>4)),char::from(b'a'+(b&15))]).collect()}
 fn verify<'a>(data:&'a[u8],expected:Option<&str>)->Result<(&'a[u8],String,Vec<u8>),String>{
  if data.len()<12||&data[..4]!=b"Cr24"||u32::from_le_bytes(data[4..8].try_into().unwrap())!=3{return Err("Only signed CRX3 packages are supported.".into())}
@@ -40,29 +40,61 @@ fn download_url(id:&str,version:&str,product:&str)->url::Url{
         .append_pair("x",&format!("id={id}&installsource=ondemand&uc"));
     u
 }
+// Only official listings can trigger the automatic Store installer. A download
+// offered on another website is still an ordinary user-controlled file download.
+fn official_package_url(raw:&str)->Option<url::Url>{
+    if raw.len()>16384{return None;}
+    let u=url::Url::parse(raw).ok()?;
+    if u.scheme()!="https"||!u.username().is_empty()||u.password().is_some()||u.port().is_some(){return None;}
+    let host=u.host_str()?;
+    let official=matches!(host,"clients2.google.com"|"clients4.google.com"|"clients2.googleusercontent.com"|"clients4.googleusercontent.com"|"chromewebstore.google.com"|"chrome.google.com")
+        ||host.ends_with(".gvt1.com");
+    let package=u.path().to_ascii_lowercase().ends_with(".crx")||u.path().starts_with("/crx/blobs/")||u.path()=="/service/update2/crx";
+    (official&&package).then_some(u)
+}
+// The URL may be a blob or a new CDN endpoint. Never fetch an unknown URL:
+// retrieve the signed package for the trusted listing ID instead.
+pub fn store_download_request(source:&str,uri:&str,suggested_path:&str)->Option<(String,Option<String>)>{
+    let id=id_from(source).ok()?;
+    if url::Url::parse(source).ok()?.scheme()!="https"{return None;}
+    let package_file=Path::new(suggested_path).extension().is_some_and(|x|x.eq_ignore_ascii_case("crx"));
+    let official=official_package_url(uri);
+    if !package_file&&official.is_none(){return None;}
+    Some((id,official.map(|u|u.to_string())))
+}
 pub fn download(s:&str,dir:&Path,version:Option<&str>)->Result<Manifest,String>{
+    download_from_store(s,dir,version,None)
+}
+pub fn download_from_store(s:&str,dir:&Path,version:Option<&str>,offered:Option<&str>)->Result<Manifest,String>{
     let id=id_from(s)?;let version=engine_version(version);
     let agent:ureq::Agent=ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(35))).https_only(true).build().into();
     let mut failures=Vec::new();
+    let mut routes=Vec::new();
+    if let Some(u)=offered.and_then(official_package_url){routes.push(("Store package",u));}
     // Different Store listings respond to Chrome and Chromium update clients.
-    // Never accept a different ID, plain ZIP, or unsigned package as a fallback.
-    for product in ["chromecrx","chromium"]{
-        let url=download_url(&id,version,product);
+    for product in ["chromecrx","chromium"]{routes.push((product,download_url(&id,version,product)));}
+    // Prefer the actual package offered by Add to Chrome, then try the update
+    // service if its short-lived URL has expired. All routes must verify
+    // the developer signature and match the listing's extension ID.
+    for (route,url) in routes{
         let ua=format!("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/{version} Safari/537.36");
         let mut response=match agent.get(url.as_str())
             .header("User-Agent",ua.as_str())
             .header("Accept","application/x-chrome-extension,application/octet-stream").call(){
-                Ok(r)=>r,Err(e)=>{failures.push(format!("{product}: {e}"));continue;}
+                Ok(r)=>r,Err(e)=>{failures.push(format!("{route}: {e}"));continue;}
             };
         let status=response.status().as_u16();
-        if status!=200{failures.push(format!("{product}: HTTP {status}"));continue;}
+        if status!=200{failures.push(format!("{route}: HTTP {status}"));continue;}
         let mut data=Vec::new();
-        if let Err(e)=response.body_mut().as_reader().take((LIMIT+1) as u64).read_to_end(&mut data){failures.push(format!("{product}: {e}"));continue;}
+        if let Err(e)=response.body_mut().as_reader().take((LIMIT+1) as u64).read_to_end(&mut data){failures.push(format!("{route}: {e}"));continue;}
         if data.len()>LIMIT{return Err("Download exceeds 64 MB.".into());}
-        if !data.starts_with(b"Cr24"){failures.push(format!("{product}: no signed CRX returned"));continue;}
-        return unpack(&data,Some(&id),&dir.join("managed-extensions"));
+        if !data.starts_with(b"Cr24"){failures.push(format!("{route}: no signed CRX returned"));continue;}
+        // Even a correctly signed package for a different ID is unacceptable.
+        match unpack(&data,Some(&id),&dir.join("managed-extensions")){
+            Ok(m)=>return Ok(m),Err(e)=>failures.push(format!("{route}: {e}")),
+        }
     }
-    Err(format!("Chrome Web Store did not provide a compatible package ({}). Try Import signed CRX or Load unpacked extension.",failures.join("; ")))
+    Err(format!("Chrome Web Store did not provide a compatible package ({}). Try Download for Velocity again, Import signed CRX or Load unpacked extension.",failures.join("; ")))
 }
 pub fn local(path:&Path,dir:&Path)->Result<Manifest,String>{let f=fs::File::open(path).map_err(|e|e.to_string())?;let mut data=Vec::new();f.take((LIMIT+1) as u64).read_to_end(&mut data).map_err(|e|e.to_string())?;if data.len()>LIMIT{return Err("Package exceeds 64 MB.".into())}unpack(&data,None,&dir.join("managed-extensions"))}
 #[cfg(windows)]pub fn choose()->Option<PathBuf>{rfd::FileDialog::new().add_filter("Signed Chrome extension",&["crx"]).pick_file()}
@@ -104,5 +136,24 @@ mod package_tests{
         *crx.last_mut().unwrap()^=1;
         assert!(verify(&crx,Some(&id)).is_err());
         fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[cfg(test)]mod store_click_tests{
+    use super::*;
+    #[test]fn only_store_extension_downloads_are_intercepted(){
+        let id="abcdefghijklmnopabcdefghijklmnop";
+        let listing=format!("https://chromewebstore.google.com/detail/test/{id}");
+        let offer="https://clients2.googleusercontent.com/crx/blobs/123/extension.crx";
+        let (actual,uri)=store_download_request(&listing,offer,r"C:\Downloads\example.crx").unwrap();
+        assert_eq!(actual,id);assert_eq!(uri.as_deref(),Some(offer));
+        assert_eq!(store_download_request(&listing,"blob:https://chromewebstore.google.com/123","example.crx").unwrap(),(id.into(),None));
+        assert!(store_download_request(&listing,"https://example.com/test.zip","test.zip").is_none());
+        assert!(store_download_request("https://evil.example/detail/test/abcdefghijklmnopabcdefghijklmnop",offer,"extension.crx").is_none());
+        assert!(store_download_request("https://chromewebstore.google.com.evil.example/detail/test/abcdefghijklmnopabcdefghijklmnop",offer,"extension.crx").is_none());
+        assert!(store_download_request("https://username@chromewebstore.google.com/detail/test/abcdefghijklmnopabcdefghijklmnop",offer,"extension.crx").is_none());
+        assert!(store_download_request(&listing,"https://clients2.googleusercontent.com.evil.example/extension.crx","extension.crx").unwrap().1.is_none());
+        assert!(store_download_request(&listing,"http://clients2.googleusercontent.com/extension.crx","extension.crx").unwrap().1.is_none());
+        assert!(store_download_request(&listing,"https://clients2.googleusercontent.com:8443/extension.crx","extension.crx").unwrap().1.is_none());
     }
 }
