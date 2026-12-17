@@ -11,8 +11,10 @@ const off=vm.runInNewContext(scan,{location:{hostname:'evil.example',protocol:'h
 assert.equal(off.candidates.length,0);
 assert(!html.includes("['Sparx Maths','https://maths.sparx-learning.com/']"));
 for(const [q,answer] of [['Calculate 6 multiplied by 7','42'],['Evaluate 5²','25'],['What is 36 divided by 4?','9']])assert.equal(vm.runInContext('solvePageQuestion('+JSON.stringify(q)+').answer',ctx),answer,q);
-for(const id of ['pin','extension','pinned-extensions','vault','chatgpt'])assert(html.includes('.toolbar #'+id));
-for(const id of ['reader-toggle','privacy','star','saved','performance','settings'])assert(html.includes('id="'+id+'"'));
+// Extensions and pinned actions are intentionally visible again. The other hidden controls stay hidden.
+for(const id of ['pin','vault','chatgpt'])assert(html.includes('.toolbar #'+id));
+for(const rule of html.matchAll(/([^{}]+)\{display:none!important\}/g))assert(!/\.toolbar #(?:extension|pinned-extensions)\b/.test(rule[1]));
+for(const id of ['reader-toggle','privacy','star','saved','extension','pinned-extensions','performance','settings'])assert(html.includes('id="'+id+'"'));
 for(const [q,answer] of [['Calculate 𝟛 × 𝟜','12'],['Evaluate 2⁵','32'],['Calculate ½ + ¼','0.75'],['Calculate 2½ + 1½','4'],['Evaluate 3⋅4','12'],['Solve for x: 𝑥 + 5 = 12','x = 7'],['Calculate 1⁄4 + 1⁄4','0.5']])assert.equal(vm.runInContext('solvePageQuestion('+JSON.stringify(q)+').answer',ctx),answer,q);
 console.log('Page maths solver, formatted notation and toolbar checks passed.');
 
