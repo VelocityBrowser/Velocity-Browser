@@ -23,7 +23,9 @@ buttons()[0].onclick();assert.deepEqual(JSON.parse(JSON.stringify(sent.pop())),[
 set('Paused',98,100);assert.equal(label(),'Paused');buttons()[0].onclick();assert.equal(sent.pop()[1].action,'resume');buttons()[1].onclick();assert.equal(sent.pop()[1].action,'cancel');
 set('Downloading',25,-1);assert(row().querySelector('.dl-progress').classList.contains('indeterminate'));
 set('Completed',100,100);assert.equal(label(),'Download complete');assert(row().querySelector('.dl-progress').classList.contains('hidden'));buttons()[0].onclick();assert.equal(sent.pop()[1].action,'reveal');buttons()[1].onclick();assert.equal(sent.pop()[1].action,'remove');
+set('Saved',100,100);assert.equal(label(),'Download complete');assert(row().querySelector('.dl-file').classList.contains('complete'));assert(row().querySelector('.dl-progress').classList.contains('hidden'));buttons()[0].onclick();assert.equal(sent.pop()[1].action,'reveal');
 ctx.clearDownloads();assert.equal(sent.pop()[1].action,'clear');
 ctx.S.downloads=[];ctx.updateDownloadButton();assert(nodes['download-status'].classList.contains('hidden'));assert(popup.classList.contains('hidden'));
 assert(!html.includes('.toolbar #pin,.toolbar #download-status'),'toolbar control must not be permanently hidden');
 console.log('Downloads UI tests passed: visibility, progress, finishing, unknown length, pause/resume, cancel, completion, reveal, remove and clear.');
+

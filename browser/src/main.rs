@@ -890,7 +890,7 @@ impl App {
                     "clear"=>{self.disk.downloads.retain(DownloadRow::active);self.save();self.sync();},
                     "remove"=>{self.disk.downloads.retain(|d|d.id.as_str()!=id.as_str()||d.active());self.save();self.sync();},
                     "reveal"=>{
-                        #[cfg(windows)] if let Some(d)=self.disk.downloads.iter().find(|d|d.id.as_str()==id.as_str()&&d.status=="Completed"){
+                        #[cfg(windows)] if let Some(d)=self.disk.downloads.iter().find(|d|d.id.as_str()==id.as_str()&&matches!(d.status.as_str(),"Completed"|"Saved")){
                             let path=Path::new(&d.path);
                             if path.is_absolute()&&path.is_file(){
                                 if let Err(e)=std::process::Command::new("explorer.exe").arg(format!("/select,{}",path.display())).spawn(){self.notice=format!("Could not show download: {e}");self.sync();}
@@ -1097,7 +1097,7 @@ impl ApplicationHandler<Event> for App {
                 let changed=d.status!=status;
                 d.received=received.max(0);d.total=total;d.status=status.into();
                 if let Some(p)=path{d.path=p.to_string_lossy().into_owned();}
-                if status=="Completed"&&d.total<=0{d.total=d.received;}
+                if matches!(status,"Completed"|"Saved")&&d.total<=0{d.total=d.received;}
                 if changed{trim_download_history(&mut self.disk.downloads);self.save();self.sync();}
                 else if let Some(c)=&self.chrome{
                     let key=serde_json::to_string(&id).unwrap_or_default();
@@ -1435,3 +1435,4 @@ mod cad_tests {
         rows.retain(DownloadRow::active);assert_eq!(rows.len(),2);
     }
 }
+
