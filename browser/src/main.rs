@@ -888,9 +888,9 @@ impl App {
                 match action.as_str(){
                     // Clearing is a history operation. Never delete a downloaded file.
                     "clear"=>{self.disk.downloads.retain(DownloadRow::active);self.save();self.sync();},
-                    "remove"=>{self.disk.downloads.retain(|d|d.id!=id||d.active());self.save();self.sync();},
+                    "remove"=>{self.disk.downloads.retain(|d|d.id.as_str()!=id.as_str()||d.active());self.save();self.sync();},
                     "reveal"=>{
-                        #[cfg(windows)] if let Some(d)=self.disk.downloads.iter().find(|d|d.id==id&&d.status=="Completed"){
+                        #[cfg(windows)] if let Some(d)=self.disk.downloads.iter().find(|d|d.id.as_str()==id.as_str()&&d.status=="Completed"){
                             let path=Path::new(&d.path);
                             if path.is_absolute()&&path.is_file(){
                                 if let Err(e)=std::process::Command::new("explorer.exe").arg(format!("/select,{}",path.display())).spawn(){self.notice=format!("Could not show download: {e}");self.sync();}
