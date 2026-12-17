@@ -7,7 +7,7 @@ use crate::Event;
 pub struct Info {pub id:String,pub name:String,pub enabled:bool}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 pub struct Manifest {pub name:String,pub version:String,pub permissions:Vec<String>,pub path:PathBuf,
-    #[serde(default)] pub popup:Option<String>,#[serde(default)] pub options:Option<String>}
+    #[serde(default)] pub popup:Option<String>,#[serde(default)] pub options:Option<String>,#[serde(default)] pub icon:Option<String>}
 pub fn valid_id(s:&str)->bool{s.len()==32&&s.bytes().all(|b|(b'a'..=b'p').contains(&b))}
 pub fn page_id(value:&str)->Option<String>{
     let u=url::Url::parse(value).ok()?;
@@ -33,6 +33,26 @@ pub fn page_url(id:&str,m:&Manifest,options:bool)->Option<String>{
     {let mut segments=u.path_segments_mut().ok()?;segments.pop_if_empty();for piece in checked.split('/'){segments.push(piece);}}
     Some(u.into())
 }
+// Only use small, actual raster icons from the installed extension folder.
+// Never run extension-supplied HTML/SVG in the privileged browser shell.
+fn icon_data(root:&Path,v:&serde_json::Value)->Option<String>{
+    use base64::Engine;
+    let select=|value:&serde_json::Value|->Option<String>{
+        if let Some(path)=value.as_str(){return Some(path.into());}
+        value.as_object()?.iter().filter_map(|(k,v)|Some((k.parse::<u32>().ok()?,v.as_str()?)))
+            .min_by_key(|(size,_)|size.abs_diff(48)).map(|(_,path)|path.to_string())
+    };
+    let relative=select(&v["action"]["default_icon"]).or_else(||select(&v["icons"]))?;
+    if relative.len()>512{return None;}
+    let path=Path::new(&relative);if path.components().any(|p|!matches!(p,std::path::Component::Normal(_))){return None;}
+    let base=root.canonicalize().ok()?;let file=base.join(path).canonicalize().ok()?;
+    if !file.starts_with(&base)||!file.is_file()||std::fs::metadata(&file).ok()?.len()>131072{return None;}
+    let bytes=std::fs::read(file).ok()?;
+    if bytes.len()>131072||bytes.len()<24||&bytes[..8]!=b"\x89PNG\r\n\x1a\n"||&bytes[12..16]!=b"IHDR"{return None;}
+    let w=u32::from_be_bytes(bytes[16..20].try_into().ok()?);let h=u32::from_be_bytes(bytes[20..24].try_into().ok()?);
+    if !(1..=512).contains(&w)||!(1..=512).contains(&h){return None;}
+    Some(format!("data:image/png;base64,{}",base64::engine::general_purpose::STANDARD.encode(bytes)))
+}
 pub fn inspect(path:&Path)->Result<Manifest,String>{
     let path=std::path::absolute(path).map_err(|e|e.to_string())?;
     let file=path.join("manifest.json");
@@ -46,7 +66,8 @@ pub fn inspect(path:&Path)->Result<Manifest,String>{
     if let Some(scripts)=v["content_scripts"].as_array(){for s in scripts{if let Some(a)=s["matches"].as_array(){for p in a.iter().filter_map(|x|x.as_str()){permissions.push(format!("Content script: {p}"));}}}}
     let popup=html_entry(&path,&v["action"]["default_popup"]);
     let options=html_entry(&path,&v["options_ui"]["page"]).or_else(||html_entry(&path,&v["options_page"]));
-    Ok(Manifest{name,version,permissions,path,popup,options})
+    let icon=icon_data(&path,&v);
+    Ok(Manifest{name,version,permissions,path,popup,options,icon})
 }
 #[derive(Clone,Debug)]pub enum Operation {List,Install(Manifest),Enable(String,bool),Remove(String)}
 #[cfg(windows)] pub fn choose()->Option<PathBuf>{rfd::FileDialog::new().set_title("Select unpacked Chrome extension folder").pick_folder()}
@@ -55,7 +76,7 @@ pub fn inspect(path:&Path)->Result<Manifest,String>{
     use super::*;
     use wry::{WebView,WebViewExtWindows};
     use windows::core::{Interface,PCWSTR,PWSTR,HSTRING};
-    use webview2_com::{Microsoft::Web::WebView2::Win32::*,ProfileGetBrowserExtensionsCompletedHandler,ProfileAddBrowserExtensionCompletedHandler,BrowserExtensionEnableCompletedHandler,BrowserExtensionRemoveCompletedHandler,take_pwstr};
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*,ProfileGetBrowserExtensionsCompletedHandler,ProfileAddBrowserExtensionCompletedHandler,BrowserExtensionEnableCompletedHandler,BrowserExtensionRemoveCompletedHandler,FocusChangedEventHandler,AcceleratorKeyPressedEventHandler,WindowCloseRequestedEventHandler,take_pwstr};
     unsafe fn info(e:&ICoreWebView2BrowserExtension)->windows::core::Result<Info>{let mut raw=PWSTR::null();e.Id(&mut raw)?;let id=take_pwstr(raw);let mut raw=PWSTR::null();e.Name(&mut raw)?;let name=take_pwstr(raw);let mut enabled=Default::default();e.IsEnabled(&mut enabled)?;Ok(Info{id,name,enabled:enabled.as_bool()})}
     fn done(p:&EventLoopProxy<Event>, result:Result<(String,Option<(String,Manifest)>),String>){let _=p.send_event(Event::ExtensionDone(result));}
     pub fn runtime_version(view:&WebView)->Option<String>{unsafe{
@@ -68,6 +89,33 @@ pub fn inspect(path:&Path)->Result<Manifest,String>{
         let mut raw=PWSTR::null();
         GetAvailableCoreWebView2BrowserVersionString(PCWSTR::null(),&mut raw).ok()?;
         take_pwstr(raw).split_whitespace().next().map(str::to_owned)
+    }}
+    pub fn popup_events(view:&WebView,p:EventLoopProxy<Event>,token:u64)->windows::core::Result<()> {unsafe{
+        // A short focus grace period lets a click on the same toolbar action
+        // toggle the existing popup instead of closing it and opening it again.
+        use std::sync::{Arc,atomic::{AtomicBool,Ordering}};
+        let focused=Arc::new(AtomicBool::new(false));let gain=focused.clone();
+        let got=FocusChangedEventHandler::create(Box::new(move |_,_|{gain.store(true,Ordering::Release);Ok(())}));
+        let mut registration=0i64;view.controller().add_GotFocus(&got,&mut registration)?;
+        let close=p.clone();
+        let lost=FocusChangedEventHandler::create(Box::new(move |_,_|{
+            focused.store(false,Ordering::Release);let focus=focused.clone();let proxy=close.clone();
+            std::thread::spawn(move||{std::thread::sleep(std::time::Duration::from_millis(130));if !focus.load(Ordering::Acquire){let _=proxy.send_event(Event::ExtensionPopupDismiss(token));}});
+            Ok(())
+        }));
+        view.controller().add_LostFocus(&lost,&mut registration)?;
+        let close=p.clone();
+        let keys=AcceleratorKeyPressedEventHandler::create(Box::new(move |_,args|{
+            let Some(args)=args else{return Ok(())};
+            let mut key=0u32;let mut kind=Default::default();args.VirtualKey(&mut key)?;args.KeyEventKind(&mut kind)?;
+            if key==0x1b&&kind==COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN{
+                args.SetHandled(true)?;let _=close.send_event(Event::ExtensionPopupDismiss(token));
+            }Ok(())
+        }));
+        view.controller().add_AcceleratorKeyPressed(&keys,&mut registration)?;
+        let close=WindowCloseRequestedEventHandler::create(Box::new(move |_,_|{let _=p.send_event(Event::ExtensionPopupDismiss(token));Ok(())}));
+        view.webview().add_WindowCloseRequested(&close,&mut registration)?;
+        Ok(())
     }}
     fn install_error(e:windows::core::Error)->String{
         let explanation=match e.code().0 as u32{
@@ -99,7 +147,7 @@ pub fn inspect(path:&Path)->Result<Manifest,String>{
         }));profile.GetBrowserExtensions(&handler).map_err(|e|e.to_string())
     }}
 }
-#[cfg(windows)]pub use native::{run,runtime_version,available_runtime_version};
+#[cfg(windows)]pub use native::{run,runtime_version,available_runtime_version,popup_events};
 #[cfg(not(windows))]pub fn runtime_version(_: &wry::WebView)->Option<String>{None}
 #[cfg(not(windows))]pub fn available_runtime_version()->Option<String>{None}
 #[cfg(not(windows))]pub fn run(_: &wry::WebView,_:Operation,_:EventLoopProxy<Event>)->Result<(),String>{Err("Native extensions are Windows-only".into())}
@@ -107,6 +155,18 @@ pub fn inspect(path:&Path)->Result<Manifest,String>{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn extension_icons_are_small_local_png_only(){
+        let root=std::env::temp_dir().join(format!("velocity-icon-{}",uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&root).unwrap();
+        image::RgbaImage::new(48,48).save(root.join("icon.png")).unwrap();
+        std::fs::write(root.join("fake.png"),b"<svg onload='alert(1)'/>").unwrap();
+        assert!(icon_data(&root,&serde_json::json!({"icons":{"48":"icon.png"}})).unwrap().starts_with("data:image/png;base64,"));
+        for path in ["../icon.png","https://example.com/icon.png","fake.png","missing.png"]{
+            assert!(icon_data(&root,&serde_json::json!({"icons":{"48":path}})).is_none());
+        }
+        std::fs::remove_dir_all(root).unwrap();
+    }
     #[test]
     fn declared_pages_only(){
         let root=std::env::temp_dir().join(format!("velocity-extension-{}",uuid::Uuid::new_v4()));
@@ -128,3 +188,5 @@ mod tests{
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[cfg(not(windows))] pub fn popup_events(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64)->Result<(),String>{Err("Native extension popups require Windows".into())}

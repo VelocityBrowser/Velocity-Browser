@@ -11,6 +11,28 @@ pub fn physical(rect:[f64;4], scale:f64, width:i32, height:i32)->Option<BoxPx>{
     let bottom=(b*scale).ceil().clamp(0.,height as f64) as i32;
     (right>left && bottom>top).then_some(BoxPx{left,top,right,bottom})
 }
+// Keep extension actions under the toolbar, aligned with the selected icon.
+pub fn extension_rect(width:i32,height:i32,scale:f64,toolbar:f64,anchor:f64,desired:[u32;2])->BoxPx{
+    let scale=if scale.is_finite()&&scale>0.{scale}else{1.};
+    let width=width.max(1);let height=height.max(1);
+    let gap=(8.*scale).ceil() as i32;
+    let top=((toolbar+6.)*scale).round().clamp(0.,(height-1) as f64) as i32;
+    let available_w=(width-2*gap).max(1);
+    let available_h=(height-top-gap).max(1);
+    let w=((desired[0].clamp(240,800) as f64*scale).round() as i32).clamp(1,available_w);
+    let h=((desired[1].clamp(120,600) as f64*scale).round() as i32).clamp(1,available_h);
+    let inset=if anchor.is_finite(){anchor.max(8.)}else{16.};
+    let left=(width-(inset*scale).round().clamp(0.,width as f64) as i32-w).clamp(gap.min(width-w),(width-gap-w).max(gap.min(width-w)));
+    BoxPx{left,top,right:left+w,bottom:top+h}
+}
+#[cfg(test)] mod extension_geometry_tests{
+    use super::*;
+    #[test]fn anchored_and_bounded(){
+        assert_eq!(extension_rect(1920,1080,1.,91.,30.,[420,250]),BoxPx{left:1470,top:97,right:1890,bottom:347});
+        let r=extension_rect(500,350,1.25,91.,500.,[800,600]);assert!(r.left>=0&&r.right<=500&&r.bottom<=350&&r.top>=121);
+        let r=extension_rect(1,1,1.,91.,f64::NAN,[0,0]);assert_eq!(r,BoxPx{left:0,top:0,right:1,bottom:1});
+    }
+}
 #[cfg(windows)]
 mod native {
     use super::*;
@@ -34,6 +56,7 @@ mod native {
         raise(chrome);true
     }}
 }
-#[cfg(windows)] pub use native::apply;
+#[cfg(windows)] pub use native::{apply,raise};
+#[cfg(not(windows))] pub fn raise(_: &wry::WebView){}
 #[cfg(not(windows))] pub fn apply(_: &wry::WebView,_:Option<&wry::WebView>,_:&[BoxPx])->bool{false}
 #[cfg(test)] mod tests{use super::*;#[test]fn dpi_and_clip(){assert_eq!(physical([4.,40.,304.,500.],1.25,1000,600),Some(BoxPx{left:5,top:50,right:380,bottom:600}));assert_eq!(physical([0.,0.,0.,1.],1.,100,100),None);assert!(physical([0.,0.,f64::NAN,1.],1.,100,100).is_none());assert_eq!(physical([-20.,-5.,120.,200.],1.,100,100),Some(BoxPx{left:0,top:0,right:100,bottom:100}));}}
