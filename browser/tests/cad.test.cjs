@@ -53,10 +53,11 @@ console.log('CAD mesh, dimensions, feature order, project validation and STL pas
   assert(!/<\/script/i.test(bundle));
   const shell=html.replace('/*__VELOCITY_CAD__*/',()=>bundle);
   for(const [,script] of shell.matchAll(/<script>([\s\S]*?)<\/script>/g))new vm.Script(script);
-  const calls=[],scope={send:(command,{text})=>calls.push([command,text]),velocityCad:open=>({open})};
+  const calls=[],scope={send:(command,{text})=>calls.push([command,text]),velocityLogoSource:'data:image/png;base64,iVBOR',velocityCad:(open,logo)=>({open,logo})};
   vm.runInNewContext(html.slice(html.indexOf('let cadWorkspace='),html.indexOf('icons.cad=')),scope);
   const page=scope.cadPage();
   assert.equal(scope.cadPage(),page);
+  assert.equal(page.logo,scope.velocityLogoSource);
   assert.equal(calls.length,0);
   page.open();
   assert.deepEqual(calls,[['navigate','velocity://onshape']]);

@@ -1,6 +1,6 @@
 use crate::{Disk, SpeedDial};
 
-const LAYOUT: u8 = 1;
+const LAYOUT: u8 = 2;
 const SITES: [(&str,&str,&str);7] = [
     ("youtube", "YouTube", "https://www.youtube.com/"),
     ("netflix", "Netflix", "https://www.netflix.com/"),
@@ -15,9 +15,16 @@ const SITES: [(&str,&str,&str);7] = [
 // remain available under +. Later edits, even an empty sidebar, survive restart.
 pub(crate) fn migrate(disk: &mut Disk) {
     if disk.sidebar_layout >= LAYOUT { return; }
+    // Restore Settings on the first upgrade from the simplified sidebar, without
+    // resetting any other tool visibility or custom shortcuts.
+    if disk.sidebar_layout == 1 {
+        disk.sidebar_hidden.retain(|id| id != "settings");
+        disk.sidebar_layout = LAYOUT;
+        return;
+    }
     let mut previous = disk.sidebar_links.take().unwrap_or_default();
     let mut links = Vec::new();
-    disk.sidebar_hidden = ["download","reopen","cad","chatgpt","reader","math","settings"]
+    disk.sidebar_hidden = ["download","reopen","cad","chatgpt","reader","math"]
         .into_iter().map(str::to_owned).collect();
     for (id,title,url) in SITES {
         let existing = previous.iter().position(|d| d.url == url).map(|i| previous.remove(i));
@@ -72,10 +79,25 @@ mod tests {
         assert_eq!(saved.sidebar_links.unwrap()[0].title,"Netflix");
     }
     #[test]
+    fn upgrade_restores_settings_only_once() {
+        let mut disk=Disk::default();
+        migrate(&mut disk);
+        disk.sidebar_layout=1;
+        disk.sidebar_hidden=vec!["settings".into(),"history".into(),"link:youtube".into()];
+        let links=serde_json::to_value(&disk.sidebar_links).unwrap();
+        migrate(&mut disk);
+        assert_eq!(disk.sidebar_hidden,["history","link:youtube"]);
+        assert_eq!(serde_json::to_value(&disk.sidebar_links).unwrap(),links);
+        toggle(&mut disk,"settings");
+        migrate(&mut disk);
+        assert!(disk.sidebar_hidden.iter().any(|id|id=="settings"));
+    }
+    #[test]
     fn fresh_profile_has_seven_sites() {
         let mut disk=Disk::default();
         migrate(&mut disk);
         let sites:Vec<_>=disk.sidebar_links.iter().flatten().map(|d|d.title.as_str()).collect();
+        assert!(!disk.sidebar_hidden.iter().any(|id|id=="settings"));
         assert_eq!(sites,["YouTube","Netflix","Twitch","Spotify","Google","Discord","GitHub"]);
     }
 }
