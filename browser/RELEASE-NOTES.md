@@ -1,6 +1,6 @@
-# Velocity v0.1.29
+# Velocity v0.1.30
 
-- Clicking Add to Chrome on an official Chrome Web Store listing now routes signed extension packages to Velocity’s installer rather than the generic Save As dialog. Review permissions and select Add extension to complete the installation.
-- Prefer the actual Store package URL, with the verified download service as a fallback. Extension developer signature and requested ID must match.
-- Restored the Extensions toolbar and browser menu buttons, with pinned compatible extensions visible again.
-- Ordinary downloads are unchanged. Extensions that require unavailable WebView2 APIs may still be incompatible.
+- Extension toolbar actions open in a compact native popup over the current page, instead of creating a full browsing tab. The popup follows the extension's content within safe size limits and closes on focus loss or Escape.
+- The puzzle-piece button opens a compact Velocity-styled extension menu with pin controls, extension actions and links to Manage extensions and the Chrome Web Store.
+- Restore supported installed PNG extension icons to the toolbar and menu. Options pages still open in regular tabs.
+- Web Store installation and permission verification remain unchanged. Popup hosting is provided by Velocity; some Chromium extension APIs, including tab-specific functionality, may remain unavailable in WebView2.
