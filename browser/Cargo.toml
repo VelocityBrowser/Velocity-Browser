@@ -1,6 +1,6 @@
 [package]
 name = "velocity-browser"
-version = "0.2.52"
+version = "0.2.53"
 edition = "2021"
 license = "MIT"
 
@@ -50,4 +50,5 @@ native-shell-prototype = []
 name = "native_shell"
 path = "examples/native_shell.rs"
 required-features = ["native-shell-prototype"]
+
 

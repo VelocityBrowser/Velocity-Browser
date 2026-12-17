@@ -100,7 +100,7 @@ pub fn monitor(proxy: EventLoopProxy<Event>) {
 mod native {
     use super::*;
     use wry::{WebView, WebViewExtWindows, MemoryUsageLevel};
-    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, CapturePreviewCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, DownloadStartingEventHandler, HistoryChangedEventHandler, SourceChangedEventHandler, take_pwstr};
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, CapturePreviewCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, DownloadStartingEventHandler, StateChangedEventHandler, HistoryChangedEventHandler, SourceChangedEventHandler, take_pwstr};
     use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
     pub fn install(v:&WebView, filter:Filter)->windows::core::Result<()> { unsafe {
         let web=v.webview(); let env=v.environment();
@@ -125,11 +125,77 @@ mod native {
         op:ICoreWebView2DownloadOperation,
         count:std::rc::Rc<std::cell::Cell<usize>>,
         last:Option<(i64,i64,&'static str)>,
+        evidence:SavedFileEvidence,
+        recovered_at:Option<std::time::Instant>,
+        state_token:Option<i64>,
+        count_held:bool,
+    }
+    impl TrackedDownload {
+        fn release_count(&mut self){
+            if self.count_held{
+                self.count.set(self.count.get().saturating_sub(1));self.count_held=false;
+            }
+        }
+    }
+    // Check a freshly written final file only when the engine reports all
+    // expected bytes. A percentage or an existing filename on its own is
+    // not enough; neither partial files nor old overwritten files qualify.
+    #[derive(Clone,Copy,Debug,PartialEq,Eq)]
+    struct FileStamp { len:u64, created:u64, written:u64 }
+    impl FileStamp {
+        fn from_metadata(m:&std::fs::Metadata)->Option<Self>{
+            use std::os::windows::fs::MetadataExt;
+            if !m.is_file()||m.file_attributes()&0x400!=0{return None;}
+            Some(Self{len:m.file_size(),created:m.creation_time(),written:m.last_write_time()})
+        }
+    }
+    #[derive(Clone,Copy)]
+    enum BeforeFile { Missing, Existing(FileStamp), Unavailable }
+    struct SavedFileEvidence {
+        path:std::path::PathBuf,
+        before:BeforeFile,
+        stable:Option<(FileStamp,std::time::Instant)>,
+        last_probe:Option<std::time::Instant>,
+    }
+    impl SavedFileEvidence {
+        fn new(path:std::path::PathBuf)->Self{
+            let before=match std::fs::symlink_metadata(&path){
+                Ok(m)=>FileStamp::from_metadata(&m).map_or(BeforeFile::Unavailable,BeforeFile::Existing),
+                Err(e) if e.kind()==std::io::ErrorKind::NotFound=>BeforeFile::Missing,
+                Err(_)=>BeforeFile::Unavailable,
+            };
+            Self{path,before,stable:None,last_probe:None}
+        }
+        fn reset(&mut self){self.stable=None;self.last_probe=None;}
+        fn final_stamp(&self,expected:u64)->Option<FileStamp>{
+            use std::os::windows::fs::OpenOptionsExt;
+            if matches!(self.before,BeforeFile::Unavailable)||self.path.extension().is_some_and(|x|x.eq_ignore_ascii_case("crdownload")){return None;}
+            let mut part=self.path.as_os_str().to_os_string();part.push(".crdownload");
+            if !matches!(std::fs::symlink_metadata(std::path::PathBuf::from(part)),Err(e) if e.kind()==std::io::ErrorKind::NotFound){return None;}
+            let first=FileStamp::from_metadata(&std::fs::symlink_metadata(&self.path).ok()?)?;
+            if first.len!=expected||matches!(self.before,BeforeFile::Existing(old) if old==first){return None;}
+            // Holding an exclusive read handle briefly proves no writer still
+            // has the final file open. No contents are read or changed.
+            let file=std::fs::OpenOptions::new().read(true).share_mode(0).open(&self.path).ok()?;
+            let opened=FileStamp::from_metadata(&file.metadata().ok()?)?;
+            if opened!=first{return None;}
+            Some(opened)
+        }
+        fn observe(&mut self,reported:&std::path::Path,received:i64,total:i64,now:std::time::Instant)->bool{
+            if total<=0||received!=total||reported!=self.path.as_path(){self.reset();return false;}
+            if self.last_probe.is_some_and(|last|now.saturating_duration_since(last)<Duration::from_millis(750)){return false;}
+            self.last_probe=Some(now);
+            let Some(stamp)=self.final_stamp(total as u64)else{self.stable=None;return false;};
+            if let Some((previous,since))=self.stable{
+                if previous==stamp{return now.saturating_duration_since(since)>=Duration::from_secs(2);}
+            }
+            self.stable=Some((stamp,now));false
+        }
     }
     static ACTIVE_DOWNLOADS:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
     static POLL_QUEUED:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
     // The timer only wakes the UI thread while operations exist. All COM calls
-    // stay on the WebView's owning thread; never infer completion from a file.
+    // stay on the WebView's owning thread. Native completion remains authoritative.
     pub fn schedule_download_poll(proxy:&EventLoopProxy<Event>){
         if ACTIVE_DOWNLOADS.load(Ordering::Acquire)&&!POLL_QUEUED.swap(true,Ordering::AcqRel){
             if proxy.send_event(Event::DownloadPoll).is_err(){POLL_QUEUED.store(false,Ordering::Release);}
@@ -164,8 +230,15 @@ mod native {
             let Some(path)=chosen else{return Ok(false);};
             if !path.is_absolute(){return Ok(false);}
             let op=p.args.DownloadOperation()?;let mut raw=PWSTR::null();op.Uri(&mut raw)?;let url=take_pwstr(raw);
+            let evidence=SavedFileEvidence::new(path.clone());
             let name=windows::core::HSTRING::from(path.as_os_str());p.args.SetResultFilePath(&name)?;p.args.SetHandled(true)?;
-            OPERATIONS.with(|m|m.borrow_mut().insert(id.to_owned(),TrackedDownload{op,count:p.count.clone(),last:None}));
+            // Also listen to state notifications; the poll remains a fallback
+            // if an event arrives without a sender or doesn't arrive at all.
+            let state_proxy=p.proxy.clone();
+            let handler=StateChangedEventHandler::create(Box::new(move|_,_|{schedule_download_poll(&state_proxy);Ok(())}));
+            let mut token=0i64;
+            let state_token=op.add_StateChanged(&handler,&mut token).ok().map(|_|token);
+            OPERATIONS.with(|m|m.borrow_mut().insert(id.to_owned(),TrackedDownload{op,count:p.count.clone(),last:None,evidence,recovered_at:None,state_token,count_held:true}));
             ACTIVE_DOWNLOADS.store(true,Ordering::Release);
             let _=p.proxy.send_event(Event::DownloadStart(id.to_owned(),url,path.to_string_lossy().into_owned()));Ok(true)
         })().unwrap_or(false);
@@ -176,8 +249,9 @@ mod native {
         }else if started{schedule_download_poll(&p.proxy);}
     }}
     fn finish_download(id:&str){
-        if let Some(d)=OPERATIONS.with(|m|m.borrow_mut().remove(id)){
-            d.count.set(d.count.get().saturating_sub(1));
+        if let Some(mut d)=OPERATIONS.with(|m|m.borrow_mut().remove(id)){
+            d.release_count();
+            if let Some(token)=d.state_token{unsafe{let _=d.op.remove_StateChanged(token);}}
         }
         ACTIVE_DOWNLOADS.store(OPERATIONS.with(|m|!m.borrow().is_empty()),Ordering::Release);
     }
@@ -198,23 +272,56 @@ mod native {
             if op.State(&mut state).is_err(){continue;}
             let mut reason=COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
             if state==COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED&&op.InterruptReason(&mut reason).is_err(){continue;}
-            let status=download_status(state,reason);
+            let mut status=download_status(state,reason);
             let previous=OPERATIONS.with(|m|m.borrow().get(&id).and_then(|d|d.last));
             let mut received=previous.map_or(0,|v|v.0);let mut total=previous.map_or(-1,|v|v.1);
             let _=op.BytesReceived(&mut received);let _=op.TotalBytesToReceive(&mut total);
             if status=="Completed"&&received==0&&total>0{received=total;}
-            // Never report a terminal status merely because all expected bytes
-            // arrived. WebView2 must finish its safety checks and final rename.
-            let terminal=status!="Downloading"&&status!="Paused";
+            let mut raw=PWSTR::null();
+            let path=if (status=="Completed"||(status=="Downloading"&&received==total&&total>0))&&op.ResultFilePath(&mut raw).is_ok(){Some(std::path::PathBuf::from(take_pwstr(raw)))}else{None};
+            // WebView2 can leave a transfer IN_PROGRESS after the final file
+            // is saved. Only recover that display state with positive local
+            // evidence, never based on elapsed time or a rounded percentage.
+            let now=std::time::Instant::now();
+            let mut retire_recovered=false;
+            if status=="Downloading"{
+                let recovered=OPERATIONS.with(|m|{
+                    let mut m=m.borrow_mut();let Some(d)=m.get_mut(&id)else{return false;};
+                    if let Some(since)=d.recovered_at{
+                        retire_recovered=now.saturating_duration_since(since)>=Duration::from_secs(20);
+                        return true;
+                    }
+                    let Some(path)=path.as_ref()else{d.evidence.reset();return false;};
+                    d.evidence.observe(path,received,total,now)
+                });
+                if recovered{
+                    // Recheck the native state before announcing a saved file:
+                    // a late error/cancellation wins over local evidence.
+                    let mut current=COREWEBVIEW2_DOWNLOAD_STATE::default();
+                    if op.State(&mut current).is_err()||current!=COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS{continue;}
+                    status="Saved";
+                    OPERATIONS.with(|m|if let Some(d)=m.borrow_mut().get_mut(&id){
+                        if d.recovered_at.is_none(){d.recovered_at=Some(now);d.release_count();}
+                    });
+                }
+            }else if status=="Paused"{
+                OPERATIONS.with(|m|if let Some(d)=m.borrow_mut().get_mut(&id){
+                    d.recovered_at=None;d.evidence.reset();
+                    if !d.count_held{d.count.set(d.count.get().saturating_add(1));d.count_held=true;}
+                });
+            }
+            // Keep watching native state for 20 seconds after a recovered
+            // save, so a late native interruption can still correct the UI.
+            // Dropping a tracking handle does not cancel or resume a download.
+            let terminal=status!="Downloading"&&status!="Paused"&&status!="Saved";
             let snapshot=(received,total,status);
             let changed=OPERATIONS.with(|m|{
                 let mut m=m.borrow_mut();let Some(d)=m.get_mut(&id)else{return false;};
                 if d.last==Some(snapshot){return false;}d.last=Some(snapshot);true
             });
+            if terminal||retire_recovered{finish_download(&id);}
             if !changed{continue;}
-            let mut raw=PWSTR::null();
-            let path=if status=="Completed"&&op.ResultFilePath(&mut raw).is_ok(){Some(std::path::PathBuf::from(take_pwstr(raw)))}else{None};
-            if terminal{finish_download(&id);}
+            let path=if status=="Completed"||status=="Saved"{path}else{None};
             let _=proxy.send_event(Event::DownloadUpdate(id,received,total,status,path));
         }
     }}
@@ -229,6 +336,41 @@ mod native {
             assert_eq!(download_status(COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED),"Cancelled");
             assert_eq!(download_status(COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,Default::default()),"Downloading");
             assert_eq!(download_status(COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,Default::default()),"Completed");
+        }
+        fn directory()->std::path::PathBuf{
+            let p=std::env::temp_dir().join(format!("velocity-dl-proof-{}",uuid::Uuid::new_v4()));
+            std::fs::create_dir_all(&p).unwrap();p
+        }
+        #[test]fn verifies_new_closed_final_file_but_not_a_partial_or_open_file(){
+            use std::os::windows::fs::OpenOptionsExt;
+            let dir=directory();let file=dir.join("installer.exe");let partial=dir.join("installer.exe.crdownload");
+            let mut ev=SavedFileEvidence::new(file.clone());let t=std::time::Instant::now();
+            std::fs::write(&partial,[0u8;8]).unwrap();
+            assert!(!ev.observe(&file,8,8,t));
+            std::fs::write(&file,[0u8;8]).unwrap();
+            assert!(!ev.observe(&file,8,8,t+Duration::from_secs(1)));
+            std::fs::remove_file(&partial).unwrap();
+            let handle=std::fs::OpenOptions::new().write(true).share_mode(0).open(&file).unwrap();
+            assert!(!ev.observe(&file,8,8,t+Duration::from_secs(2)));drop(handle);
+            assert!(!ev.observe(&file,8,8,t+Duration::from_secs(3)));
+            assert!(!ev.observe(&file,8,8,t+Duration::from_secs(4)));
+            assert!(ev.observe(&file,8,8,t+Duration::from_secs(5)));
+            assert!(!ev.observe(&file,7,8,t+Duration::from_secs(6)));
+            std::fs::remove_dir_all(dir).unwrap();
+        }
+        #[test]fn rejects_existing_files_wrong_paths_wrong_sizes_and_unknown_length(){
+            let dir=directory();let file=dir.join("existing.exe");let other=dir.join("other.exe");
+            std::fs::write(&file,[1u8;8]).unwrap();
+            let mut ev=SavedFileEvidence::new(file.clone());let t=std::time::Instant::now();
+            assert!(!ev.observe(&file,8,8,t));
+            assert!(!ev.observe(&file,8,8,t+Duration::from_secs(4)));
+            let mut fresh=SavedFileEvidence::new(other.clone());
+            std::fs::write(&other,[1u8;7]).unwrap();
+            assert!(!fresh.observe(&other,8,8,t));
+            assert!(!fresh.observe(&other,8,8,t+Duration::from_secs(4)));
+            assert!(!fresh.observe(&file,8,8,t+Duration::from_secs(5)));
+            assert!(!fresh.observe(&other,7,-1,t+Duration::from_secs(6)));
+            std::fs::remove_dir_all(dir).unwrap();
         }
     }
     pub fn downloads(v:&WebView)->windows::core::Result<()> {unsafe{v.webview().cast::<ICoreWebView2_9>()?.OpenDefaultDownloadDialog()}}
@@ -405,4 +547,5 @@ mod youtube_saver_tests {
 
 #[cfg(not(windows))]
 pub fn capture_page(_: &wry::WebView,done:impl FnOnce(Result<Vec<u8>,String>)+'static)->Result<(), &'static str>{done(Err("Page capture is available on Windows.".into()));Ok(())}
+
 

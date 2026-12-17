@@ -49,7 +49,7 @@
 #mini-downloads .dlrow,.download-page .dlrow{border:0;border-bottom:1px solid var(--line);padding:13px 0}
 .dlrow:last-child{border-bottom:0!important}
 .dl-file{display:grid;place-items:center;width:36px;height:39px;background:var(--raised);border-radius:7px;color:var(--muted);border:1px solid var(--line)}
-.dl-file svg{width:19px;height:19px}
+.dl-file svg{width:19px;height:19px}.dl-file.complete{color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--panel));border-color:color-mix(in srgb,var(--accent) 24%,var(--line))}
 .dl-info{min-width:0}
 .dlrow strong{display:block;font-size:13px;font-weight:600;line-height:1.4;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dl-meta{margin:4px 0 0;gap:4px;flex-wrap:wrap;justify-content:flex-start;line-height:1.3;font-size:11px}
@@ -933,7 +933,9 @@ window.velocityReadSelection=(id,text)=>{if(readerTab!==id||active()?.id!==id||$
 function readerPage(){return el('div','page','Use the reading button in the toolbar to read selected text.');}
 function humanBytes(n){if(!Number.isFinite(n)||n<0)return 'Unknown size';if(n<1024)return n+' B';if(n<1048576)return (n/1024).toFixed(1)+' KB';if(n<1073741824)return (n/1048576).toFixed(1)+' MB';return (n/1073741824).toFixed(2)+' GB';}
 const downloadActive=d=>d.status==='Downloading'||d.status==='Paused';
+const downloadComplete=d=>d.status==='Completed'||d.status==='Saved';
 const downloadIcons={
+ check:'<path d="m5 12 4 4L19 6"/>',
  file:'<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 13h6m-6 4h6"/>',
  folder:'<path d="M3 6h7l2 3h9v11H3z"/>',
  pause:'<path d="M9 5v14m6-14v14" stroke-width="2.5"/>',
@@ -945,7 +947,7 @@ function dlAction(name,label,fn){const b=btn('',fn,'dl-action');b.type='button';
 function clearDownloads(){send('download_action',{id:'',action:'clear'});}
 function dlRow(d){
  const row=el('div','dlrow');row.dataset.downloadId=d.id;
- const file=el('div','dl-file');file.innerHTML=downloadIcon('file');
+ const file=el('div','dl-file');file.innerHTML=downloadIcon(downloadComplete(d)?'check':'file');if(downloadComplete(d))file.classList.add('complete');
  const info=el('div','dl-info'),name=el('strong','',d.path.split(/[\\/]/).pop()||'Download');name.title=d.path;
  const meta=el('div','dl-meta'),status=el('span','dl-state'),amount=el('span','dl-amount');meta.append(status,amount);
  const progress=el('div','dl-progress'),bar=el('i');progress.setAttribute('role','progressbar');progress.setAttribute('aria-label','Download progress');progress.append(bar);info.append(name,meta,progress);
@@ -954,17 +956,17 @@ function dlRow(d){
   const pause=d.status==='Paused';
   actions.append(dlAction(pause?'resume':'pause',pause?'Resume download':'Pause download',()=>act(pause?'resume':'pause')),dlAction('close','Cancel download',()=>act('cancel')));
  }else{
-  if(d.status==='Completed')actions.append(dlAction('folder','Show in folder',()=>act('reveal')));
+  if(downloadComplete(d))actions.append(dlAction('folder','Show in folder',()=>act('reveal')));
   actions.append(dlAction('close','Remove from history',()=>act('remove')));
  }
  row.append(file,info,actions);updateDlRow(row,d);return row;
 }
 function updateDlRow(row,d){
- const total=Number(d.total),received=Math.max(0,Number(d.received)||0),known=total>0,active=downloadActive(d),completed=d.status==='Completed';
+ const total=Number(d.total),received=Math.max(0,Number(d.received)||0),known=total>0,active=downloadActive(d),completed=downloadComplete(d);
  const pct=completed?100:known?Math.min(100,Math.floor(received/total*100)):0;
  const status=row.querySelector('.dl-state');
  status.textContent=completed?'Download complete':d.status==='Downloading'&&known&&received>=total?'Finishing…':d.status;
- status.classList.toggle('done',completed);
+ status.classList.toggle('done',completed);status.title=d.status==='Saved'?'File saved to disk; the download engine has not sent its final completion event.':'';
  row.querySelector('.dl-amount').textContent=completed?humanBytes(received):active?(known?humanBytes(received)+' / '+humanBytes(total)+' · '+pct+'%':humanBytes(received)):'';
  const progress=row.querySelector('.dl-progress');progress.classList.toggle('hidden',!active);progress.classList.toggle('indeterminate',active&&!known&&d.status==='Downloading');
  if(known)progress.setAttribute('aria-valuenow',String(pct));else progress.removeAttribute('aria-valuenow');
@@ -1025,4 +1027,5 @@ function installWindowFrame(){
 installWindowFrame();
 window.velocityHandshake=()=>{if(!S)send('ready');};window.velocityHandshake();
 </script></body></html>
+
 

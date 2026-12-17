@@ -1,6 +1,5 @@
-# Velocity v0.1.24
+# Velocity v0.1.25
 
-- Added a download toolbar button that appears with downloads and a compact popup using your chosen Velocity accent colour.
-- Downloads now track the actual WebView2 operation state, including completion, pause, resume and cancellation, rather than relying on potentially missed notifications.
-- Finished files display their final status and have a Show in folder action. Clear and individual removal clean download history without deleting your files or cancelling active transfers.
-- The full Downloads page shares the same controls. Unknown file lengths and the finishing stage are shown accurately.
+- Completed downloads now display a checkmark and “Download complete”.
+- Fixed downloads lingering at 100%: when WebView2 delays its completion notification, Velocity confirms the newly saved final file matches the reported transfer size, is stable, and is not still held open by a writer before updating the display.
+- Native completion and interruption states remain authoritative. Partial files, old files, unknown download sizes and failed transfers are never marked complete by the fallback.
