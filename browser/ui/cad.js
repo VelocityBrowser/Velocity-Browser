@@ -58,7 +58,7 @@ function velocityCad(openOnshape, logoSource) {
     #saved{display:inline-flex;align-items:center;gap:4px;color:#adb9ce;font-size:11px;white-space:nowrap}
     #saved svg{width:14px;color:#6ddcb7}
     nav{height:49px;gap:2px;background:var(--panel);padding:0 11px;border-bottom:1px solid var(--line);flex:none;overflow-x:auto;scrollbar-width:thin}
-    nav button{height:33px}nav .shape svg{color:var(--blue)}nav .label{font-weight:600;color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.7px;padding:0 4px}
+    nav button{height:33px}nav .shape svg{color:var(--blue)}#select span{font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.7px}
     main{display:flex;min-height:0;flex:1;position:relative;overflow:hidden}
     aside{width:clamp(200px,17cqw,260px);background:var(--panel);overflow:auto;scrollbar-width:thin;flex:none;z-index:2;display:flex;flex-direction:column}
     #tree{border-right:1px solid var(--line)}#inspector{border-left:1px solid var(--line);width:clamp(234px,19cqw,285px)}
@@ -105,7 +105,7 @@ function velocityCad(openOnshape, logoSource) {
     @container (max-width:990px){
       #treeToggle,#tree .dismiss{display:inline-flex}
       #tree{display:none;position:absolute;top:0;bottom:0;left:0;width:225px;box-shadow:4px 0 14px #2a3a5314}
-      #tree.open{display:flex}nav button{padding:0 6px;gap:4px}nav .label{display:none}
+      #tree.open{display:flex}nav button{padding:0 6px;gap:4px}
       header .minor{display:none}.brand{font-size:14px}.brand img{width:22px;height:22px}header{padding:0 8px}header .sep{margin:0 4px}
     }
     @container (max-width:790px){
@@ -143,18 +143,24 @@ function velocityCad(openOnshape, logoSource) {
       </div>
       <aside id="inspector"></aside>
     </main>
-    <footer><span class="flex" id="status"></span><span id="coord"></span><span id="scaleText"></span><label><input type="checkbox" id="snap" checked>Snap 1 mm</label><b>mm</b></footer>
+    <footer><span class="flex" id="status"></span><span id="coord"></span><span id="scaleText"></span><label><input type="checkbox" id="snap" checked>Snap 1 mm</label><label title="Reverse vertical camera orbit"><input type="checkbox" id="invertY" aria-label="Invert vertical camera orbit">Invert Y</label><b>mm</b></footer>
     <dialog id="dialog"><h2></h2><p></p><div class="row"></div></dialog>
   </div>`;
   if(typeof logoSource==='string' && logoSource.startsWith('data:image/png;base64,')) {
     $('cadLogo').src=logoSource;$('cadLogo').hidden=false;
   }
-  const K=velocitySolid(), key='velocity.cad.project.v1',themeKey='velocity.cad.theme.v1';
+  const K=velocitySolid(), key='velocity.cad.project.v1',themeKey='velocity.cad.theme.v1',invertKey='velocity.cad.invert-y.v1';
   const canvas=root.querySelector('canvas'), header=root.querySelector('header'), nav=root.querySelector('nav');
   const tree=$('tree'), inspector=$('inspector'), dock=root.querySelector('.dock');
   const labels={rect:'Rectangle',circle:'Circle',hex:'Hexagon',slot:'Slot'};
-  const state={project:K.example(),grid:true,selected:-1,sketch:null,mesh:null,theme:'light'};
+  const state={project:K.example(),grid:true,selected:-1,sketch:null,mesh:null,theme:'light',invertY:false};
   try {if(localStorage.getItem(themeKey)==='dark')state.theme='dark';} catch {}
+  try {state.invertY=localStorage.getItem(invertKey)==='true';} catch {}
+  $('invertY').checked=state.invertY;
+  $('invertY').onchange=()=>{
+    state.invertY=$('invertY').checked;
+    try {localStorage.setItem(invertKey,String(state.invertY));} catch {}
+  };
   const undo=[],redo=[];
   let tool='select',op='add',pointer=null,toastTimer,restoreWarning='',pending=null;
   const snap=n=>Math.round(n*($('snap').checked?1:100))/($('snap').checked?1:100);
@@ -183,7 +189,7 @@ function velocityCad(openOnshape, logoSource) {
   }
   function help(){
     dialog('Working in Velocity CAD',
-      'Choose a sketch shape, then drag on the top grid. Circles and hexagons start at the centre. Set the dimensions, base Z and height, then press Extrude or Cut.\n\nSelect a surface or feature to edit it. Features run from top to bottom. Cuts only remove material from earlier features.\n\nDrag to orbit, Shift + drag or middle-drag to pan, scroll to zoom. F fits the part. Esc cancels. Ctrl + Z undoes an edit.\n\nOne project is kept locally. Save an editable .vcad file before starting another. Export STL for a triangle mesh in mm. Onshape opens separately and receives no model data.', [['Got it',null,'primary']]);
+      'Choose a sketch shape, then drag on the top grid. Circles and hexagons start at the centre. Set the dimensions, base Z and height, then press Extrude or Cut.\n\nSelect a surface or feature to edit it. Features run from top to bottom. Cuts only remove material from earlier features.\n\nDrag to orbit, Shift + drag or middle-drag to pan, scroll to zoom. Use Invert Y in the bottom bar to reverse vertical orbit. F fits the part. Esc cancels. Ctrl + Z undoes an edit.\n\nOne project is kept locally. Save an editable .vcad file before starting another. Export STL for a triangle mesh in mm. Onshape opens separately and receives no model data.', [['Got it',null,'primary']]);
   }
   function restore() {
     try {
@@ -343,8 +349,7 @@ function velocityCad(openOnshape, logoSource) {
   button(nav,'undo','','undo',()=>history(undo,redo),'','Undo (Ctrl+Z)');
   button(nav,'redo','','redo',()=>history(redo,undo),'','Redo (Ctrl+Y)');
   sep(nav);
-  button(nav,'select','','select',cancel,'','Select or orbit (Esc)');
-  nav.append(node('span','label','Sketch'));
+  button(nav,'select','Sketch','select',cancel,'','Sketch: select or orbit (Esc)');
   for(const k of K.kinds)button(nav,k,labels[k],k,()=>start(k),'shape');
   sep(nav);
   button(nav,'add','Extrude','add',()=>pending&&op==='add'?finish():setOp('add'));

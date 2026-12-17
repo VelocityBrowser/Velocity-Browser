@@ -48,7 +48,9 @@ function velocityViewport(canvas, K, state, update) {
     scale=next;manual=true;request(true);
   }
   function orbit(a,b) {
-    yaw+=a*0.009;pitch=clamp(-pi/2,pitch+b*0.009,pi/2);
+    // Vertical mouse motion follows the corrected direction by default.
+    // The preference only affects orbit; sketch coordinates and panning stay unchanged.
+    yaw+=a*0.009;pitch=clamp(-pi/2,pitch+(state.invertY?b:-b)*0.009,pi/2);
     manual=true;basis();request(true);
   }
   function pan(a,b) {dx+=a;dy+=b;manual=true;request(true);}
