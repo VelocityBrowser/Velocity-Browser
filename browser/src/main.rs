@@ -859,7 +859,7 @@ impl App {
             Command::ExtensionEnable{id,enabled}=>{self.extension_run(extensions::Operation::Enable(id.clone(),*enabled));return;},
             Command::ExtensionRemove{id}=>{self.extension_run(extensions::Operation::Remove(id.clone()));return;},
             Command::ExtensionPin{id}=>{if self.extensions.iter().any(|e|&e.id==id){if self.disk.extension_pins.contains(id){self.disk.extension_pins.retain(|p|p!=id);}else if self.disk.extension_pins.len()<5{self.disk.extension_pins.push(id.clone());}self.save();self.sync();}return;},
-            Command::ExtensionOpen{id,options}=>{self.open_extension(&id,options);return;},
+            Command::ExtensionOpen{id,options}=>{self.open_extension(id,*options);return;},
             Command::ExtensionManager=>{self.panel="extensions".into();self.show(false);self.extension_run(extensions::Operation::List);return;},
             Command::EasySetup { easy, accent, sidebar, online_suggestions, reduce_motion, control } => { self.disk.settings.easy=easy.clone(); self.disk.settings.easy.wallpaper_dim=self.disk.settings.easy.wallpaper_dim.min(90); if !["cover","contain","stretch"].contains(&self.disk.settings.easy.wallpaper_fit.as_str()){self.disk.settings.easy.wallpaper_fit="cover".into();} if ["red","purple","blue","green"].contains(&accent.as_str()){self.disk.settings.accent=accent.clone();} self.disk.settings.sidebar=*sidebar;self.disk.settings.online_suggestions=*online_suggestions;self.disk.settings.control=control.clone();self.disk.settings.control.normalize();self.filter.configure(&self.disk.settings.control);self.set_motion(*reduce_motion);self.apply_policy();self.resize();self.save();self.sync();return; },
             Command::Suggest { id, query } => {
