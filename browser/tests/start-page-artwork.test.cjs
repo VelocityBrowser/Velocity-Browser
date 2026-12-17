@@ -23,3 +23,34 @@ const code=html.slice(html.indexOf('let homeSuggestionId='),html.indexOf('functi
 new Function("class Node{constructor(tag,cls='',text=''){this.tag=tag;this.children=[];this.value='';this.textContent=text;this.isConnected=true;this.attrs={};let c=new Set(cls.split(' '));this.classList={add:k=>c.add(k),remove:k=>c.delete(k),toggle:(k,v)=>v?c.add(k):c.delete(k),contains:k=>c.has(k)};}append(...n){this.children.push(...n)}replaceChildren(){this.children=[]}setAttribute(k,v){this.attrs[k]=v}removeAttribute(k){delete this.attrs[k]}blur(){document.activeElement=null;this.onblur?.()}}\nconst el=(...x)=>new Node(...x),svg=()=>'',document={activeElement:null},S={settings:{online_suggestions:true,search:'google'}},suggestCache=new Map(),sent=[],send=(cmd,p)=>sent.push({cmd,...p}),matches=q=>[{kind:'url',label:'History match',value:'https://example.com/',source:'History'}],direct=()=>false,searchUrl=q=>'https://www.google.com/search?q='+q;let task=null;const setTimeout=f=>(task=f,1),clearTimeout=()=>{task=null};"+code+"const check=(v,m)=>{if(!v)throw Error(m)};const input=el('input'),form=el('form');const wrap=homeSearch(form,input),box=wrap.children[1];document.activeElement=input;input.value='hello';input.oninput();check(box.children.length===3,'local suggestions');task();const req=sent.at(-1);check(req.cmd==='suggest','online request');homeSuggestionSession.receive({id:req.id,query:'hello',items:['hello world']});check(box.children.length===4,'remote suggestion');const ev={preventDefault(){},stopPropagation(){}};input.onkeydown({...ev,key:'ArrowUp'});form.onsubmit(ev);check(sent.at(-1).text.endsWith('hello world'),'keyboard selection');document.activeElement=input;input.value='new';input.oninput();homeSuggestionSession.receive({id:req.id,query:'hello',items:['stale']});check(box.children.length===3,'stale rejected');S.settings.online_suggestions=false;input.value='private';input.oninput();check(task===null,'offline preference');input.onkeydown({...ev,key:'Escape'});check(box.classList.contains('hidden'),'escape closes');")();
 console.log('Home suggestions checks passed.');
 }
+
+// Verify custom images do not inherit Glow, Grid or Carbon styling, and zero
+// actually removes the overlay instead of relying on a transparent gradient.
+{
+  const id='12345678-1234-1234-1234-123456789abc',image='url("/artwork/'+id+'.png")';
+  const apply=vm.runInContext('applyStartWallpaper',ctx);
+  function render(dim,fit='cover',art=id,wallpaper='glow'){
+    const classes=[],scene={style:{},classList:{add:cls=>classes.push(cls)}};
+    apply(scene,art,{wallpaper_dim:dim,wallpaper_fit:fit,wallpaper});
+    return {classes,style:scene.style};
+  }
+  const none=render(0);
+  assert.deepEqual(none.classes,['custom-wallpaper']);
+  assert.equal(none.style.backgroundImage,image);
+  assert.equal(none.style.backgroundSize,'cover');
+  assert.equal(none.style.backgroundBlendMode,'normal');
+  for(const dim of [10,20,35,50,70,90]){
+    const current=render(dim);
+    const alpha=dim/100;
+    assert.equal(current.style.backgroundImage,'linear-gradient(rgba(0,0,0,'+alpha+'),rgba(0,0,0,'+alpha+')),'+image);
+    assert.equal(current.style.backgroundSize,'100% 100%, cover');
+    assert.deepEqual(current.classes,['custom-wallpaper']);
+  }
+  assert.equal(render(0,'contain').style.backgroundSize,'contain');
+  assert.equal(render(50,'stretch').style.backgroundSize,'100% 100%, 100% 100%');
+  assert.equal(render(undefined).style.backgroundImage,render(35).style.backgroundImage);
+  assert.deepEqual(render(0,'cover','').classes,['wall-glow']);
+  for(const builtIn of ['none','grid','glow','carbon'])
+    assert.deepEqual(render(0,'cover',id,builtIn).classes,['custom-wallpaper']);
+  console.log('Wallpaper: original image at None, progressive dimming, image fit, and built-in blending checks passed.');
+}
