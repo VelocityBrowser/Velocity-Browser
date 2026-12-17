@@ -112,6 +112,11 @@ fn dial_values(title:&str,raw:&str,colour:&str)->Result<(String,String,String),S
 struct Disk { sidebar_layout:u8, sidebar_hidden:Vec<String>, zoom_sites:std::collections::HashMap<String,u16>, sidebar_links:Option<Vec<SpeedDial>>, downloads:Vec<DownloadRow>, favicons:std::collections::HashMap<String,String>, speed_dials: Option<Vec<SpeedDial>>, setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct DownloadRow { id:String, url:String, path:String, status:String, #[serde(default)] received:i64, #[serde(default)] total:i64 }
+impl DownloadRow { fn active(&self)->bool{matches!(self.status.as_str(),"Downloading"|"Paused")} }
+fn trim_download_history(rows:&mut Vec<DownloadRow>){
+    let mut terminal=0;
+    rows.retain(|d|if d.active(){true}else{terminal+=1;terminal<=200});
+}
 struct Tab { muted:bool, downloads:std::rc::Rc<std::cell::Cell<usize>>, navigation_epoch:u64, audio:bool, last_audio:Option<Instant>, favicon:Option<String>, favicon_origin:Option<String>, zoom: u16, id: u64, data: SavedTab, view: Option<WebView>, generation: u64, loading: bool, back: bool, forward: bool, error: Option<String>, last_active: Instant, sleeping: bool, pending: bool, low: bool, last_probe: Option<Instant> }
 fn disposable_new_tab(t:&Tab,detached:bool,protected:bool)->bool{
     t.data.url==HOME&&!t.data.pinned&&t.view.is_none()&&!t.loading&&t.downloads.get()==0&&!detached&&!protected
@@ -121,7 +126,7 @@ impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { muted:false,download
 #[serde(tag="cmd", rename_all="snake_case")]
 enum Command { MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
-enum Event { MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), DownloadPrompt(String,String), DownloadProgress(String,i64,i64), DownloadStart(String,String,String), DownloadEnd(String,Option<PathBuf>,bool), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), NavigationChanged(u64,u64,bool), StartupPage(u64), StartupMaintenance, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
+enum Event { MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), DownloadPrompt(String,String), DownloadPoll, DownloadStart(String,String,String), DownloadUpdate(String,i64,i64,&'static str,Option<PathBuf>), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), NavigationChanged(u64,u64,bool), StartupPage(u64), StartupMaintenance, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
 #[derive(Debug,Deserialize)]
 #[serde(tag="cmd",rename_all="snake_case")]
@@ -214,7 +219,7 @@ impl App {
         if disk.speed_dials.is_none(){disk.speed_dials=Some(default_dials());}
         if let Some(links)=&mut disk.sidebar_links{links.retain(|d|!sparx_site(&d.url)&&!d.title.eq_ignore_ascii_case("Sparx Learning")&&!d.title.eq_ignore_ascii_case("Sparx Maths"));}
         sidebar::migrate(&mut disk);
-        for d in &mut disk.downloads {if d.status=="Downloading"{d.status="Interrupted".into();}}
+        for d in &mut disk.downloads {if d.active(){d.status="Interrupted".into();}}
         if disk.favicons.len()>100{disk.favicons.clear();}disk.favicons.retain(|key,val|key.len()<4096&&val.len()<12000&&val.starts_with("data:image/png;base64,"));
         disk.settings.control.normalize();
         disk.settings.cursor_glow_size=disk.settings.cursor_glow_size.clamp(40,240);
@@ -879,7 +884,24 @@ impl App {
                 }return;
             },
             Command::ReaderSelection=>{if self.panel.is_empty(){let t=&self.tabs[self.current()];if let Some(v)=&t.view{let p=self.proxy.clone();let id=t.id;let gen=t.generation;let _=v.evaluate_script_with_callback("(()=>String(window.__velocitySelectedText?.()||getSelection()||'').slice(0,30000))()",move |s|{let _=p.send_event(Event::ReaderText(id,gen,s));});}}return;},
-            Command::DownloadAction{id,action}=>{control::download_action(id,action);return;},
+            Command::DownloadAction{id,action}=>{
+                match action.as_str(){
+                    // Clearing is a history operation. Never delete a downloaded file.
+                    "clear"=>{self.disk.downloads.retain(DownloadRow::active);self.save();self.sync();},
+                    "remove"=>{self.disk.downloads.retain(|d|d.id.as_str()!=id.as_str()||d.active());self.save();self.sync();},
+                    "reveal"=>{
+                        #[cfg(windows)] if let Some(d)=self.disk.downloads.iter().find(|d|d.id.as_str()==id.as_str()&&d.status=="Completed"){
+                            let path=Path::new(&d.path);
+                            if path.is_absolute()&&path.is_file(){
+                                if let Err(e)=std::process::Command::new("explorer.exe").arg(format!("/select,{}",path.display())).spawn(){self.notice=format!("Could not show download: {e}");self.sync();}
+                            }else{self.notice="This downloaded file has been moved or removed.".into();self.sync();}
+                        }
+                    },
+                    "pause"|"resume"|"cancel"=>{if let Err(e)=control::download_action(&id,&action){self.notice=e;self.sync();}control::poll_downloads(&self.proxy);},
+                    _=>{}
+                }
+                return;
+            },
             Command::Find { query, backwards, request } => { let p=self.proxy.clone(); let id=*request; let q=query.chars().take(300).collect::<String>(); let mut sent=false; if !q.is_empty() && self.panel.is_empty() {if let Some(v)=&self.tabs[self.current()].view {let encoded=serde_json::to_string(&q).unwrap_or_default();let js=format!("(()=>{{try{{return window.find({encoded},false,{backwards},true,false,false,false);}}catch(e){{return false;}}}})()");let callback=p.clone();sent=v.evaluate_script_with_callback(&js,move |result|{let _=callback.send_event(Event::FindResult(id,result.trim()=="true"));}).is_ok();}} if !sent {let _=p.send_event(Event::FindResult(id,false));} return; }
             Command::Fullscreen => { if self.site_fullscreen.is_some(){self.leave_site_fullscreen();return;} self.set_main_menu(false); if let Some(w)=&self.window { if w.fullscreen().is_some(){w.set_fullscreen(None);}else{w.set_fullscreen(Some(Fullscreen::Borderless(None)));} } return; }
             _ => {}
@@ -1063,9 +1085,26 @@ impl ApplicationHandler<Event> for App {
     }
     fn user_event(&mut self,el:&ActiveEventLoop,e:Event){match e{
         Event::DownloadPrompt(id,path)=>{control::choose_download(&id,&path);},
-        Event::DownloadProgress(id,received,total)=>{if let Some(d)=self.disk.downloads.iter_mut().find(|d|d.id==id){d.received=received;d.total=total;}if let Some(c)=&self.chrome{let key=serde_json::to_string(&id).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityDownloadProgress && window.velocityDownloadProgress({key},{received},{total});"));}},
-        Event::DownloadStart(id,url,path)=>{self.disk.downloads.insert(0,DownloadRow{id,url,path,status:"Downloading".into(),received:0,total:0});self.disk.downloads.truncate(200);self.notice="Download started — open Downloads to view it.".into();self.save();self.sync();if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityShowDownloads && window.velocityShowDownloads();");}},
-        Event::DownloadEnd(id,path,ok)=>{if let Some(d)=self.disk.downloads.iter_mut().find(|d|d.id==id){if let Some(p)=path{d.path=p.to_string_lossy().into_owned();}d.status=if ok{"Completed"}else{"Interrupted"}.into();if ok&&d.total>0{d.received=d.total;}}self.save();self.sync();},
+        Event::DownloadPoll=>{control::poll_downloads(&self.proxy);},
+        Event::DownloadStart(id,url,path)=>{
+            self.disk.downloads.insert(0,DownloadRow{id,url,path,status:"Downloading".into(),received:0,total:-1});
+            trim_download_history(&mut self.disk.downloads);
+            self.save();self.sync();
+            if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityShowDownloads && window.velocityShowDownloads();");}
+        },
+        Event::DownloadUpdate(id,received,total,status,path)=>{
+            if let Some(d)=self.disk.downloads.iter_mut().find(|d|d.id==id){
+                let changed=d.status!=status;
+                d.received=received.max(0);d.total=total;d.status=status.into();
+                if let Some(p)=path{d.path=p.to_string_lossy().into_owned();}
+                if status=="Completed"&&d.total<=0{d.total=d.received;}
+                if changed{trim_download_history(&mut self.disk.downloads);self.save();self.sync();}
+                else if let Some(c)=&self.chrome{
+                    let key=serde_json::to_string(&id).unwrap_or_default();
+                    let _=c.evaluate_script(&format!("window.velocityDownloadProgress && window.velocityDownloadProgress({key},{received},{total});"));
+                }
+            }
+        },
         Event::ZoomChanged(id,generation,z)=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];if t.generation==generation&&t.view.is_some()&&!t.loading&&t.zoom!=z{t.zoom=z;if let Some(o)=web_origin(&t.data.url){self.disk.zoom_sites.insert(o,z);self.zoom_dirty=true;}if id==self.active{if let Some(c)=&self.chrome{let _=c.evaluate_script(&format!("window.velocityZoom && window.velocityZoom({id},{z});"));}}}}},
         Event::MathCapture(id,generation,epoch,request,job,text,model,bytes)=>{
             if self.panel.is_empty()&&id==self.active&&self.index(id).is_some_and(|i|{
@@ -1214,6 +1253,7 @@ fn main(){
         let proxy=el.create_proxy();let dir=app.dir.clone();
         std::thread::spawn(move||loop{
             if instance::pending(&dir) && proxy.send_event(Event::ExternalLaunchPending).is_err(){break;}
+            control::schedule_download_poll(&proxy);
             std::thread::sleep(Duration::from_millis(350));
         });
     }
@@ -1379,5 +1419,19 @@ mod cad_tests {
         assert!(page.contains("function velocityViewport("));
         assert!(!page.contains("/*__VELOCITY_CAD__*/"));
         assert!(data_dir().ends_with("VelocityBrowser"));
+    }
+}
+
+
+#[cfg(test)] mod download_history_tests {
+    use super::*;
+    fn row(id:usize,status:&str)->DownloadRow{
+        DownloadRow{id:id.to_string(),url:String::new(),path:String::new(),status:status.into(),received:0,total:0}
+    }
+    #[test]fn history_limit_preserves_active_and_paused(){
+        let mut rows=(0..201).map(|i|row(i,"Completed")).collect::<Vec<_>>();
+        rows.push(row(201,"Downloading"));rows.push(row(202,"Paused"));
+        trim_download_history(&mut rows);assert_eq!(rows.len(),202);assert!(rows.iter().any(|d|d.id=="202"));
+        rows.retain(DownloadRow::active);assert_eq!(rows.len(),2);
     }
 }

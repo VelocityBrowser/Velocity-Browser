@@ -100,7 +100,7 @@ pub fn monitor(proxy: EventLoopProxy<Event>) {
 mod native {
     use super::*;
     use wry::{WebView, WebViewExtWindows, MemoryUsageLevel};
-    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, CapturePreviewCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, DownloadStartingEventHandler, BytesReceivedChangedEventHandler, StateChangedEventHandler, HistoryChangedEventHandler, SourceChangedEventHandler, take_pwstr};
+    use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, CapturePreviewCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, DownloadStartingEventHandler, HistoryChangedEventHandler, SourceChangedEventHandler, take_pwstr};
     use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
     pub fn install(v:&WebView, filter:Filter)->windows::core::Result<()> { unsafe {
         let web=v.webview(); let env=v.environment();
@@ -121,9 +121,23 @@ mod native {
         proxy:EventLoopProxy<Event>,
         count:std::rc::Rc<std::cell::Cell<usize>>,
     }
+    struct TrackedDownload {
+        op:ICoreWebView2DownloadOperation,
+        count:std::rc::Rc<std::cell::Cell<usize>>,
+        last:Option<(i64,i64,&'static str)>,
+    }
+    static ACTIVE_DOWNLOADS:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+    static POLL_QUEUED:std::sync::atomic::AtomicBool=std::sync::atomic::AtomicBool::new(false);
+    // The timer only wakes the UI thread while operations exist. All COM calls
+    // stay on the WebView's owning thread; never infer completion from a file.
+    pub fn schedule_download_poll(proxy:&EventLoopProxy<Event>){
+        if ACTIVE_DOWNLOADS.load(Ordering::Acquire)&&!POLL_QUEUED.swap(true,Ordering::AcqRel){
+            if proxy.send_event(Event::DownloadPoll).is_err(){POLL_QUEUED.store(false,Ordering::Release);}
+        }
+    }
     thread_local! {
         static PROMPTS:std::cell::RefCell<std::collections::HashMap<String,PendingDownload>>=Default::default();
-        static OPERATIONS:std::cell::RefCell<std::collections::HashMap<String,ICoreWebView2DownloadOperation>>=Default::default();
+        static OPERATIONS:std::cell::RefCell<std::collections::HashMap<String,TrackedDownload>>=Default::default();
     }
     pub fn watch_downloads(v:&WebView,proxy:EventLoopProxy<Event>,count:std::rc::Rc<std::cell::Cell<usize>>)->windows::core::Result<()> {unsafe{
         let web=v.webview().cast::<ICoreWebView2_4>()?;
@@ -151,30 +165,72 @@ mod native {
             if !path.is_absolute(){return Ok(false);}
             let op=p.args.DownloadOperation()?;let mut raw=PWSTR::null();op.Uri(&mut raw)?;let url=take_pwstr(raw);
             let name=windows::core::HSTRING::from(path.as_os_str());p.args.SetResultFilePath(&name)?;p.args.SetHandled(true)?;
-            let progress_proxy=p.proxy.clone();let progress_id=id.to_owned();let last=std::cell::Cell::new(None::<std::time::Instant>);
-            let progress=BytesReceivedChangedEventHandler::create(Box::new(move |sender,_|{
-                if last.get().is_some_and(|t|t.elapsed()<Duration::from_millis(300)){return Ok(());}
-                if let Some(sender)=sender{let mut n=0i64;let mut total=0i64;sender.BytesReceived(&mut n)?;sender.TotalBytesToReceive(&mut total)?;last.set(Some(std::time::Instant::now()));let _=progress_proxy.send_event(Event::DownloadProgress(progress_id.clone(),n,total));}Ok(())
-            }));
-            let end_proxy=p.proxy.clone();let end_id=id.to_owned();let count=p.count.clone();let finished=std::cell::Cell::new(false);
-            let state=StateChangedEventHandler::create(Box::new(move |sender,_|{
-                let Some(sender)=sender else{return Ok(());};let mut s=COREWEBVIEW2_DOWNLOAD_STATE::default();sender.State(&mut s)?;
-                if s!=COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS&&!finished.replace(true){
-                    let ok=s==COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED;let mut raw=PWSTR::null();let path=if ok&&sender.ResultFilePath(&mut raw).is_ok(){Some(std::path::PathBuf::from(take_pwstr(raw)))}else{None};
-                    count.set(count.get().saturating_sub(1));OPERATIONS.with(|m|m.borrow_mut().remove(&end_id));let _=end_proxy.send_event(Event::DownloadEnd(end_id.clone(),path,ok));
-                }Ok(())
-            }));
-            let mut token=0i64;op.add_BytesReceivedChanged(&progress,&mut token)?;op.add_StateChanged(&state,&mut token)?;
-            OPERATIONS.with(|m|m.borrow_mut().insert(id.to_owned(),op));
+            OPERATIONS.with(|m|m.borrow_mut().insert(id.to_owned(),TrackedDownload{op,count:p.count.clone(),last:None}));
+            ACTIVE_DOWNLOADS.store(true,Ordering::Release);
             let _=p.proxy.send_event(Event::DownloadStart(id.to_owned(),url,path.to_string_lossy().into_owned()));Ok(true)
         })().unwrap_or(false);
         if !started{p.count.set(p.count.get().saturating_sub(1));let _=p.args.SetCancel(true);}
-        let _=p.deferral.Complete();
+        if p.deferral.Complete().is_err()&&started{
+            finish_download(id);
+            let _=p.proxy.send_event(Event::DownloadUpdate(id.to_owned(),0,0,"Interrupted",None));
+        }else if started{schedule_download_poll(&p.proxy);}
     }}
-    pub fn download_action(id:&str,action:&str){unsafe{
-        let op=OPERATIONS.with(|m|m.borrow().get(id).cloned());
-        if let Some(op)=op{match action{"pause"=>{let _=op.Pause();},"resume"=>{let _=op.Resume();},"cancel"=>{let _=op.Cancel();},_=>{}}}
+    fn finish_download(id:&str){
+        if let Some(d)=OPERATIONS.with(|m|m.borrow_mut().remove(id)){
+            d.count.set(d.count.get().saturating_sub(1));
+        }
+        ACTIVE_DOWNLOADS.store(OPERATIONS.with(|m|!m.borrow().is_empty()),Ordering::Release);
+    }
+    fn download_status(state:COREWEBVIEW2_DOWNLOAD_STATE,reason:COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON)->&'static str{
+        if state==COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED{"Completed"}
+        else if state==COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS{"Downloading"}
+        else if reason==COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED{"Paused"}
+        else if reason==COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED{"Cancelled"}
+        else{"Interrupted"}
+    }
+    pub fn poll_downloads(proxy:&EventLoopProxy<Event>){unsafe{
+        POLL_QUEUED.store(false,Ordering::Release);
+        // Clone handles first: native calls may dispatch messages. No RefCell
+        // borrow is held across a COM call.
+        let ops:Vec<_>=OPERATIONS.with(|m|m.borrow().iter().map(|(id,d)|(id.clone(),d.op.clone())).collect());
+        for (id,op) in ops{
+            let mut state=COREWEBVIEW2_DOWNLOAD_STATE::default();
+            if op.State(&mut state).is_err(){continue;}
+            let mut reason=COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+            if state==COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED&&op.InterruptReason(&mut reason).is_err(){continue;}
+            let status=download_status(state,reason);
+            let previous=OPERATIONS.with(|m|m.borrow().get(&id).and_then(|d|d.last));
+            let mut received=previous.map_or(0,|v|v.0);let mut total=previous.map_or(-1,|v|v.1);
+            let _=op.BytesReceived(&mut received);let _=op.TotalBytesToReceive(&mut total);
+            if status=="Completed"&&received==0&&total>0{received=total;}
+            // Never report a terminal status merely because all expected bytes
+            // arrived. WebView2 must finish its safety checks and final rename.
+            let terminal=status!="Downloading"&&status!="Paused";
+            let snapshot=(received,total,status);
+            let changed=OPERATIONS.with(|m|{
+                let mut m=m.borrow_mut();let Some(d)=m.get_mut(&id)else{return false;};
+                if d.last==Some(snapshot){return false;}d.last=Some(snapshot);true
+            });
+            if !changed{continue;}
+            let mut raw=PWSTR::null();
+            let path=if status=="Completed"&&op.ResultFilePath(&mut raw).is_ok(){Some(std::path::PathBuf::from(take_pwstr(raw)))}else{None};
+            if terminal{finish_download(&id);}
+            let _=proxy.send_event(Event::DownloadUpdate(id,received,total,status,path));
+        }
     }}
+    pub fn download_action(id:&str,action:&str)->Result<(),String>{unsafe{
+        let op=OPERATIONS.with(|m|m.borrow().get(id).map(|d|d.op.clone())).ok_or("Download is no longer active.")?;
+        match action{"pause"=>op.Pause(),"resume"=>op.Resume(),"cancel"=>op.Cancel(),_=>return Err("Unknown download action.".into())}.map_err(|e|e.to_string())
+    }}
+    #[cfg(test)] mod download_tests{
+        use super::*;
+        #[test]fn paused_is_not_terminal(){
+            assert_eq!(download_status(COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED),"Paused");
+            assert_eq!(download_status(COREWEBVIEW2_DOWNLOAD_STATE_INTERRUPTED,COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED),"Cancelled");
+            assert_eq!(download_status(COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS,Default::default()),"Downloading");
+            assert_eq!(download_status(COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED,Default::default()),"Completed");
+        }
+    }
     pub fn downloads(v:&WebView)->windows::core::Result<()> {unsafe{v.webview().cast::<ICoreWebView2_9>()?.OpenDefaultDownloadDialog()}}
     // Capture the active WebView viewport, not the desktop or other browser tabs.
     pub fn capture_page(v:&WebView,done:impl FnOnce(Result<Vec<u8>,String>)+'static)->windows::core::Result<()> {unsafe{
@@ -303,7 +359,8 @@ mod native {
 #[cfg(not(windows))] pub fn watch_zoom(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn watch_downloads(_: &wry::WebView,_:EventLoopProxy<Event>,_:std::rc::Rc<std::cell::Cell<usize>>)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn choose_download(_: &str,_:&str){}
-#[cfg(not(windows))] pub fn download_action(_: &str,_:&str){}
+#[cfg(not(windows))] pub fn download_action(_: &str,_:&str)->Result<(),String>{Err("Windows only".into())}
+#[cfg(not(windows))] pub fn poll_downloads(_: &EventLoopProxy<Event>){}
 #[cfg(not(windows))] pub fn downloads(_: &wry::WebView)->Result<(), &'static str>{Err("Windows only")}
 #[cfg(not(windows))] pub fn watch_media(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn request_favicon(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
@@ -348,3 +405,4 @@ mod youtube_saver_tests {
 
 #[cfg(not(windows))]
 pub fn capture_page(_: &wry::WebView,done:impl FnOnce(Result<Vec<u8>,String>)+'static)->Result<(), &'static str>{done(Err("Page capture is available on Windows.".into()));Ok(())}
+

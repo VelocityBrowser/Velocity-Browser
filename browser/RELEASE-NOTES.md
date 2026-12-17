@@ -1,5 +1,6 @@
-# Velocity v0.1.23
+# Velocity v0.1.24
 
-- Corrected vertical orbit in Velocity CAD. Use the new Invert Y checkbox in the bottom bar to switch direction. The preference is saved independently of projects and does not affect sketching or panning.
-- The Sketch label and pointer icon now share one clickable control.
-- Custom start-page wallpapers no longer inherit background blends from built-in themes. None applies the original image without a dimming overlay; higher percentages darken the image progressively, with a new 10% setting.
+- Added a download toolbar button that appears with downloads and a compact popup using your chosen Velocity accent colour.
+- Downloads now track the actual WebView2 operation state, including completion, pause, resume and cancellation, rather than relying on potentially missed notifications.
+- Finished files display their final status and have a Show in folder action. Clear and individual removal clean download history without deleting your files or cancelling active transfers.
+- The full Downloads page shares the same controls. Unknown file lengths and the finishing stage are shown accurately.
