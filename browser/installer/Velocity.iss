@@ -1,5 +1,5 @@
 #ifndef AppVersion
-  #define AppVersion "0.2.53"
+  #define AppVersion "0.2.54"
 #endif
 [Setup]
 AppId={{C593EC4C-3510-4BA7-BD88-8C5FD17A4C88}
@@ -53,5 +53,6 @@ begin
       ShellExec('open', 'https://developer.microsoft.com/microsoft-edge/webview2/', '', '', SW_SHOWNORMAL, ewNoWait, ErrorCode);
   end;
 end;
+
 
 
