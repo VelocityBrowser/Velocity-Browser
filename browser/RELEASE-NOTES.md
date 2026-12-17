@@ -1,6 +1,7 @@
-# Velocity v0.1.26
+# Velocity v0.1.27
 
-- Fixed CAD Save and Export STL buttons: they now use native Windows file dialogs instead of internal browser downloads.
-- Save creates an editable .vcad project; Export STL writes the binary mesh in millimetres. Completion messages appear only after the file has been written.
-- Open supports .vcad and .json projects through the native file picker. Save & replace keeps the draft intact if saving fails or is cancelled.
-- Added CAD file round-trip, error, cancellation and STL byte-integrity regression tests.
+- Velocity CAD can now open OBJ, binary/ASCII STL, ASCII/binary PLY and ASCII OFF models using its native Open button.
+- Imported models can be orbited, inspected, recoloured, saved in .vcad projects and exported as STL. Geometry is preserved as a mesh, without inventing editable sketch history or importing textures.
+- Added support for concave polygon triangulation, bounded file reading and invalid mesh checks. Coordinates are treated as millimetres.
+- Fusion F3D/F3Z archives show conversion instructions; export OBJ or STL from Autodesk Fusion to use them in Velocity.
+- Added mesh import, project round-trip and UI regression tests.

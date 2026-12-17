@@ -8,12 +8,18 @@ function velocitySolid() {
   const palette = ['#589bfa','#9caec6','#2ab99d','#ff9852','#a28bfa','#f2617e'];
   const check = (ok, reason) => { if (!ok) throw Error(reason); };
   function read(data) {
-    check(data?.format === 'velocity-cad-1' && Array.isArray(data.features), 'Choose a Velocity CAD project.');
-    check(data.features.length <= limit, 'A part can have up to 32 features.');
     const title = t => {
       check(typeof t === 'string' && t.trim().length && t.length <= 64 && !/[\x00-\x1f]/.test(t), 'Enter a name of 1–64 characters.');
       return t.trim();
     };
+    if(data?.format==='velocity-cad-mesh-1') {
+      const m=data.mesh;
+      check(Array.isArray(data.features)&&!data.features.length&&m&&['obj','stl','ply','off'].includes(m.source)&&palette.includes(m.color),'Invalid imported mesh project.');
+      check(typeof m.data==='string'&&m.data.length<=8000112&&m.data.length>=180,'Invalid imported mesh data.');
+      return {format:data.format,name:title(data.name),features:[],mesh:{source:m.source,color:m.color,data:m.data}};
+    }
+    check(data?.format === 'velocity-cad-1' && Array.isArray(data.features), 'Choose a Velocity CAD project.');
+    check(data.features.length <= limit, 'A part can have up to 32 features.');
     const features = data.features.map(f => {
       check(f && kinds.includes(f.kind) && ['add','cut'].includes(f.op) && palette.includes(f.color), 'Invalid sketch or material.');
       const number = (n, min, max) => {
@@ -153,6 +159,30 @@ function velocitySolid() {
     }
     return {tris,volume,min:tris.length?min:[-40,-30,0],max:tris.length?max:[40,30,0]};
   }
+  // A mesh project stores compact binary geometry, not fabricated sketch history.
+  // Validate again in the renderer: opened .vcad files are untrusted data.
+  function projectMesh(project) {
+    if(project.format!=='velocity-cad-mesh-1')return build(project.features);
+    const data=atob(project.mesh.data),bytes=new Uint8Array(data.length);
+    for(let i=0;i<data.length;i++)bytes[i]=data.charCodeAt(i);
+    check(bytes.length>=134&&data.startsWith('Velocity CAD | millimetres'),'Invalid mesh header.');
+    const dv=new DataView(bytes.buffer),count=dv.getUint32(80,true);
+    check(count>0&&count<=120000&&bytes.length===84+count*50,'Invalid mesh triangle count.');
+    const tris=[],min=[Infinity,Infinity,Infinity],max=min.map(x=>-x);
+    for(let pos=84;pos<bytes.length;pos+=50) {
+      const points=[12,24,36].map(offset=>[0,4,8].map(i=>dv.getFloat32(pos+offset+i,true)));
+      check(points.flat().every(x=>Number.isFinite(x)&&Math.abs(x)<=1e7),'Invalid mesh coordinate.');
+      const [a,b,c]=points,x=b[0]-a[0],y=b[1]-a[1],z=b[2]-a[2],u=c[0]-a[0],v=c[1]-a[1],w=c[2]-a[2];
+      const n=[y*w-z*v,z*u-x*w,x*v-y*u],len=Math.hypot(...n);
+      if(!len)continue;
+      for(let j=0;j<3;j++) {
+        min[j]=Math.min(min[j],a[j],b[j],c[j]);max[j]=Math.max(max[j],a[j],b[j],c[j]);n[j]/=len;
+      }
+      tris.push({a,b,c,n,id:0});
+    }
+    check(tris.length>0,'The imported mesh contains no usable triangles.');
+    return {tris,min,max,volume:null};
+  }
   // STL has no unit metadata. Coordinates are always in millimetres.
   function stl(mesh) {
     check(mesh.tris.length,'Create a solid before exporting.');
@@ -166,6 +196,7 @@ function velocitySolid() {
     }
     return buf;
   }
-  return {read,build,example,outline,stl,kinds,palette,limit};
+  return {read,build,projectMesh,example,outline,stl,kinds,palette,limit};
 }
 if(typeof module!=='undefined' && module.exports) module.exports=velocitySolid;
+

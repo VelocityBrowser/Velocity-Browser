@@ -164,6 +164,7 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
   const undo=[],redo=[];
   let tool='select',op='add',pointer=null,toastTimer,restoreWarning='',pending=null;
   let fileRequest=null,fileSequence=0;
+  const imported=()=>state.project.format==='velocity-cad-mesh-1';
   const snap=n=>Math.round(n*($('snap').checked?1:100))/($('snap').checked?1:100);
   const fmt=n=>Number(n.toFixed(2)).toLocaleString('en-GB',{maximumFractionDigits:2});
   const node=(tag,cls='',text='')=>{
@@ -190,17 +191,17 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
   }
   function help(){
     dialog('Working in Velocity CAD',
-      'Choose a sketch shape, then drag on the top grid. Circles and hexagons start at the centre. Set the dimensions, base Z and height, then press Extrude or Cut.\n\nSelect a surface or feature to edit it. Features run from top to bottom. Cuts only remove material from earlier features.\n\nDrag to orbit, Shift + drag or middle-drag to pan, scroll to zoom. Use Invert Y in the bottom bar to reverse vertical orbit. F fits the part. Esc cancels. Ctrl + Z undoes an edit.\n\nOne project is kept locally. Save an editable .vcad file before starting another. Export STL for a triangle mesh in mm. Onshape opens separately and receives no model data.', [['Got it',null,'primary']]);
+      'Choose a sketch shape, then drag on the top grid. Circles and hexagons start at the centre. Set the dimensions, base Z and height, then press Extrude or Cut.\n\nSelect a surface or feature to edit it. Features run from top to bottom. Cuts only remove material from earlier features.\n\nDrag to orbit, Shift + drag or middle-drag to pan, scroll to zoom. Use Invert Y in the bottom bar to reverse vertical orbit. F fits the part. Esc cancels. Ctrl + Z undoes an edit.\n\nOne project is kept locally. Save a .vcad file before starting another. Open OBJ, STL, PLY or OFF to view a mesh, inspect dimensions and export it again. Mesh coordinates are treated as millimetres; source sketch history is not available. Fusion F3D files require export to OBJ or STL in Fusion. Onshape opens separately and receives no model data.', [['Got it',null,'primary']]);
   }
   function restore() {
     try {
       const raw=localStorage.getItem(key);
       if(raw) {
         const project=K.read(JSON.parse(raw));
-        state.mesh=K.build(project.features);state.project=project;
+        state.mesh=K.projectMesh(project);state.project=project;
       }
     } catch {restoreWarning='Could not restore the local project. Save a copy to keep your work.';}
-    if(!state.mesh)state.mesh=K.build(state.project.features);
+    if(!state.mesh)state.mesh=K.projectMesh(state.project);
   }
   function saveLocal() {
     try {
@@ -232,7 +233,7 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
     if(pending!==null){toast('Finish the sketch or cancel it first.');return;}
     try {
       const name=state.project.name.replace(/[^a-z0-9 _-]/gi,'_').slice(0,60)||'Velocity';
-      const data=stl?K.stl(state.mesh):JSON.stringify(state.project,null,2);
+      const data=stl?K.stl(state.mesh):JSON.stringify(state.project,null,imported()?0:2);
       if(typeof fileBridge==='function'){
         requestFile('cad_write',{kind:stl?'stl':'project',name,payload:stl?encodeStl(data):data},afterSave);
         return;
@@ -250,7 +251,7 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
   function replaceProject(project) {
     const replace=()=>{if(change(project,-1))setView('iso');};
     const save=typeof fileBridge==='function'?['Save & replace',()=>download(false,replace)]:['Save current',()=>download()];
-    dialog('Replace current project?', 'Save a copy first if you want to keep the current project. The new project will become your local draft.',
+    dialog('Replace current project?', project.format==='velocity-cad-mesh-1'?'Open '+project.name+' as a 3D mesh? You can inspect, recolour, save and export it. The original sketch history and materials are not imported. Save your current project first if you want to keep it.':'Save a copy first if you want to keep the current project. The new project will become your local draft.',
       [['Cancel'],save,['Replace',replace,'primary']]);
   }
   host.velocityFileResult=(id,result)=>{
@@ -262,17 +263,19 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
         toast((result.kind==='stl'?'STL exported: ':'Project saved: ')+result.name);
         request.afterSave?.();break;
       case 'opened':
-        try{const project=K.read(result.project);K.build(project.features);replaceProject(project);}catch(e){toast(e.message);}
+        try{const project=K.read(result.project);K.projectMesh(project);replaceProject(project);}catch(e){toast(e.message);}
         break;
       case 'cancelled':
         toast(request.cmd==='cad_open'?'Open cancelled.':'Save cancelled. Your project is unchanged.');break;
-      default:toast(result?.message||'File operation failed.');
+      default:
+        if(result?.message?.startsWith('Fusion archive conversion required.'))dialog('Fusion archive requires conversion',result.message,[['OK',null,'primary']]);
+        else toast(result?.message||'File operation failed.');
     }
   };
   $('pickFile').onchange=async e=>{
     const file=e.target.files[0];e.target.value='';if(!file)return;
     try {
-      if(file.size>131072)throw Error('Project exceeds 128 KB.');
+      if(file.size>8002200)throw Error('Project exceeds the supported size.');
       replaceProject(K.read(JSON.parse(await file.text())));
     } catch(err){toast(err instanceof SyntaxError?'This file is not a Velocity CAD project.':err.message);}
   };
@@ -306,9 +309,11 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
   }
   function change(next,selected=state.selected,history=true,keepFields=false) {
     try {
-      const project=K.read(next), mesh=K.build(project.features);
+      const project=K.read(next), mesh=K.projectMesh(project);
       if(history) {
-        undo.push(state.project);if(undo.length>60)undo.shift();redo.length=0;
+        undo.push(state.project);if(undo.length>60)undo.shift();
+        while(undo.length>1&&undo.reduce((n,p)=>n+(p.mesh?.data.length||0),0)>32000000)undo.shift();
+        redo.length=0;
       }
       state.project=project;state.mesh=mesh;state.selected=selected;
       resetTool();refresh(keepFields);saveLocal();
@@ -344,6 +349,7 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
     change({...state.project,features:[...state.project.features,copy]},state.project.features.length);
   }
   function select(id,show=true) {
+    if(imported())id=-1;
     resetTool();op='add';state.selected=id;
     if(show && id>=0){inspector.classList.add('open');tree.classList.remove('open');}
     if(id<0)inspector.classList.remove('open');
@@ -354,6 +360,7 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
     resetTool();select(-1);if(wasDrawing)setView('iso');
   }
   function start(kind) {
+    if(imported()){toast('Imported meshes do not have editable sketch features.');return;}
     if(state.project.features.length>=K.limit){toast('A part can have up to 32 features.');return;}
     if(!state.project.features.some(f=>!f.hidden&&f.op==='add'))op='add';
     resetTool();tool=kind;state.selected=-1;
@@ -361,6 +368,7 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
     setView('top');canvas.focus({preventScroll:true});
   }
   function setOp(next,editCurrent=false) {
+    if(imported())return;
     op=next;
     if(pending){
       if(pending.op!==op && op==='cut') {
@@ -387,7 +395,7 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
   $('project').onchange=e=>change({...state.project,name:e.target.value});
   button(header,'new','New','new',()=>replaceProject({format:'velocity-cad-1',name:'Untitled part',features:[]}));
   button(header,'open','Open','open',openProject);
-  button(header,'save','Save','save',()=>download(),'','Save editable project (Ctrl+S)');
+  button(header,'save','Save','save',()=>download(),'','Save project (Ctrl+S)');
   for(const id of ['new','open','save']) $(id).querySelector('span').className='minor';
   button(header,'export','Export STL','out',()=>download(true));
   button(header,'theme','','moon',()=>{state.theme=state.theme==='dark'?'light':'dark';applyTheme(true);},'','Switch theme');
@@ -416,7 +424,12 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
   $('orientation').onchange=e=>setView(e.target.value);
   function features() {
     const list=$('features'),scroll=list.scrollTop;
-    list.replaceChildren();$('count').textContent=state.project.features.length;
+    list.replaceChildren();$('count').textContent=imported()?1:state.project.features.length;
+    if(imported()){
+      const b=node('div','block');
+      b.append(node('h3','','Imported mesh'),node('p','',state.project.mesh.source.toUpperCase()+' · '+state.mesh.tris.length.toLocaleString('en-GB')+' triangles'),node('p','','Mesh geometry only; no sketch features.'));
+      list.append(b);return;
+    }
     if(!state.project.features.length) {
       const b=node('div','block');b.append(node('h3','','Start a sketch'),node('p','','Choose a shape above and drag on the grid.'));
       button(b,'','Load example','cube',()=>replaceProject(K.example()),'outlined');
@@ -432,7 +445,7 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
   }
   function properties() {
     const old=inspector.scrollTop, f=pending||state.project.features[state.selected], idx=state.selected;
-    const caption=f?(pending?'New extrusion':'Edit feature'):tool==='select'?'Part properties':'Sketch';
+    const caption=imported()?'Mesh properties':f?(pending?'New extrusion':'Edit feature'):tool==='select'?'Part properties':'Sketch';
     const same=inspector.dataset.key===caption+idx;inspector.dataset.key=caption+idx;
     const head=node('div','section');head.append(node('h2','flex',caption));
     button(head,'','','close',()=>{if(pending) cancel();else if(f)select(-1);inspector.classList.remove('open');},f?'':'dismiss','Close properties');
@@ -453,6 +466,15 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
       const sizes=state.mesh.max.map((v,i)=>v-state.mesh.min[i]);
       for(const [i,name] of ['Width · X','Depth · Y','Height · Z'].entries())
         line(dims,name,fmt(state.mesh.tris.length?sizes[i]:0)+' mm');
+      if(imported()){
+        line(dims,'Triangles',state.mesh.tris.length.toLocaleString('en-GB'));
+        line(dims,'Format',state.project.mesh.source.toUpperCase());
+        const b=block('Appearance');
+        swatches(b,state.project.mesh.color,color=>change({...state.project,mesh:{...state.project.mesh,color}}));
+        const note=block('Imported model');
+        note.append(node('p','','Coordinates are interpreted as millimetres. Source materials and parametric features are not imported.'));
+        return;
+      }
       line(dims,'Volume',fmt(state.mesh.volume/1000)+' cm³');
       const b=block('Appearance');
       swatches(b,null,color=>change({...state.project,features:state.project.features.map(t=>({...t,color}))}));
@@ -520,7 +542,9 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
     $('project').disabled=tool!=='select';
     $('undo').disabled=!undo.length&&!pending;$('redo').disabled=!redo.length||!!pending;
     updateFileButtons();
-    $('cut').disabled=!state.mesh.tris.length;
+    $('cut').disabled=imported()||!state.mesh.tris.length;
+    $('add').disabled=imported();
+    for(const k of K.kinds)$(k).disabled=imported();
     for(const k of ['select',...K.kinds])$(k).classList.toggle('on',k===tool);
     const action=tool!=='select'?op:null;
     for(const k of ['add','cut'])$(k).classList.toggle('on',k===action);
@@ -530,7 +554,7 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
       const radial=['circle','hex'].includes(tool);
       hint.append(node('strong','',labels[tool]+' · Top plane'),node('span','sub',pending?'Adjust the dimensions, then press Enter.':radial?'Drag from the centre to set the radius.':'Drag between two opposite corners.'));
     }
-    $('status').textContent=tool==='select'?'Drag to orbit   ·   Shift + drag to pan   ·   Scroll to zoom':'Sketch on XY   ·   Esc to cancel';
+    $('status').textContent=imported()?'Imported mesh · Drag to orbit · Scroll to zoom':tool==='select'?'Drag to orbit   ·   Shift + drag to pan   ·   Scroll to zoom':'Sketch on XY   ·   Esc to cancel';
     features();
     // A change event can be fired while clicking the next field or the
     // confirmation button. Preserve its DOM node until the click completes.

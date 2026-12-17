@@ -23,7 +23,7 @@ class Element {
   replaceChildren(...els){this.children=els}
   attachShadow(){return this.shadowRoot=new Element('shadow')}
   *all(){for(const e of this.children){yield e;if(e.all)yield*e.all()}}
-  querySelectorAll(selector){return [...this.all()].filter(el=>el.tag===selector||el.classList?.contains(selector.slice(1)))}
+  querySelectorAll(selector){return [...this.all()].filter(el=>el.tag===selector||(selector.startsWith('.')&&el.classList?.contains(selector.slice(1))))}
   querySelector(selector){return this.querySelectorAll(selector)[0]}
   getElementById(id){return [...this.all()].find(el=>el.id===id)}
   setAttribute(k,v){this[k]=v}
@@ -38,7 +38,7 @@ let denied=false;
 const ctx=vm.createContext({document:{createElement:make},
   localStorage:{getItem:k=>stored[k],setItem:(k,v)=>{if(denied)throw Error('Storage denied');stored[k]=v}},
   requestAnimationFrame:()=>1,setTimeout:()=>1,clearTimeout(){},console,
-  TextEncoder,ArrayBuffer,Uint8Array,DataView,btoa:s=>Buffer.from(s,"latin1").toString("base64"),
+  TextEncoder,ArrayBuffer,Uint8Array,DataView,btoa:s=>Buffer.from(s,"latin1").toString("base64"),atob:s=>Buffer.from(s,"base64").toString("latin1"),
   velocityViewport:(canvas,K,state)=>({request:()=>renderStates.push(state.theme),view(){},zoom(){}})
 });
 const read=name=>fs.readFileSync(path.join(__dirname,'../ui/',name+'.js'),'utf8');
@@ -146,3 +146,33 @@ $('open').click();respond({status:'cancelled'});
 assert.equal($('toast').textContent,'Open cancelled.');
 assert.equal(stored[project],original);
 console.log('CAD native project save, byte-exact STL export, open, error handling, cancellation and save-before-replace passed.');
+
+// Imported model stays a mesh, with no fake editable features.
+const modelBytes=Buffer.alloc(134);
+modelBytes.write('Velocity CAD | millimetres');
+modelBytes.writeUInt32LE(1,80);
+[0,0,1,0,0,0,10,0,0,0,5,0].forEach((n,i)=>modelBytes.writeFloatLE(n,84+i*4));
+const model={format:'velocity-cad-mesh-1',name:'Imported model',features:[],mesh:{source:'obj',color:'#589bfa',data:modelBytes.toString('base64')}};
+$('open').click();respond({status:'opened',project:model});assert($('dialog').open);
+clickChoice('Replace');
+assert.equal(JSON.parse(stored[project]).format,'velocity-cad-mesh-1');
+assert($('rect').disabled&&$('add').disabled&&$('cut').disabled);
+assert(!$('export').disabled&&!$('save').disabled);
+const mesh=K.projectMesh(K.read(model));
+assert.equal(mesh.tris.length,1);
+assert.deepEqual(Array.from(mesh.max),[10,5,0]);
+assert.deepEqual(Array.from(mesh.min),[0,0,0]);
+$('export').click();assert.deepEqual(Buffer.from(requests.at(-1).payload,'base64'),modelBytes);
+respond({status:'saved',kind:'stl',name:'Imported model.stl'});
+$('save').click();assert.deepEqual(JSON.parse(requests.at(-1).payload),model);
+respond({status:'saved',kind:'vcad',name:'Imported model.vcad'});
+r=open();assert($('rect').disabled&&!$('export').disabled);
+r=host.shadowRoot;
+$('new').click();clickChoice('Replace');
+assert(!$('rect').disabled&&$('export').disabled);
+$('open').click();respond({status:'opened',project:{...model,mesh:{...model.mesh,data:'A'.repeat(180)}}});
+assert.equal($('toast').textContent,'Invalid mesh header.');
+assert.equal(JSON.parse(stored[project]).format,'velocity-cad-1');
+$('open').click();respond({status:'error',message:'Fusion archive conversion required. Export OBJ or STL.'});
+assert($('dialog').open);assert.equal($('dialog').querySelector('h2').textContent,'Fusion archive requires conversion');clickChoice('OK');
+console.log('Imported mesh dimensions, native project save and reopen, byte-exact STL, unsupported F3D guidance, and sketch guard passed.');
