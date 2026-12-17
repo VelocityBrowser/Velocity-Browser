@@ -1,5 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod control;
+mod history;
+mod sidebar;
 mod math_ai;
 mod artwork;
 mod layer;
@@ -22,9 +24,16 @@ use wry::WebViewBuilderExtWindows;
 
 const HOME: &str = "velocity://newtab";
 const SETTINGS_URL: &str = "velocity://settings";
+const CAD_URL: &str = "velocity://cad";
+const ONSHAPE_URL: &str = "https://cad.onshape.com/documents";
+const CAD_JS: &str = concat!(
+    include_str!("../ui/cad-mesh.js"), "\n",
+    include_str!("../ui/cad-view.js"), "\n",
+    include_str!("../ui/cad.js"), "\n"
+);
 const SETUP_URL: &str = "velocity://setup";
-fn internal(url: &str) -> bool { matches!(url, HOME | SETTINGS_URL | SETUP_URL) }
-fn base_panel(url: &str) -> String { match url { SETTINGS_URL => "settings".into(), SETUP_URL => "setup".into(), _ => String::new() } }
+fn internal(url: &str) -> bool { matches!(url, HOME | SETTINGS_URL | SETUP_URL | CAD_URL) }
+fn base_panel(url: &str) -> String { match url { CAD_URL => "cad".into(), SETTINGS_URL => "settings".into(), SETUP_URL => "setup".into(), _ => String::new() } }
 const SHELL_URL: &str = "velocityui://localhost/index.html";
 const SHELL_WINDOWS_URL: &str = "http://velocityui.localhost/index.html";
 const SHELL: &str = include_str!("../ui/index.html");
@@ -44,6 +53,7 @@ fn branded_html(html:&str)->String {
     let logo=base64::Engine::encode(&base64::engine::general_purpose::STANDARD,BRAND_PNG);
     let raw=include_str!(concat!(env!("OUT_DIR"),"/site-icons.json"));let icons:std::collections::BTreeMap<String,String>=serde_json::from_str(raw).unwrap_or_default();let icons=icons.into_iter().filter(|(k,v)|k.len()<80&&k.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'.'||b==b'-')&&v.len()<12000&&v.starts_with("data:image/png;base64,")&&v[22..].bytes().all(|b|b.is_ascii_alphanumeric()||b==b'+'||b==b'/'||b==b'=')).collect::<std::collections::BTreeMap<_,_>>();let encoded=serde_json::to_string(&icons).unwrap_or_else(|_|"{}".into());
     html.replace("__VELOCITY_LOGO_DATA__",&logo).replace("__VELOCITY_PUBLIC_VERSION__",env!("VELOCITY_PUBLIC_VERSION")).replace("__VELOCITY_SITE_ICONS_JSON__",&encoded)
+        .replace("/*__VELOCITY_CAD__*/",CAD_JS)
 }
 const TOP: f64 = 91.;
 const FRAME_GRIP:f64=10.;
@@ -54,7 +64,7 @@ const DETACHED_HTML: &str = include_str!("../ui/detached.html");
 const DETACHED_URL: &str = "velocityui://localhost/detached.html";
 fn detached_url(s:&str)->bool{s==DETACHED_URL||s=="http://velocityui.localhost/detached.html"}
 const DETACHED_TOP:f64=48.;
-const SIDE: f64 = 57.;
+const SIDE: f64 = 54.;
 const TAB_LIMIT: usize = 4096;
 const LIVE_LIMIT: usize = 24;
 const ADS_JS: &str = include_str!("../ui/adblock.js");
@@ -99,7 +109,7 @@ fn dial_values(title:&str,raw:&str,colour:&str)->Result<(String,String,String),S
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Disk { sidebar_hidden:Vec<String>, zoom_sites:std::collections::HashMap<String,u16>, sidebar_links:Option<Vec<SpeedDial>>, downloads:Vec<DownloadRow>, favicons:std::collections::HashMap<String,String>, speed_dials: Option<Vec<SpeedDial>>, setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
+struct Disk { sidebar_layout:u8, sidebar_hidden:Vec<String>, zoom_sites:std::collections::HashMap<String,u16>, sidebar_links:Option<Vec<SpeedDial>>, downloads:Vec<DownloadRow>, favicons:std::collections::HashMap<String,String>, speed_dials: Option<Vec<SpeedDial>>, setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct DownloadRow { id:String, url:String, path:String, status:String, #[serde(default)] received:i64, #[serde(default)] total:i64 }
 struct Tab { muted:bool, downloads:std::rc::Rc<std::cell::Cell<usize>>, navigation_epoch:u64, audio:bool, last_audio:Option<Instant>, favicon:Option<String>, favicon_origin:Option<String>, zoom: u16, id: u64, data: SavedTab, view: Option<WebView>, generation: u64, loading: bool, back: bool, forward: bool, error: Option<String>, last_active: Instant, sleeping: bool, pending: bool, low: bool, last_probe: Option<Instant> }
@@ -109,7 +119,7 @@ fn disposable_new_tab(t:&Tab,detached:bool,protected:bool)->bool{
 impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { muted:false,downloads:std::rc::Rc::new(std::cell::Cell::new(0)),navigation_epoch:0,audio:false,last_audio:None,favicon:None,favicon_origin:None,zoom: 100, id, data, view: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
 #[serde(tag="cmd", rename_all="snake_case")]
-enum Command { MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
+enum Command { MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin {id:String}, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
 enum Event { MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), DownloadPrompt(String,String), DownloadProgress(String,i64,i64), DownloadStart(String,String,String), DownloadEnd(String,Option<PathBuf>,bool), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), NavigationChanged(u64,u64,bool), StartupPage(u64), StartupMaintenance, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
@@ -203,7 +213,7 @@ impl App {
         if disk.setup_completed.is_none(){disk.setup_completed=Some(existing && !std::env::args_os().any(|arg|arg=="--setup-after-install"));}
         if disk.speed_dials.is_none(){disk.speed_dials=Some(default_dials());}
         if let Some(links)=&mut disk.sidebar_links{links.retain(|d|!sparx_site(&d.url)&&!d.title.eq_ignore_ascii_case("Sparx Learning")&&!d.title.eq_ignore_ascii_case("Sparx Maths"));}
-        if disk.sidebar_links.is_none(){disk.sidebar_links=Some(vec![SpeedDial{id:"youtube".into(),title:"YouTube".into(),url:"https://www.youtube.com/".into(),colour:"#e52335".into(),icon:None},SpeedDial{id:"netflix".into(),title:"Netflix".into(),url:"https://www.netflix.com/".into(),colour:"#e50914".into(),icon:None}]);}
+        sidebar::migrate(&mut disk);
         for d in &mut disk.downloads {if d.status=="Downloading"{d.status="Interrupted".into();}}
         if disk.favicons.len()>100{disk.favicons.clear();}disk.favicons.retain(|key,val|key.len()<4096&&val.len()<12000&&val.starts_with("data:image/png;base64,"));
         disk.settings.control.normalize();
@@ -465,19 +475,10 @@ impl App {
         self.sync_detached();self.sync_window_frame();
         let tabs: Vec<_> = self.tabs.iter().filter(|t|!self.detached.contains_key(&t.id)).map(|t| serde_json::json!({"audio":t.audio,"muted":t.muted,"favicon":t.favicon,"id":t.id,"zoom":t.zoom,"url":t.data.url,"title":t.data.title,"pinned":t.data.pinned,"group":t.data.group,"empty_new_tab":self.empty_new_tab(t),"loading":t.loading,"sleeping":t.sleeping || (t.view.is_none() && !internal(&t.data.url)),"suspended":t.sleeping,"back":t.back,"forward":t.forward,"error":t.error})).collect();
         let (ads,trackers)=self.filter.counts();
-        let mut history_total=0usize;
-        let mut history_rows=Vec::new();
-        if self.panel=="history" {
-            let q=self.history_query.to_lowercase();
-            let offset=self.history_page.saturating_mul(100);
-            for entry in &self.disk.history {
-                if q.is_empty() || entry.title.to_lowercase().contains(&q) || entry.url.to_lowercase().contains(&q) {
-                    if history_total>=offset && history_rows.len()<100 {history_rows.push(entry);}
-                    history_total+=1;
-                }
-            }
-        }
-        let mut data = serde_json::json!({"sidebar_hidden":self.disk.sidebar_hidden,"sidebar_links":self.disk.sidebar_links,"downloads":self.disk.downloads,"reader_text":if self.panel=="reader"{self.reader_text.as_str()}else{""},"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"dial_favicons":self.disk.favicons,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"profiles_busy":self.profiles_busy,"history_page":self.history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>()});
+        let (history_page,history_total,history_rows) = if self.panel=="history" {
+            history::page(&self.disk.history, &self.history_query, self.history_page)
+        } else { (0,0,Vec::new()) };
+        let mut data = serde_json::json!({"sidebar_hidden":self.disk.sidebar_hidden,"sidebar_links":self.disk.sidebar_links,"downloads":self.disk.downloads,"reader_text":if self.panel=="reader"{self.reader_text.as_str()}else{""},"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"dial_favicons":self.disk.favicons,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"profiles_busy":self.profiles_busy,"history_page":history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>()});
         let more = serde_json::json!({"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_status":self.extension_status,"extension_busy":self.extension_busy,"logins":self.disk.logins});
         let update = serde_json::json!({"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")} );
         if let (Some(target),Some(extra))=(data.as_object_mut(),more.as_object()){
@@ -557,7 +558,14 @@ impl App {
         self.sync();
     }
     fn select(&mut self,id:u64) { if id!=self.active && !self.detached.contains_key(&id){self.leave_site_fullscreen();} if let Some(d)=self.detached.get(&id){d.window.focus_window();return;} if self.index(id).is_some() { self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear(); if id!=self.active {let old=self.current();self.tabs[old].last_active=Instant::now();self.active=id;}let i=self.current();self.tabs[i].last_active=Instant::now();self.tabs[i].last_probe=None; self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
-    fn new_tab(&mut self, url: String) { if self.tabs.len() >= TAB_LIMIT { self.notice="Tab safety limit reached (4096).".into(); return; } let mut d=SavedTab::home(); if url != HOME { d.title=match url.as_str(){SETTINGS_URL=>"Settings".into(),SETUP_URL=>"Welcome to Velocity".into(),_=>url.clone()}; d.url=url; } let id=self.insert(d); if self.tabs.iter().filter(|t|t.view.is_some()).count()>=LIVE_LIMIT.saturating_sub(2)&&!internal(&self.tabs[self.index(id).unwrap()].data.url){self.notice="New tab queued in background to protect memory.".into();self.apply_policy();}else{self.select(id);} }
+    fn new_tab(&mut self, url: String) {
+        if url == CAD_URL {
+            if let Some(id) = self.tabs.iter().find(|t| t.data.url == CAD_URL).map(|t| t.id) {
+                self.select(id);
+                return;
+            }
+        }
+        if self.tabs.len() >= TAB_LIMIT { self.notice="Tab safety limit reached (4096).".into(); return; } let mut d=SavedTab::home(); if url != HOME { d.title=match url.as_str(){CAD_URL=>"Velocity CAD".into(),SETTINGS_URL=>"Settings".into(),SETUP_URL=>"Welcome to Velocity".into(),_=>url.clone()}; d.url=url; } let id=self.insert(d); if self.tabs.iter().filter(|t|t.view.is_some()).count()>=LIVE_LIMIT.saturating_sub(2)&&!internal(&self.tabs[self.index(id).unwrap()].data.url){self.notice="New tab queued in background to protect memory.".into();self.apply_policy();}else{self.select(id);} }
     fn empty_new_tab(&self,t:&Tab)->bool{
         disposable_new_tab(t,self.detached.contains_key(&t.id),t.id==self.active&&!self.panel.is_empty())
     }
@@ -609,6 +617,16 @@ impl App {
     }
     fn navigate(&mut self, text:&str) {
         self.leave_site_fullscreen();
+        if text.trim() == CAD_URL { self.new_tab(CAD_URL.into()); return; }
+        if text.trim() == "velocity://onshape" {
+            // Use an ordinary website tab, never a frame in the privileged browser UI.
+            let existing = self.tabs.iter().find(|tab|
+                web_origin(&tab.data.url).as_deref() == Some("https://cad.onshape.com")
+            ).map(|t| t.id);
+            if let Some(id) = existing { self.select(id); }
+            else { self.new_tab(ONSHAPE_URL.into()); }
+            return;
+        }
         if text.trim()==SETUP_URL {self.open_setup();return;}
         if text.trim()==SETTINGS_URL {self.open_settings();return;}
         if text.trim()=="velocity://extensions" {self.panel="extensions".into();self.show(false);self.extension_run(extensions::Operation::List);return;}
@@ -794,9 +812,26 @@ impl App {
             Command::Overlay { rects } => { self.overlay=rects.iter().copied().take(6).collect(); self.layer(); return; }
             Command::Omnibox { open } => { self.set_omnibox(*open); return; }
             Command::MainMenu { open } => { if *open { self.set_omnibox(false); } self.set_main_menu(*open); return; }
-            Command::SidebarBuiltin{id}=>{if ["home","star","history","download","reopen","performance","chatgpt","settings","reader","math"].contains(&id.as_str()){if self.disk.sidebar_hidden.contains(id){self.disk.sidebar_hidden.retain(|v|v!=id);}else{self.disk.sidebar_hidden.push(id.clone());}}self.save();self.sync();return;},
-            Command::SidebarAdd{title,url}=>{match dial_values(title,url,"#5865f2"){Ok((title,url,colour))=>{let links=self.disk.sidebar_links.get_or_insert_with(Vec::new);if links.len()<24&&!links.iter().any(|d|d.url==url){links.push(SpeedDial{id:uuid::Uuid::new_v4().to_string(),title,url,colour,icon:None});}},Err(e)=>self.notice=e}self.save();self.sync();return;},
-            Command::SidebarRemove{id}=>{if let Some(v)=&mut self.disk.sidebar_links{v.retain(|d|d.id!=*id);}self.save();self.sync();return;},
+            Command::SidebarBuiltin{id}=>{
+                sidebar::toggle(&mut self.disk, id);
+                self.save();self.sync();return;
+            },
+            Command::SidebarAdd{title,url}=>{
+                match dial_values(title,url,"#5865f2") {
+                    Ok((title,url,colour))=>{
+                        let links=self.disk.sidebar_links.get_or_insert_with(Vec::new);
+                        if let Some(existing)=links.iter().find(|d|d.url==url) {
+                            let key=format!("link:{}",existing.id);
+                            self.disk.sidebar_hidden.retain(|id|id!=&key);
+                        } else if links.len()<31 {
+                            links.push(SpeedDial{id:uuid::Uuid::new_v4().to_string(),title,url,colour,icon:None});
+                        } else { self.notice="Remove a sidebar shortcut before adding another.".into(); }
+                    }
+                    Err(e)=>self.notice=e,
+                }
+                self.save();self.sync();return;
+            },
+            Command::SidebarRemove{id}=>{let key=format!("link:{id}");self.disk.sidebar_hidden.retain(|v|v!=&key);if let Some(v)=&mut self.disk.sidebar_links{v.retain(|d|d.id!=*id);}self.save();self.sync();return;},
             Command::SidebarToggle=>{self.disk.settings.sidebar=!self.disk.settings.sidebar;self.resize();self.save();self.sync();return;},
             Command::Zoom { step } => { let i=self.current(); if self.panel.is_empty() { let t=&mut self.tabs[i]; if let Some(v)=&t.view { let z=if *step==0 {100} else {(i32::from(t.zoom)+i32::from(*step).signum()*10).clamp(25,500) as u16}; if v.zoom(f64::from(z)/100.).is_ok() {t.zoom=z;if let Some(o)=web_origin(&t.data.url){self.disk.zoom_sites.insert(o,z);self.zoom_dirty=true;}if let Some(c)=&self.chrome{let _=c.evaluate_script(&format!("window.velocityZoom && window.velocityZoom({},{});",t.id,z));}} } } return; }
             Command::MathAi{request,text,model,image,capture}=>{
@@ -931,6 +966,11 @@ impl App {
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
             Command::Reopen=>{if let Some(d)=self.closed.pop_front(){if self.tabs.len()<TAB_LIMIT{let id=self.insert(d);self.normalize_groups();self.select(id);}}},
             Command::Bookmark=>{let d=self.tabs[self.current()].data.clone();if allowed(&d.url){if let Some(i)=self.disk.bookmarks.iter().position(|b|b.url==d.url){self.disk.bookmarks.remove(i);self.notice="Bookmark removed".into();}else{self.disk.bookmarks.insert(0,Entry{url:d.url,title:d.title});self.notice="Bookmark saved".into();}}},
+            Command::RemoveHistory{index,key}=>{
+                if self.panel=="history" {
+                    history::remove(&mut self.disk.history,index,&key);
+                }
+            },
             Command::RemoveBookmark{url}=>self.disk.bookmarks.retain(|b|b.url!=url), Command::ClearHistory=>{self.disk.history.clear();self.disk.favicons.clear();self.history_page=0;self.history_query.clear();},
             Command::Panel{name}=>{if name=="settings"{self.open_settings();}else if ["history","bookmarks","performance","about","downloads"].contains(&name.as_str()){if self.panel==name{self.panel=base_panel(&self.tabs[self.current()].data.url);}else{if name=="history"{self.history_page=0;self.history_query.clear();}self.panel=name;}self.show(false);}else if name==""{self.panel=base_panel(&self.tabs[self.current()].data.url);self.show(false);}},
             Command::Sleep=>{
@@ -1315,3 +1355,29 @@ mod close_new_tab_tests{
 }
 
 #[cfg(test)]mod window_frame_tests{use super::*;#[test]fn validates_resize_directions(){for edge in ["n","ne","e","se","s","sw","w","nw"]{assert!(frame_direction(edge).is_some());}assert!(frame_direction("invalid").is_none());}}
+
+#[cfg(test)]
+mod cad_tests {
+    use super::*;
+
+    #[test]
+    fn cad_is_local_and_onshape_is_a_website() {
+        assert!(internal(CAD_URL));
+        assert!(!allowed(CAD_URL));
+        assert_eq!(base_panel(CAD_URL), "cad");
+        assert!(!internal(ONSHAPE_URL));
+        assert!(allowed(ONSHAPE_URL));
+        assert_eq!(web_origin(ONSHAPE_URL).as_deref(), Some("https://cad.onshape.com"));
+        assert_ne!(web_origin("https://cad.onshape.com.example.org").as_deref(), web_origin(ONSHAPE_URL).as_deref());
+    }
+
+    #[test]
+    fn shell_includes_the_local_modeller() {
+        let page = branded_html(SHELL);
+        assert!(page.contains("function velocityCad("));
+        assert!(page.contains("function velocitySolid("));
+        assert!(page.contains("function velocityViewport("));
+        assert!(!page.contains("/*__VELOCITY_CAD__*/"));
+        assert!(data_dir().ends_with("VelocityBrowser"));
+    }
+}

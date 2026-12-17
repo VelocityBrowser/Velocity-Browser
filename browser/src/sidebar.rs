@@ -1,0 +1,81 @@
+use crate::{Disk, SpeedDial};
+
+const LAYOUT: u8 = 1;
+const SITES: [(&str,&str,&str);7] = [
+    ("youtube", "YouTube", "https://www.youtube.com/"),
+    ("netflix", "Netflix", "https://www.netflix.com/"),
+    ("twitch", "Twitch", "https://www.twitch.tv/"),
+    ("spotify", "Spotify", "https://open.spotify.com/"),
+    ("google", "Google", "https://www.google.com/"),
+    ("discord", "Discord", "https://discord.com/app"),
+    ("github", "GitHub", "https://github.com/"),
+];
+
+// Apply the new layout once, including on upgrades. Additional user shortcuts
+// remain available under +. Later edits, even an empty sidebar, survive restart.
+pub(crate) fn migrate(disk: &mut Disk) {
+    if disk.sidebar_layout >= LAYOUT { return; }
+    let mut previous = disk.sidebar_links.take().unwrap_or_default();
+    let mut links = Vec::new();
+    disk.sidebar_hidden = ["download","reopen","cad","chatgpt","reader","math","settings"]
+        .into_iter().map(str::to_owned).collect();
+    for (id,title,url) in SITES {
+        let existing = previous.iter().position(|d| d.url == url).map(|i| previous.remove(i));
+        links.push(existing.unwrap_or_else(|| SpeedDial {
+            id:id.into(), title:title.into(), url:url.into(), colour:"#5865f2".into(), icon:None,
+        }));
+    }
+    for mut link in previous {
+        if links.iter().any(|d| d.id == link.id) {
+            link.id = uuid::Uuid::new_v4().to_string();
+        }
+        disk.sidebar_hidden.push(format!("link:{}", link.id));
+        links.push(link);
+    }
+    disk.sidebar_links = Some(links);
+    disk.sidebar_layout = LAYOUT;
+}
+
+pub(crate) fn toggle(disk: &mut Disk, id: &str) {
+    let valid = ["home","star","history","download","reopen","performance","chatgpt","settings","reader","math","cad"].contains(&id)
+        || id.strip_prefix("link:").is_some_and(|key|
+            disk.sidebar_links.iter().flatten().any(|d| d.id == key));
+    if !valid { return; }
+    if disk.sidebar_hidden.iter().any(|v| v==id) {
+        disk.sidebar_hidden.retain(|v| v!=id);
+    } else {
+        disk.sidebar_hidden.push(id.to_string());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn existing_shortcuts_are_recoverable_and_edits_persist() {
+        let mut disk:Disk=serde_json::from_str(r##"{"sidebar_links":[
+          {"id":"mine","title":"My link","url":"https://example.com/","colour":"#333333"},
+          {"id":"yt","title":"YouTube","url":"https://www.youtube.com/","colour":"#222222"}]}"##).unwrap();
+        migrate(&mut disk);
+        let links=disk.sidebar_links.as_ref().unwrap();
+        assert_eq!(links.len(),8);
+        assert_eq!(links[0].id,"yt");
+        assert_eq!(links[6].title,"GitHub");
+        assert!(disk.sidebar_hidden.iter().any(|id| id=="link:mine"));
+        toggle(&mut disk,"link:mine");
+        toggle(&mut disk,"history");
+        disk.sidebar_links.as_mut().unwrap().remove(0);
+        let mut saved:Disk=serde_json::from_str(&serde_json::to_string(&disk).unwrap()).unwrap();
+        migrate(&mut saved);
+        assert!(!saved.sidebar_hidden.iter().any(|id|id=="link:mine"));
+        assert!(saved.sidebar_hidden.iter().any(|id|id=="history"));
+        assert_eq!(saved.sidebar_links.unwrap()[0].title,"Netflix");
+    }
+    #[test]
+    fn fresh_profile_has_seven_sites() {
+        let mut disk=Disk::default();
+        migrate(&mut disk);
+        let sites:Vec<_>=disk.sidebar_links.iter().flatten().map(|d|d.title.as_str()).collect();
+        assert_eq!(sites,["YouTube","Netflix","Twitch","Spotify","Google","Discord","GitHub"]);
+    }
+}
