@@ -59,16 +59,26 @@ nav.children[2].click();
 assert.deepEqual(messages.pop(),{cmd:'history_page',page:1,query:''});
 input.value='pending';input.oninput({});view.dispose();assert.equal(timers.size,0);
 vm.runInContext(source('const sidebarBuiltins=','const sidebarPresets=')+
-  source('function side(){',"b.classList.toggle('hidden',!S.settings.sidebar);}")+"b.classList.toggle('hidden',!S.settings.sidebar);}",ctx);
-S.sidebar_hidden=['download','reopen','cad','chatgpt','reader','math','settings','link:mine'];
+  source('function side(){',"sidebar.classList.toggle('hidden',!S.settings.sidebar);}")+"sidebar.classList.toggle('hidden',!S.settings.sidebar);}",ctx);
+S.sidebar_hidden=['download','reopen','cad','chatgpt','reader','math','link:mine'];
 const sites=['YouTube','Netflix','Twitch','Spotify','Google','Discord','GitHub'];
 S.sidebar_links=[...sites,'mine'].map(title=>({id:title,title,url:'https://example.test/'+title}));
 ctx.side();
-assert.deepEqual(sidebar.children.filter(e=>e.tag==='button').map(e=>e.title),[
+const shortcuts=()=>sidebar.children[0].children;
+assert.deepEqual(shortcuts().filter(e=>e.tag==='button').map(e=>e.title),[
   'Start page','Bookmarks','History','Performance',...sites,'Add or remove sidebar tools'
 ]);
+assert.equal(sidebar.children[1].title,'Settings');
+assert.equal(sidebar.children[1].attrs['aria-label'],'Settings');
+sidebar.children[1].click();assert.deepEqual(messages.pop(),{cmd:'panel',name:'settings'});
+S.sidebar_hidden=['settings'];ctx.side();assert.equal(sidebar.children.length,1);
 S.sidebar_hidden=[];ctx.side();
-assert(sidebar.children.some(e=>e.title==='mine'));
-sidebar.children.find(e=>e.title==='Velocity CAD').click();
+assert(shortcuts().some(e=>e.title==='mine'));
+shortcuts().find(e=>e.title==='Velocity CAD').click();
 assert.deepEqual(messages.pop(),{cmd:'navigate',text:'velocity://cad'});
 console.log('History, individual removal, live filtering, pagination, confirmation and sidebar layout passed.');
+
+// The light palette must apply to text and surfaces of native dropdowns.
+assert.match(html,/\.setting select, \.secondary\{background:var\(--raised\);color:var\(--text\)/);
+assert.match(html,/select option,select optgroup\{background:var\(--panel\);color:var\(--text\)/);
+assert.match(html,/\.sidebar-scroll\{[^}]*overflow-y:auto/);

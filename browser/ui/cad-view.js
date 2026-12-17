@@ -54,7 +54,8 @@ function velocityViewport(canvas, K, state, update) {
   function pan(a,b) {dx+=a;dy+=b;manual=true;request(true);}
   function grid() {
     const gradient=ctx.createLinearGradient(0,0,0,height);
-    gradient.addColorStop(0,'#dee5f0');gradient.addColorStop(1,'#f4f7fb');
+    const dark=state.theme==='dark';
+    gradient.addColorStop(0,dark?'#141a24':'#dee5f0');gradient.addColorStop(1,dark?'#252f3e':'#f4f7fb');
     ctx.fillStyle=gradient;ctx.fillRect(0,0,width,height);
     const raw=37/scale, decade=10**Math.floor(Math.log10(raw));
     const step=[1,2,5,10].find(n=>n*decade>=raw)*decade;
@@ -68,7 +69,7 @@ function velocityViewport(canvas, K, state, update) {
       const pt=(n,m)=>project(i?[m,n,0]:[n,m,0]);
       ctx.lineWidth=1;
       for(let j=low;j<=high;j++) {
-        ctx.strokeStyle=j===0?(i?'#de596759':'#2d998c59'):(j%5?'#7b8da627':'#7b8da646');
+        ctx.strokeStyle=j===0?(i?(dark?'#ff82937d':'#de596759'):(dark?'#6bdec07d':'#2d998c59')):(j%5?(dark?'#92a8c42c':'#7b8da627'):(dark?'#92a8c451':'#7b8da646'));
         ctx.beginPath();ctx.moveTo(...pt(j*step,min));ctx.lineTo(...pt(j*step,max));ctx.stroke();
       }
     }
@@ -136,7 +137,7 @@ function velocityViewport(canvas, K, state, update) {
   function selection(f,sketch) {
     const poly=K.outline(f),z=f.z+(sketch?0:f.h);
     ctx.save();ctx.lineWidth=sketch?2:1.6;
-    ctx.strokeStyle=f.op==='cut'?'#ee475b':'#1265df';ctx.fillStyle=f.op==='cut'?'#ee475b25':'#307cff23';
+    ctx.strokeStyle=f.op==='cut'?(state.theme==='dark'?'#ff8293':'#ee475b'):(state.theme==='dark'?'#83baff':'#1265df');ctx.fillStyle=f.op==='cut'?'#ee475b25':'#307cff23';
     function ring(z) {
       ctx.beginPath();
       for(const [x,y] of poly)ctx.lineTo(...project([x,y,z]));
@@ -145,7 +146,7 @@ function velocityViewport(canvas, K, state, update) {
     if(!sketch) {ctx.setLineDash([4,4]);ring(f.z);ctx.setLineDash([]);}
     ring(z);ctx.fill();
     if(sketch){
-      ctx.fillStyle='#172238';ctx.font='600 12px Segoe UI, sans-serif';ctx.textAlign='center';
+      ctx.fillStyle=state.theme==='dark'?'#e9f1ff':'#172238';ctx.font='600 12px Segoe UI, sans-serif';ctx.textAlign='center';
       const pos=project([f.x,f.y,z]);
       ctx.fillText((f.kind==='circle'?'Ø '+f.w:f.w+' × '+f.d)+' mm',pos[0],pos[1]-f.d*scale/2-10);
     }

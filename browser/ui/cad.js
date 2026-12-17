@@ -1,6 +1,6 @@
 // One persistent workspace per Velocity window. Project names are always text.
 // Only the fixed Onshape action crosses back into the browser shell.
-function velocityCad(openOnshape) {
+function velocityCad(openOnshape, logoSource) {
   'use strict';
   const host=document.createElement('div');
   host.style.cssText='height:100%;width:100%;position:relative;overflow:hidden;container-type:inline-size';
@@ -28,6 +28,7 @@ function velocityCad(openOnshape) {
     check:'M4 12l5 5L20 6',settings:'M4 6h5m4 0h7M4 12h10m4 0h2M4 18h3m4 0h9M9 4v4m7 2v4M9 16v4',
     help:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 1 1 5 2q-2 1-2 3m0 3v.1',
     file:'M6 3h8l5 5v13H5V3zM14 3v6h5M9 13h6m-6 4h5',
+    sun:'M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0',moon:'M20.9 14.3A9 9 0 0 1 9.7 3.1 9 9 0 1 0 20.9 14.3z',
     up:'M12 20V4m-6 6 6-6 6 6',down:'M12 4v16m-6-6 6 6 6-6'
   };
   const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+paths[k]+'"/></svg>';
@@ -35,67 +36,69 @@ function velocityCad(openOnshape) {
   <style>
     :host{display:block;contain:layout paint;isolation:isolate}
     *{box-sizing:border-box} [hidden]{display:none!important}
-    #studio{height:100%;background:#f9fafc;color:#263448;display:flex;flex-direction:column;font:13px/1.4 "Segoe UI",system-ui,sans-serif;color-scheme:light;--line:#dce1eb;--blue:#1962d5;--dim:#677488}
+    #studio{height:100%;display:flex;flex-direction:column;font:13px/1.4 "Segoe UI",system-ui,sans-serif;color-scheme:light;background:var(--base);color:var(--ink);
+      --base:#f9fafc;--panel:#ffffff;--input:#ffffff;--line:#dce1eb;--ink:#263448;--dim:#677488;--blue:#1962d5;--solid-blue:#1962d5;--hover:#e8edf5;--soft:#edf1f7;--active:#e2edff;--active-ink:#155bc1;--danger:#b82440;--float:#fffffffa;--float-line:#cbd4e3;--shadow:#213b6015}
+    #studio[data-theme="dark"]{color-scheme:dark;--base:#1c212b;--panel:#232a36;--input:#191f29;--line:#3a4557;--ink:#e6edf7;--dim:#a7b3c5;--blue:#8eb8ff;--solid-blue:#245db4;--hover:#344052;--soft:#1a202b;--active:#324c74;--active-ink:#c3dcff;--danger:#ff9ba8;--float:#232a36fa;--float-line:#46536a;--shadow:#0005}
     h2,h3,p{margin:0}h2{font-size:15px;letter-spacing:-.2px}h3{font-size:12px;font-weight:600}p{color:var(--dim);line-height:1.55}
     svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
     button,input,select{font:inherit;color:inherit;min-width:0}button{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;white-space:nowrap;background:none;padding:0 9px;border-radius:6px;cursor:pointer;height:32px;font-weight:500;flex-shrink:0}
-    button:hover{background:#e8edf5}button:disabled{opacity:.35;cursor:default}button.on{color:#165aca;background:#e2edff}button.primary{background:var(--blue);color:white}button.primary:hover{background:#164ea9}
-    input,select{background:white;border:1px solid #d5dce6;border-radius:5px;height:32px;padding:0 8px;width:100%;font-variant-numeric:tabular-nums}
+    button:hover{background:var(--hover)}button:disabled{opacity:.35;cursor:default}button.on{color:var(--active-ink);background:var(--active)}button.primary{background:var(--solid-blue);color:white}button.primary:hover{background:#164ea9}
+    input,select{background:var(--input);border:1px solid var(--line);border-radius:5px;height:32px;padding:0 8px;width:100%;font-variant-numeric:tabular-nums}
     input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #578ef1;outline-offset:1px}
     header,nav,footer,.row,.tools,.section,.dock,.brand,.field,.group{display:flex;align-items:center}
     .flex{flex:1;min-width:0}.row{gap:6px}.sep{width:1px;height:20px;background:var(--line);flex:none;margin:0 6px}
     header{background:#1b2230;color:#f9fbff;gap:5px;padding:0 14px;height:54px;flex:none}
     .brand{font-size:16px;font-weight:650;gap:8px;letter-spacing:-.45px;white-space:nowrap}
-    .brand svg{width:27px;height:27px;fill:#ff405f;stroke:none}
+    .brand img{width:27px;height:27px;object-fit:contain;flex:none;filter:var(--logo-filter,none)}
     header .sep{background:#ffffff30;margin:0 10px}
     header button:hover{background:#ffffff18}header #onshape{background:#f2f6ff;color:#192d4c;padding:0 12px;margin-left:4px;font-weight:600}
-    header #onshape:hover{background:#d9e8ff}header #export{background:#334156}
+    header #onshape:hover{background:#d9e8ff}header #export{background:#334156}header #theme{width:33px;padding:0;border:1px solid #ffffff30}
     #project{width:clamp(105px,15cqw,230px);text-overflow:ellipsis;background:transparent;border:1px solid transparent;font-weight:500;color:white}
     #project:hover,#project:focus{border-color:#64738b}
     #saved{display:inline-flex;align-items:center;gap:4px;color:#adb9ce;font-size:11px;white-space:nowrap}
     #saved svg{width:14px;color:#6ddcb7}
-    nav{height:49px;gap:2px;background:white;padding:0 11px;border-bottom:1px solid var(--line);flex:none;overflow-x:auto;scrollbar-width:thin}
-    nav button{height:33px}nav .shape svg{color:#235eb9}nav .label{font-weight:600;color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.7px;padding:0 4px}
+    nav{height:49px;gap:2px;background:var(--panel);padding:0 11px;border-bottom:1px solid var(--line);flex:none;overflow-x:auto;scrollbar-width:thin}
+    nav button{height:33px}nav .shape svg{color:var(--blue)}nav .label{font-weight:600;color:var(--dim);font-size:11px;text-transform:uppercase;letter-spacing:.7px;padding:0 4px}
     main{display:flex;min-height:0;flex:1;position:relative;overflow:hidden}
-    aside{width:clamp(200px,17cqw,260px);background:white;overflow:auto;scrollbar-width:thin;flex:none;z-index:2;display:flex;flex-direction:column}
+    aside{width:clamp(200px,17cqw,260px);background:var(--panel);overflow:auto;scrollbar-width:thin;flex:none;z-index:2;display:flex;flex-direction:column}
     #tree{border-right:1px solid var(--line)}#inspector{border-left:1px solid var(--line);width:clamp(234px,19cqw,285px)}
-    aside .section{padding:15px 16px;justify-content:space-between;gap:6px;border-bottom:1px solid #e7ebf2;min-height:50px}
-    .count{display:inline-flex;padding:1px 7px;font-size:11px;color:#627086;border-radius:5px;background:#edf1f7}
+    aside .section{padding:15px 16px;justify-content:space-between;gap:6px;border-bottom:1px solid var(--line);min-height:50px}
+    .count{display:inline-flex;padding:1px 7px;font-size:11px;color:var(--dim);border-radius:5px;background:var(--soft)}
     .muted{color:var(--dim);font-size:12px}.small{font-size:11px;color:var(--dim)}
     #features{padding:8px 7px;overflow:auto;flex:1;scrollbar-width:thin}
     .feature{display:flex;align-items:center;height:37px;border-radius:6px;margin:1px 0}
-    .feature:hover{background:#f1f4f9}.feature.on{background:#e7f0ff;color:#155bc1}.feature.off{color:#909aac}
+    .feature:hover{background:var(--hover)}.feature.on{background:var(--active);color:var(--active-ink)}.feature.off{color:var(--dim)}
     .feature button{height:100%;font-weight:400}.feature button:first-child{flex:1;justify-content:flex-start;gap:9px;overflow:hidden}
-    .feature button:first-child span{overflow:hidden;text-overflow:ellipsis}.feature button:first-child svg{color:#4978be;width:16px}
-    .feature.cut button:first-child svg{color:#de6772}.feature button:last-child{color:#8190a4;padding:0 7px}.feature button:last-child svg{width:15px}
-    .feature button:hover{background:#1723390a}
+    .feature button:first-child span{overflow:hidden;text-overflow:ellipsis}.feature button:first-child svg{color:var(--blue);width:16px}
+    .feature.cut button:first-child svg{color:var(--danger)}.feature button:last-child{color:var(--dim);padding:0 7px}.feature button:last-child svg{width:15px}
+    .feature button:hover{background:var(--hover)}
     #tree .foot{padding:12px;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px;font-weight:500}
-    .foot svg{color:#377ee0}
-    .block{padding:15px 16px;border-bottom:1px solid #e7ebf2;display:grid;gap:11px}
+    .foot svg{color:var(--blue)}
+    .block{padding:15px 16px;border-bottom:1px solid var(--line);display:grid;gap:11px}
     .block p{font-size:12px}.block .row{justify-content:space-between}
     .block .value{font-variant-numeric:tabular-nums;font-size:13px;font-weight:500}
-    .field{gap:8px;justify-content:space-between;color:#617086;font-size:12px}
-    .field input{width:52%;color:#263448;text-align:right;font-size:13px}
-    .group{padding:3px;background:#eff2f7;border-radius:8px;gap:2px}.group button{flex:1;height:28px;padding:0 5px;font-size:12px}
-    .group button.on{background:white;box-shadow:0 1px 4px #293a561e}.group button.on.cut{color:#c5364a}
+    .field{gap:8px;justify-content:space-between;color:var(--dim);font-size:12px}
+    .field input{width:52%;color:var(--ink);text-align:right;font-size:13px}
+    .group{padding:3px;background:var(--soft);border-radius:8px;gap:2px}.group button{flex:1;height:28px;padding:0 5px;font-size:12px}
+    .group button.on{background:var(--panel);box-shadow:0 1px 4px var(--shadow)}.group button.on.cut{color:var(--danger)}
     .swatches{display:flex;gap:10px;flex-wrap:wrap;padding:2px}
     .swatches button{width:22px;height:22px;padding:0;border-radius:50%;box-shadow:inset 0 0 0 1px #142b431a}
-    .swatches button.on{outline:2px solid #3e5069;outline-offset:2px}
-    .danger{color:#ce3f57}.wide{width:100%}.outlined{border:1px solid var(--line)}
+    .swatches button.on{outline:2px solid var(--ink);outline-offset:2px}
+    .danger{color:var(--danger)}.wide{width:100%}.outlined{border:1px solid var(--line)}
     #stage{position:relative;flex:1;min-width:0;user-select:none;overflow:hidden}
     canvas{position:absolute;inset:0;display:block;width:100%;height:100%;touch-action:none;cursor:grab;outline:none}
     canvas:active{cursor:grabbing}canvas.drawing{cursor:crosshair}
-    .dock,#orientation,#hint{position:absolute;border:1px solid #cbd4e3;background:#fffffffa;box-shadow:0 3px 12px #213b6015;border-radius:9px}
+    .dock,#orientation,#hint{position:absolute;border:1px solid var(--float-line);background:var(--float);box-shadow:0 3px 12px var(--shadow);border-radius:9px}
     .dock{bottom:20px;left:50%;transform:translateX(-50%);padding:4px;gap:1px}
     .dock button{width:32px;padding:0}#orientation{right:15px;top:15px;width:104px;height:30px;padding:0 7px;font-size:12px;cursor:pointer}
     #axes{position:absolute;bottom:14px;left:17px;width:76px;height:76px;pointer-events:none}
     #hint{top:15px;left:15px;max-width:calc(100% - 150px);padding:9px 13px;font-size:12px}
-    #hint strong{display:block;color:#185bc7;margin-bottom:3px}
+    #hint strong{display:block;color:var(--blue);margin-bottom:3px}
     #toast{position:absolute;bottom:79px;left:50%;transform:translateX(-50%);padding:9px 14px;border-radius:7px;background:#23334bee;color:white;max-width:92%;text-align:center;pointer-events:none}
-    footer{gap:14px;flex:none;height:32px;background:#f9fafc;border-top:1px solid var(--line);color:#56657a;font-size:11px;padding:0 15px;white-space:nowrap}
-    footer input{width:13px;height:13px;accent-color:#2869cd}footer label{display:flex;align-items:center;gap:4px}
+    footer{gap:14px;flex:none;height:32px;background:var(--base);border-top:1px solid var(--line);color:var(--dim);font-size:11px;padding:0 15px;white-space:nowrap}
+    footer input{width:13px;height:13px;accent-color:var(--solid-blue)}footer label{display:flex;align-items:center;gap:4px}
     footer #coord{font-variant-numeric:tabular-nums}footer #status{overflow:hidden;text-overflow:ellipsis}
-    dialog{padding:22px;border:1px solid #dce3ed;border-radius:12px;width:min(420px,90%);color:#263448;box-shadow:0 8px 36px #15263b2e;background:white}
+    dialog{padding:22px;border:1px solid var(--line);border-radius:12px;width:min(420px,90%);color:var(--ink);box-shadow:0 8px 36px var(--shadow);background:var(--panel)}
     dialog::backdrop{background:#101d344f}dialog p{margin:12px 0 18px;white-space:pre-line}dialog .row{justify-content:flex-end;flex-wrap:wrap}
     #treeToggle,#propsToggle,.dismiss{display:none}
     @container (max-width:1150px){#saved{display:none}header{gap:2px}nav button{padding:0 7px}}
@@ -103,7 +106,7 @@ function velocityCad(openOnshape) {
       #treeToggle,#tree .dismiss{display:inline-flex}
       #tree{display:none;position:absolute;top:0;bottom:0;left:0;width:225px;box-shadow:4px 0 14px #2a3a5314}
       #tree.open{display:flex}nav button{padding:0 6px;gap:4px}nav .label{display:none}
-      header .minor{display:none}.brand{font-size:14px}.brand svg{width:22px}header{padding:0 8px}header .sep{margin:0 4px}
+      header .minor{display:none}.brand{font-size:14px}.brand img{width:22px;height:22px}header{padding:0 8px}header .sep{margin:0 4px}
     }
     @container (max-width:790px){
       #propsToggle,#inspector .dismiss{display:inline-flex}#inspector{display:none;position:absolute;top:0;bottom:0;right:0;width:232px;box-shadow:-4px 0 14px #2a3a5314}
@@ -115,7 +118,7 @@ function velocityCad(openOnshape) {
   </style>
   <div id="studio">
     <header>
-      <div class="brand"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M1 5h8l7 14L23 5h8L19 28h-6zM12 5h8l-4 8z"/></svg><span>Velocity CAD</span></div>
+      <div class="brand"><img id="cadLogo" alt="" draggable="false" hidden><span>Velocity CAD</span></div>
       <span class="sep"></span>
       <input id="project" aria-label="Project name" title="Rename project" maxlength="64"><span id="saved"></span><span class="flex"></span>
       <input type="file" id="pickFile" accept=".vcad,.json" hidden>
@@ -143,11 +146,15 @@ function velocityCad(openOnshape) {
     <footer><span class="flex" id="status"></span><span id="coord"></span><span id="scaleText"></span><label><input type="checkbox" id="snap" checked>Snap 1 mm</label><b>mm</b></footer>
     <dialog id="dialog"><h2></h2><p></p><div class="row"></div></dialog>
   </div>`;
-  const K=velocitySolid(), key='velocity.cad.project.v1';
+  if(typeof logoSource==='string' && logoSource.startsWith('data:image/png;base64,')) {
+    $('cadLogo').src=logoSource;$('cadLogo').hidden=false;
+  }
+  const K=velocitySolid(), key='velocity.cad.project.v1',themeKey='velocity.cad.theme.v1';
   const canvas=root.querySelector('canvas'), header=root.querySelector('header'), nav=root.querySelector('nav');
   const tree=$('tree'), inspector=$('inspector'), dock=root.querySelector('.dock');
   const labels={rect:'Rectangle',circle:'Circle',hex:'Hexagon',slot:'Slot'};
-  const state={project:K.example(),grid:true,selected:-1,sketch:null,mesh:null};
+  const state={project:K.example(),grid:true,selected:-1,sketch:null,mesh:null,theme:'light'};
+  try {if(localStorage.getItem(themeKey)==='dark')state.theme='dark';} catch {}
   const undo=[],redo=[];
   let tool='select',op='add',pointer=null,toastTimer,restoreWarning='',pending=null;
   const snap=n=>Math.round(n*($('snap').checked?1:100))/($('snap').checked?1:100);
@@ -218,12 +225,22 @@ function velocityCad(openOnshape) {
   restore();
   const viewport=velocityViewport(canvas,K,state,({step,u,v,w})=>{
     $('scaleText').textContent=state.grid?'Grid '+fmt(step)+' mm':'Grid off';
-    const axes=['X','Y','Z'].map((name,i)=>({name,x:u[i],y:-v[i],z:w[i],color:['#d04a5c','#178569','#266ad6'][i]}));
+    const axes=['X','Y','Z'].map((name,i)=>({name,x:u[i],y:-v[i],z:w[i],color:(state.theme==='dark'?['#ff8293','#6bdec0','#90bbff']:['#d04a5c','#178569','#266ad6'])[i]}));
     $('axes').innerHTML=axes.sort((a,b)=>a.z-b.z).map(a=>{
       if(Math.abs(a.z)>.99)return '';
       return '<g stroke="'+a.color+'"><path stroke-width="2" d="M0 0L'+a.x*24+' '+a.y*24+'"/><circle cx="'+a.x*24+'" cy="'+a.y*24+'" r="2" fill="'+a.color+'"/><text x="'+a.x*33+'" y="'+(a.y*33+3)+'" text-anchor="middle" font-size="10" font-weight="bold" stroke="none" fill="'+a.color+'">'+a.name+'</text></g>';
     }).join('')+'<circle r="3.5" fill="#526378" stroke="white"/>';
   });
+  function applyTheme(save=false) {
+    const dark=state.theme==='dark',toggle=$('theme');
+    $('studio').dataset.theme=state.theme;
+    toggle.innerHTML=icon(dark?'sun':'moon');
+    toggle.title=dark?'Switch to light mode':'Switch to dark mode';
+    toggle.setAttribute('aria-label',toggle.title);
+    toggle.setAttribute('aria-pressed',String(dark));
+    if(save)try {localStorage.setItem(themeKey,state.theme);} catch {}
+    viewport.request();
+  }
   function setView(name) {
     if(tool!=='select'&&name!=='fit'&&name!=='top') resetTool();
     if(name!=='fit')$('orientation').value=name;
@@ -319,6 +336,8 @@ function velocityCad(openOnshape) {
   button(header,'save','Save','save',()=>download(),'','Save editable project (Ctrl+S)');
   for(const id of ['new','open','save']) $(id).querySelector('span').className='minor';
   button(header,'export','Export STL','out',()=>download(true));
+  button(header,'theme','','moon',()=>{state.theme=state.theme==='dark'?'light':'dark';applyTheme(true);},'','Switch theme');
+  applyTheme();
   button(header,'onshape','Open Onshape','external',openOnshape);
   button(nav,'treeToggle','','tree',()=>{tree.classList.toggle('open');inspector.classList.remove('open');},'','Features');
   button(nav,'undo','','undo',()=>history(undo,redo),'','Undo (Ctrl+Z)');
