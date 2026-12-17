@@ -1,7 +1,6 @@
-# Velocity v0.1.27
+# Velocity v0.1.28
 
-- Velocity CAD can now open OBJ, binary/ASCII STL, ASCII/binary PLY and ASCII OFF models using its native Open button.
-- Imported models can be orbited, inspected, recoloured, saved in .vcad projects and exported as STL. Geometry is preserved as a mesh, without inventing editable sketch history or importing textures.
-- Added support for concave polygon triangulation, bounded file reading and invalid mesh checks. Coordinates are treated as millimetres.
-- Fusion F3D/F3Z archives show conversion instructions; export OBJ or STL from Autodesk Fusion to use them in Velocity.
-- Added mesh import, project round-trip and UI regression tests.
+- Improved signed Chrome extension downloads with the installed WebView2 version, Chrome/Chromium download fallback, retained input, and clearer download and installation errors. Permissions are reviewed before loading compatible Manifest V3 extensions.
+- Open a supported extension's declared interface or options from the extension manager or pinned button in a separate tab. Native Chrome action popups and some Chrome APIs remain unsupported.
+- YouTube and Twitch acceleration now attempt 15× on recognised ads, reduce speed when unsupported or stalled, and restore ordinary playback afterwards.
+- Twitch blocking now covers supported worker requests on current WebView2, and hides explicit display advertising. In-stream ads stitched into the live video may remain; normal stream URLs are not blocked.

@@ -104,7 +104,11 @@ mod native {
     use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
     pub fn install(v:&WebView, filter:Filter)->windows::core::Result<()> { unsafe {
         let web=v.webview(); let env=v.environment();
-        web.AddWebResourceRequestedFilter(w!("*"),COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
+        // Modern WebView2 observes requests initiated by service workers, shared
+        // workers and cross-origin frames too. Older engines retain document filtering.
+        let modern=web.cast::<ICoreWebView2_22>().and_then(|w|w.AddWebResourceRequestedFilterWithRequestSourceKinds(
+            w!("*"),COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL));
+        if modern.is_err(){web.AddWebResourceRequestedFilter(w!("*"),COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;}
         let handler=WebResourceRequestedEventHandler::create(Box::new(move |_,args| {
             let Some(args)=args else{return Ok(())}; let flags=filter.flags.load(Ordering::Relaxed); if flags==0{return Ok(())};
             // Check parsed hostname as wildcard matching alone is not a security boundary.
@@ -515,7 +519,14 @@ mod native {
 #[cfg(not(windows))] pub fn suspend(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->bool{false}
 #[cfg(not(windows))] pub fn resume(_: &wry::WebView){}
 #[cfg(not(windows))] pub fn low(_: &wry::WebView,_:bool){}
-#[cfg(test)] mod tests {use super::*;#[test]fn domain_rules(){assert_eq!(classify("https://ads.doubleclick.net/foo",3),1);assert_eq!(classify("https://www.google-analytics.com/collect",3),2);assert_eq!(classify("https://doubleclick.net.evil.com/",3),0);assert_eq!(classify("https://notdoubleclick.net/",3),0);assert_eq!(classify("https://doubleclick.net/",2),0);assert_eq!(classify("https://www.youtube.com/watch?v=x",3),0);}#[test]fn policy(){let c=Control::default();assert!(!c.due(Duration::from_secs(59)));assert!(c.due(Duration::from_secs(60)));assert!(c.discard_due(Duration::from_secs(30),true));assert!(!c.discard_due(Duration::from_secs(29),true));let mut disabled=c.clone();disabled.sleep_minutes=0;assert!(!disabled.discard_due(Duration::from_secs(300),true));assert!(c.low(Duration::ZERO,false));assert!(protected_site("https://discord.com/channels/1"));assert!(!protected_site("https://discord.com.example.org"));}}
+#[cfg(test)] mod tests {use super::*;#[test]fn domain_rules(){assert_eq!(classify("https://ads.doubleclick.net/foo",3),1);assert_eq!(classify("https://www.google-analytics.com/collect",3),2);assert_eq!(classify("https://doubleclick.net.evil.com/",3),0);assert_eq!(classify("https://notdoubleclick.net/",3),0);assert_eq!(classify("https://doubleclick.net/",2),0);assert_eq!(classify("https://www.youtube.com/watch?v=x",3),0);
+assert_eq!(classify("https://ads.twitch.tv/ads",4),1);
+assert_eq!(classify("https://aax.amazon-adsystem.com/x",4),1);
+assert_eq!(classify("https://ads.twitch.tv/ads",0),0);
+assert_eq!(classify("https://ads.twitch.tv.example.org/x",4),0);
+assert_eq!(classify("https://usher.ttvnw.net/api/channel/hls/example.m3u8",7),0);
+assert_eq!(classify("https://video-edge.example.hls.ttvnw.net/v1/segment.ts",7),0);
+assert_eq!(classify("https://gql.twitch.tv/gql",7),0);}#[test]fn policy(){let c=Control::default();assert!(!c.due(Duration::from_secs(59)));assert!(c.due(Duration::from_secs(60)));assert!(c.discard_due(Duration::from_secs(30),true));assert!(!c.discard_due(Duration::from_secs(29),true));let mut disabled=c.clone();disabled.sleep_minutes=0;assert!(!disabled.discard_due(Duration::from_secs(300),true));assert!(c.low(Duration::ZERO,false));assert!(protected_site("https://discord.com/channels/1"));assert!(!protected_site("https://discord.com.example.org"));}}
 
 // Import only unconditional hostname rules; unsupported ABP syntax is ignored.
 fn parse_domains(body:&str)->std::collections::HashSet<String>{body.lines().filter_map(|line|{let d=line.trim().strip_prefix("||")?.strip_suffix('^')?;if d.contains('.') && d.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'.'||b==b'-'){Some(d.to_ascii_lowercase())}else{None}}).collect()}
