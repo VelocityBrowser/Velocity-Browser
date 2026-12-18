@@ -149,7 +149,7 @@ struct App {
     proxy: EventLoopProxy<Event>, dir: PathBuf, disk: Disk, active: u64, next: u64, ready: bool,
     panel: String, closed: VecDeque<SavedTab>, notice: String, reader_text:String, zoom_dirty:bool,
     filter: control::Filter, usage: control::Usage, filter_errors: u64,
-    extensions: Vec<extensions::Info>, extension_pending: Option<extensions::Manifest>, extension_status:String, extension_busy:bool,
+    extensions: Vec<extensions::Info>, extension_pending: Option<extensions::Manifest>, extension_status:String, extension_busy:bool, extension_activity: &'static str,
     source_profiles: Vec<browser_import::SourceProfile>, profiles_busy:bool, profiles_refresh_notice:bool,
     history_page: usize, history_query: String,
     update_staged: Option<PathBuf>, update_release: Option<updates::Release>, update_status: String, update_busy: bool, update_last: Option<Instant>,
@@ -236,7 +236,7 @@ impl App {
         disk.settings.cursor_glow_size=disk.settings.cursor_glow_size.clamp(40,240);
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
         let suggest_tx = suggestion_worker(proxy.clone());
-        let mut app = Self { source_profiles:Vec::new(),profiles_busy:false,profiles_refresh_notice:false,history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extension_popup:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false, context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
+        let mut app = Self { source_profiles:Vec::new(),profiles_busy:false,profiles_refresh_notice:false,history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extension_popup:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false,extension_activity:"", context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
         let restore = if app.disk.settings.restore { app.disk.tabs.clone() } else { vec![] };
         for tab in restore.into_iter().take(TAB_LIMIT) { if internal(&tab.url) || allowed(&tab.url) { app.insert(tab); } }
         if app.tabs.is_empty() { app.insert(SavedTab::home()); }
@@ -497,7 +497,7 @@ impl App {
             history::page(&self.disk.history, &self.history_query, self.history_page)
         } else { (0,0,Vec::new()) };
         let mut data = serde_json::json!({"sidebar_hidden":self.disk.sidebar_hidden,"sidebar_links":self.disk.sidebar_links,"downloads":self.disk.downloads,"reader_text":if self.panel=="reader"{self.reader_text.as_str()}else{""},"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"dial_favicons":self.disk.favicons,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"profiles_busy":self.profiles_busy,"history_page":history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>()});
-        let more = serde_json::json!({"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_popup":self.extension_popup.as_ref().map(|p|p.id.as_str()),"extension_status":self.extension_status,"extension_busy":self.extension_busy,"logins":self.disk.logins});
+        let more = serde_json::json!({"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_popup":self.extension_popup.as_ref().map(|p|p.id.as_str()),"extension_status":self.extension_status,"extension_activity":self.extension_activity,"extension_busy":self.extension_busy,"logins":self.disk.logins});
         let update = serde_json::json!({"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")} );
         if let (Some(target),Some(extra))=(data.as_object_mut(),more.as_object()){
             target.extend(extra.iter().map(|(key,value)|(key.clone(),value.clone())));
@@ -677,7 +677,7 @@ impl App {
         }
         if text.trim()==SETUP_URL {self.open_setup();return;}
         if text.trim()==SETTINGS_URL {self.open_settings();return;}
-        if text.trim()=="velocity://extensions" {self.panel="extensions".into();self.show(false);self.extension_run(extensions::Operation::List);return;}
+        if text.trim()=="velocity://extensions" {self.open_extension_menu();return;}
         let Some(u)=target(text,&self.disk.settings.search) else {return;}; let i=self.current(); self.panel.clear();
         if extensions::page_id(&self.tabs[i].data.url).is_some(){self.new_tab(u);return;}
         if u==HOME { if self.tabs[i].downloads.get()>0{self.new_tab(HOME.into());return;}let pin=self.tabs[i].data.pinned;let group=self.tabs[i].data.group.clone(); let id=self.tabs[i].id; self.tabs[i]=Tab::new(id,SavedTab::home()); self.tabs[i].data.pinned=pin;self.tabs[i].data.group=group; self.show(false); return; }
@@ -765,9 +765,16 @@ impl App {
             } else {if t.low{control::low(v,false);t.low=false;}t.pending=control::suspend(v,self.proxy.clone(),id,generation);}
         }}
     }
+    // Keep the current website visible. Only the trusted shell draws this flyout.
+    fn open_extension_menu(&mut self){
+        self.close_extension_popup();
+        self.set_main_menu(false);self.set_omnibox(false);
+        if self.site_fullscreen.is_some(){self.leave_site_fullscreen();}
+        if let Some(c)=&self.chrome{let _=c.focus();let _=c.evaluate_script("window.velocityOpenExtensions && window.velocityOpenExtensions();");}
+    }
     fn download_extension(&mut self,text:&str,offered:Option<String>){
-        if self.extension_busy{return;}
-        self.extension_pending=None;self.extension_busy=true;
+        if self.extension_busy||self.extension_pending.is_some(){return;}
+        self.extension_pending=None;self.extension_busy=true;self.extension_activity="downloading";
         self.extension_status="Downloading and checking package signature…".into();
         let dir=self.dir.clone();let p=self.proxy.clone();let text=text.to_owned();
         let version=self.tabs.iter().find_map(|t|t.view.as_ref().and_then(extensions::runtime_version)).or_else(extensions::available_runtime_version);
@@ -819,7 +826,7 @@ impl App {
             Some((url,popup))
         });
         let Some((url,popup))=declared else{
-            self.extension_status=format!("{name} has no compatible declared page. Background and content-script extensions can work without an interface.");self.panel="extensions".into();self.show(false);return;
+            self.extension_status=format!("{name} has no compatible declared page. Background and content-script extensions can work without an interface.");self.sync();self.open_extension_menu();return;
         };
         // Options are full pages. Only the declared action popup is compact.
         if !popup{
@@ -862,7 +869,7 @@ impl App {
                 });
                 self.sync();
             }
-            Err(e)=>{self.extension_status=format!("Could not open {name} popup: {e}");self.panel="extensions".into();self.show(false);}
+            Err(e)=>{self.extension_status=format!("Could not open {name} popup: {e}");self.sync();self.open_extension_menu();}
         }
     }
     fn probe_extension_popup(&mut self,token:u64){
@@ -940,19 +947,19 @@ impl App {
             Command::UpdatePreference{enabled}=>{self.disk.settings.auto_updates=*enabled;self.save();self.sync();if *enabled{self.stage_update();}return;},
             Command::UpdateInstall=>return,
             Command::ExtensionDownload{text}=>{self.download_extension(text,None);return;},
-            Command::ExtensionCrx=>{if !self.extension_busy{if let Some(path)=store::choose(){self.extension_pending=None;self.extension_busy=true;self.extension_status="Checking package signature…".into();let dir=self.dir.clone();let p=self.proxy.clone();std::thread::spawn(move||{let _=p.send_event(Event::PackageReady(store::local(&path,&dir)));});self.sync();}}return;},
-            Command::ExtensionRefresh=>{self.extension_run(extensions::Operation::List);return;},
-            Command::ExtensionChoose=>{if !self.extension_busy {self.extension_pending=None;if let Some(path)=extensions::choose(){match extensions::inspect(&path){Ok(m)=>{self.extension_pending=Some(m);self.extension_status="Review permissions before installing.".into();},Err(e)=>self.extension_status=e}}self.sync();}return;},
-            Command::ExtensionCancel=>{self.extension_pending=None;self.sync();return;},
+            Command::ExtensionCrx=>{if !self.extension_busy&&self.extension_pending.is_none(){if let Some(path)=store::choose(){self.extension_activity="downloading";self.extension_busy=true;self.extension_status="Checking package signature…".into();let dir=self.dir.clone();let p=self.proxy.clone();std::thread::spawn(move||{let _=p.send_event(Event::PackageReady(store::local(&path,&dir)));});self.sync();self.open_extension_menu();}}return;},
+            Command::ExtensionRefresh=>{if self.extension_pending.is_none(){self.extension_run(extensions::Operation::List);}return;},
+            Command::ExtensionChoose=>{if !self.extension_busy&&self.extension_pending.is_none(){if let Some(path)=extensions::choose(){match extensions::inspect(&path){Ok(m)=>{self.extension_pending=Some(m);self.extension_activity="review";self.extension_status=String::new();},Err(e)=>{self.extension_activity="error";self.extension_status=e}}self.sync();self.open_extension_menu();}}return;},
+            Command::ExtensionCancel=>{if !self.extension_busy{self.extension_pending=None;self.extension_activity="";self.extension_status.clear();self.sync();}return;},
             Command::ExtensionInstall=>{if !self.extension_busy{if let Some(m)=self.extension_pending.take(){
-                match extensions::inspect(&m.path){Ok(current) if current==m=>{self.extension_status="Installing…".into();self.extension_run(extensions::Operation::Install(m));},Ok(current)=>{self.extension_pending=Some(current);self.extension_status="Manifest changed. Review the updated permissions before installing.".into();self.sync();},Err(e)=>{self.extension_status=e;self.sync();}}
+                match extensions::inspect(&m.path){Ok(current) if current==m=>{self.extension_activity="installing";self.extension_status="Installing…".into();self.extension_run(extensions::Operation::Install(m));if !self.extension_busy{self.extension_activity="error";self.sync();}},Ok(current)=>{self.extension_pending=Some(current);self.extension_activity="review";self.extension_status="Manifest changed. Review the updated permissions before installing.".into();self.sync();},Err(e)=>{self.extension_activity="error";self.extension_status=e;self.sync();}}
             }}return;},
-            Command::ExtensionEnable{id,enabled}=>{self.close_extension_popup();self.extension_run(extensions::Operation::Enable(id.clone(),*enabled));return;},
-            Command::ExtensionRemove{id}=>{self.close_extension_popup();self.extension_run(extensions::Operation::Remove(id.clone()));return;},
+            Command::ExtensionEnable{id,enabled}=>{if self.extension_pending.is_none()&&!self.extension_busy&&self.extensions.iter().any(|e|&e.id==id){self.extension_activity="";self.close_extension_popup();self.extension_run(extensions::Operation::Enable(id.clone(),*enabled));}return;},
+            Command::ExtensionRemove{id}=>{if self.extension_pending.is_none()&&!self.extension_busy&&self.extensions.iter().any(|e|&e.id==id){self.extension_activity="";self.close_extension_popup();self.extension_run(extensions::Operation::Remove(id.clone()));}return;},
             Command::ExtensionPin{id}=>{if self.extensions.iter().any(|e|&e.id==id){if self.disk.extension_pins.contains(id){self.disk.extension_pins.retain(|p|p!=id);}else if self.disk.extension_pins.len()<5{self.disk.extension_pins.push(id.clone());}self.save();self.sync();}return;},
             Command::ExtensionOpen{id,options,anchor}=>{self.open_extension(id,*options,*anchor);return;},
             Command::ExtensionClose=>{self.close_extension_popup();return;},
-            Command::ExtensionManager=>{self.panel="extensions".into();self.show(false);self.extension_run(extensions::Operation::List);return;},
+            Command::ExtensionManager=>{self.open_extension_menu();return;},
             Command::EasySetup { easy, accent, sidebar, online_suggestions, reduce_motion, control } => { self.disk.settings.easy=easy.clone(); self.disk.settings.easy.wallpaper_dim=self.disk.settings.easy.wallpaper_dim.min(90); if !["cover","contain","stretch"].contains(&self.disk.settings.easy.wallpaper_fit.as_str()){self.disk.settings.easy.wallpaper_fit="cover".into();} if ["red","purple","blue","green"].contains(&accent.as_str()){self.disk.settings.accent=accent.clone();} self.disk.settings.sidebar=*sidebar;self.disk.settings.online_suggestions=*online_suggestions;self.disk.settings.control=control.clone();self.disk.settings.control.normalize();self.filter.configure(&self.disk.settings.control);self.set_motion(*reduce_motion);self.apply_policy();self.resize();self.save();self.sync();return; },
             Command::Suggest { id, query } => {
                 if self.disk.settings.online_suggestions && self.disk.settings.search == "google" && suggestion_query(query) { let _ = self.suggest_tx.send((*id, query.clone())); }
@@ -1253,12 +1260,10 @@ impl ApplicationHandler<Event> for App {
             if self.extension_popup.as_ref().is_some_and(|p|p.token==token)&&allowed(&url){self.close_extension_popup();self.new_tab(url);}
         },
         Event::StoreInstallRequested(id,offered)=>{
-            self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear();
-            self.panel="extensions".into();
             if self.extension_busy||self.extension_pending.is_some(){
-                self.extension_status="Finish the current extension action, then retry Add to Chrome.".into();
+                self.extension_status="Finish the current extension action, then retry Add to Chrome.".into();self.sync();
             }else{self.download_extension(&id,offered);}
-            self.show(true);
+            self.open_extension_menu();
         },
         Event::DownloadPrompt(id,path)=>{control::choose_download(&id,&path);},
         Event::DownloadPoll=>{control::poll_downloads(&self.proxy);},
@@ -1353,14 +1358,14 @@ impl ApplicationHandler<Event> for App {
         Event::UpdateChecked(result)=>{self.update_busy=false;match result{Ok(r)=>{if self.update_release.as_ref().map(|v|(&v.version,&v.sha256))!=r.as_ref().map(|v|(&v.version,&v.sha256)){self.update_staged=None;}self.update_release=r;self.update_status=if self.update_staged.is_some(){self.ready_update_message()}else if self.update_release.is_some(){"A new version is available.".into()}else{"You are up to date.".into()};},Err(e)=>{self.update_status=e;}}self.sync();if self.disk.settings.auto_updates{self.stage_update();}},
         Event::UpdateDownloaded(result)=>{self.update_busy=false;self.update_status=match result{Ok(path)=>{self.update_staged=Some(path);self.ready_update_message()},Err(e)=>format!("Download failed: {e}")};self.sync();},
         Event::Ui(Command::UpdateInstall)=>{if !self.update_busy && self.update_staged.is_some() && self.update_release.is_some(){if !self.save_checked(){self.update_status="Update deferred: could not save browser data.".into();self.sync();}else if let (Some(r),Some(path))=(&self.update_release,&self.update_staged){match updates::install_after_exit(r,path,true){Ok(())=>el.exit(),Err(e)=>{self.update_status=format!("Could not start update: {e}");self.sync();}}}}},
-        Event::PackageReady(result)=>{self.extension_busy=false;match result{Ok(m)=>{self.extension_pending=Some(m);self.extension_status="Developer signature checked. Review permissions before installing.".into();},Err(e)=>self.extension_status=e}self.sync();},
-        Event::ExtensionList(result)=>{self.extension_busy=false;match result{Ok(rows)=>{self.extensions=rows;self.disk.extension_pins.retain(|id|self.extensions.iter().any(|e|&e.id==id));self.disk.extension_manifests.retain(|id,_|self.extensions.iter().any(|e|&e.id==id));
+        Event::PackageReady(result)=>{self.extension_busy=false;match result{Ok(m)=>{self.extension_pending=Some(m);self.extension_activity="review";self.extension_status.clear();},Err(e)=>{self.extension_activity="error";self.extension_status=e}}self.sync();},
+        Event::ExtensionList(result)=>{self.extension_busy=false;match result{Ok(rows)=>{self.extensions=rows.into_iter().filter(|e|!extensions::engine_component(e)||self.disk.extension_manifests.contains_key(&e.id)).collect();self.disk.extension_pins.retain(|id|self.extensions.iter().any(|e|&e.id==id));self.disk.extension_manifests.retain(|id,_|self.extensions.iter().any(|e|&e.id==id));
             for m in self.disk.extension_manifests.values_mut(){if let Ok(current)=extensions::inspect(&m.path){if current.version==m.version&&current.permissions==m.permissions{m.popup=current.popup;m.options=current.options;m.icon=current.icon;}}}
             for t in &mut self.tabs{if let Some(id)=extensions::page_id(&t.data.url){
                 if !self.extensions.iter().any(|e|e.id==id&&e.enabled){t.view.take();t.loading=false;t.error=Some("This extension is disabled or removed.".into());}
             }}
             self.save();},Err(e)=>self.extension_status=e}self.extension_host.take();if self.extension_popup.as_ref().is_some_and(|p|!self.extensions.iter().any(|e|e.id==p.id&&e.enabled)){self.close_extension_popup();}self.layer();self.sync();},
-        Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>self.extension_status=e}self.extension_run(extensions::Operation::List);},
+        Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.extension_activity="installed";self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>{if self.extension_activity=="installing"{self.extension_activity="error";}self.extension_status=e}}self.extension_run(extensions::Operation::List);},
         Event::Shortcut(id,generation,key)=>{if self.site_fullscreen.is_some_and(|(a,b,_)|a==id&&b==generation){self.leave_site_fullscreen();if key=="fullscreen"{return;}}if self.detached.get(&id).is_some_and(|d|d.site_fullscreen)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if key=="fullscreen"{if let Some(i)=self.index(id){if let Some(v)=&self.tabs[i].view{let _=v.evaluate_script("if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});");}}self.site_fullscreen_changed(id,generation,false);}return;}if self.detached.contains_key(&id)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){match key.as_str(){"close"=>self.close_detached(el,id),"reload"=>self.detached_action(id,DetachedCommand::Reload),"address"=>{if let Some(d)=self.detached.get(&id){let _=d.toolbar.focus();let _=d.toolbar.evaluate_script("window.velocityDetachedFocus && window.velocityDetachedFocus()");}},_=>{}}}else if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
         Event::LoginFocus(id,generation,source,hint)=>{
             if self.disk.settings.vault_suggestions && self.panel.is_empty() && id==self.active{
