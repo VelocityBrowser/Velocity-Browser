@@ -78,17 +78,12 @@ console.log('Video pop-out click checks passed.');
   getBoundingClientRect(){return {right:1150,bottom:76};}
  }
  const calls=[],pinned=new Item('div'),menu=new Item('aside','extension-flyout hidden'),puzzle=new Item('button'),S={extension_pins:['test'],extensions:[{id:'test',name:'Test',enabled:true}],extension_manifests:{test:{popup:'popup.html',options:'options.html',version:'1',permissions:[]}}};
- const ctx=vm.createContext({S,innerWidth:1200,svg:n=>n,hideBox(){},closeDownloads(){},reportOverlay(){},active:()=>({url:"https://chromewebstore.google.com/detail/test/abcdefghijklmnopabcdefghijklmnop"}),page:(a,b)=>[new Item("section","",a)],closeEasy(){},closeMainMenu(){},$:id=>({'extension-menu':menu,'extension':puzzle,'pinned-extensions':pinned}[id]),el:(...a)=>new Item(...a),btn:(label,action,cls)=>Object.assign(new Item('button',cls,label),{action}),send:(cmd,data)=>calls.push({cmd,...data})});
+ const ctx=vm.createContext({S,window:{},innerWidth:1200,svg:n=>n,hideBox(){},closeDownloads(){},reportOverlay(){},active:()=>({url:"https://chromewebstore.google.com/detail/test/abcdefghijklmnopabcdefghijklmnop"}),page:(a,b)=>[new Item("section","",a)],closeEasy(){},closeMainMenu(){},$:id=>({'extension-menu':menu,'extension':puzzle,'pinned-extensions':pinned}[id]),el:(...a)=>new Item(...a),btn:(label,action,cls)=>Object.assign(new Item('button',cls,label),{action}),send:(cmd,data)=>calls.push({cmd,...data})});
  vm.runInContext(code,ctx);
  assert(!/\.toolbar[^{}]*#extension[^{}]*\{display:none!important\}/.test(html));
  assert(html.includes("$('extension').onclick=toggleExtensionMenu;"));
  assert(html.includes("menuItem('Extensions',openExtensionManager)"));
  ctx.openExtensionManager();assert.equal(calls.pop().cmd,'extension_manager');
- const rows=new Item('div');ctx.extensionRows(rows);
- rows.children[0].children.find(n=>n.label==='Open').action();
- assert.deepEqual(JSON.parse(JSON.stringify(calls.pop())),{cmd:'extension_open',id:'test',options:false,anchor:50});
- rows.children.find(n=>n.label==='Options').action();
- assert.deepEqual(JSON.parse(JSON.stringify(calls.pop())),{cmd:'extension_open',id:'test',options:true});
  ctx.refreshPinned();pinned.children[0].action();
  assert.deepEqual(JSON.parse(JSON.stringify(calls.pop())),{cmd:'extension_open',id:'test',options:false,anchor:50});
  // The puzzle opens a compact flyout without navigating, and pin/open actions
@@ -104,17 +99,44 @@ console.log('Video pop-out click checks passed.');
  S.extension_manifests.test.icon='data:image/svg+xml;base64,AAAA';ctx.refreshPinned();assert.equal(pinned.children[0].children[0].children.length,0);
  S.extensions[0].enabled=false;ctx.refreshPinned();pinned.children[0].action();
  assert.deepEqual(JSON.parse(JSON.stringify(calls.pop())),{cmd:'extension_manager'});
- // The automatic Store route presents permission review first, never
- // auto-installs, and requires a separate user action.
- S.extension_status='Developer signature checked. Review permissions before installing.';
- S.extension_pending={name:'Test',version:'1',path:'managed/test',permissions:['tabs','https://example.com/*']};
- const pane=ctx.extensionsPage();
- assert.equal(pane.children[1].children[0].label,'Review Test · v1');
- assert(pane.children[1].children.some(n=>n.label==='tabs'));
+ // All management stays in the flyout, including actions on disabled extensions.
+ ctx.window.velocityOpenExtensions();
+ let row=menu.children.find(n=>n.cls==='extension-menu-row');
+ row.children[2].action();
+ let actions=menu.children.find(n=>n.cls==='extension-row-actions');
+ actions.children.find(n=>n.label==='Enable').action();
+ assert.equal(calls.pop().cmd,'extension_enable');
+ S.extensions[0].enabled=true;ctx.drawExtensionMenu();
+ actions=menu.children.find(n=>n.cls==='extension-row-actions');
+ actions.children.find(n=>n.label==='Options').action();
+ assert.deepEqual(JSON.parse(JSON.stringify(calls.pop())),{cmd:'extension_open',id:'test',options:true,anchor:50});
+ ctx.window.velocityOpenExtensions();
+ row=menu.children.find(n=>n.cls==='extension-menu-row');row.children[2].action();
+ actions=menu.children.find(n=>n.cls==='extension-row-actions');actions.children.find(n=>n.label==='Remove').action();
+ assert(!calls.length);actions=menu.children.find(n=>n.cls==='extension-row-actions');
+ actions.children.find(n=>n.label==='Remove').action();assert.equal(calls.pop().cmd,'extension_remove');
+ // The automatic Store route downloads on the current tab, then offers a
+ // compact permission review with no technical paths or silent installs.
+ assert(!html.includes('function extensionsPage('));
+ S.extension_activity='downloading';S.extension_busy=true;
+ ctx.drawExtensionMenu();
+ assert(menu.children.some(n=>n.label==='Downloading extension…'));
  assert(!calls.length);
- pane.children[1].children.find(n=>n.label==='Add extension').action();
+ S.extension_busy=false;S.extension_activity='review';
+ S.extension_pending={name:'Test',version:'1',path:'managed/private-folder',permissions:['permissions: tabs','Content script: <all_urls>']};
+ ctx.drawExtensionMenu();
+ const pane=menu.children.find(n=>n.cls==='extension-review');
+ assert(pane.children.some(n=>n.cls==='extension-permissions'));
+ assert(JSON.stringify(pane).includes('Read information about your open tabs'));
+ assert(JSON.stringify(pane).includes('Read and change data on websites'));
+ assert(!JSON.stringify(pane).includes('managed/private-folder'));
+ assert(!calls.length);
+ const buttons=pane.children.find(n=>n.cls==='extension-buttons');
+ buttons.children.find(n=>n.label==='Add extension').action();
  assert.equal(calls.pop().cmd,'extension_install');
- pane.children[1].children.find(n=>n.label==='Cancel').action();
+ buttons.children.find(n=>n.label==='Cancel').action();
  assert.equal(calls.pop().cmd,'extension_cancel');
- console.log('Extension compact menu, anchored action popup, icon, pin, dismissal, Options and Store permission controls passed.');
+ S.extension_pending=null;S.extension_activity='';ctx.drawExtensionMenu();
+ assert(menu.children.find(n=>n.cls==='extension-flyout-footer').children.every(n=>n.label!=='Manage extensions'));
+ console.log('Extension flyout management, anchored popups, pins, in-place install progress and permission review passed.');
 }

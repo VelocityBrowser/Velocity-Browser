@@ -8,6 +8,13 @@ pub struct Info {pub id:String,pub name:String,pub enabled:bool}
 #[derive(Clone,Debug,Serialize,Deserialize,PartialEq,Eq)]
 pub struct Manifest {pub name:String,pub version:String,pub permissions:Vec<String>,pub path:PathBuf,
     #[serde(default)] pub popup:Option<String>,#[serde(default)] pub options:Option<String>,#[serde(default)] pub icon:Option<String>}
+// WebView2 adds its own components to the profile list. They are not
+// user-installed Chrome extensions; don't offer controls for them.
+pub fn engine_component(info:&Info)->bool{
+    info.id=="mhjfbmdgcfjbbpaeojofohoefgiehjai"||
+    info.name.eq_ignore_ascii_case("Microsoft Edge PDF Viewer")||
+    info.name.eq_ignore_ascii_case("Microsoft Clipboard Extension")
+}
 pub fn valid_id(s:&str)->bool{s.len()==32&&s.bytes().all(|b|(b'a'..=b'p').contains(&b))}
 pub fn page_id(value:&str)->Option<String>{
     let u=url::Url::parse(value).ok()?;
@@ -190,3 +197,13 @@ mod tests{
 }
 
 #[cfg(not(windows))] pub fn popup_events(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64)->Result<(),String>{Err("Native extension popups require Windows".into())}
+
+#[cfg(test)] mod component_tests {
+    use super::*;
+    #[test] fn hides_engine_components_without_hiding_user_extensions(){
+        for name in ["Microsoft Clipboard Extension","Microsoft Edge PDF Viewer"]{
+            assert!(engine_component(&Info{id:"internal".into(),name:name.into(),enabled:true}));
+        }
+        assert!(!engine_component(&Info{id:"other".into(),name:"Shazam".into(),enabled:true}));
+    }
+}

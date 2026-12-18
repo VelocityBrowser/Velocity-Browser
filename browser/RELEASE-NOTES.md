@@ -1,6 +1,6 @@
-# Velocity v0.1.30
+# Velocity v0.1.31
 
-- Extension toolbar actions open in a compact native popup over the current page, instead of creating a full browsing tab. The popup follows the extension's content within safe size limits and closes on focus loss or Escape.
-- The puzzle-piece button opens a compact Velocity-styled extension menu with pin controls, extension actions and links to Manage extensions and the Chrome Web Store.
-- Restore supported installed PNG extension icons to the toolbar and menu. Options pages still open in regular tabs.
-- Web Store installation and permission verification remain unchanged. Popup hosting is provided by Velocity; some Chromium extension APIs, including tab-specific functionality, may remain unavailable in WebView2.
+- Manage extensions directly in the compact toolbar flyout. Pin, enable, disable, open options, or remove an extension without opening a management tab.
+- Hide browser-engine components from the user extension list.
+- Add to Chrome now downloads and verifies the extension in the background while keeping the Store page open. A small permission prompt replaces the full-page technical review.
+- Advanced manual installation and permission details are still available on demand. Extension packages still require verification and explicit permission approval; some Chrome APIs remain unsupported by WebView2.
