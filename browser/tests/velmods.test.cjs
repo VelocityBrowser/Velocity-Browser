@@ -4,6 +4,7 @@ const rust=fs.readFileSync(path.join(__dirname,'../src/main.rs'),'utf8');
 class Node {
  constructor(tag,cls='',text=''){this.tag=tag;this.children=[];this.textContent=text;this.attrs={};this.dataset={};this.value='';this.hidden=false;this.isConnected=true;this.paused=true;const c=new Set(cls.split(' '));this.classList={add:k=>c.add(k),contains:k=>c.has(k),toggle:(k,v)=>v?c.add(k):c.delete(k)};this.style={setProperty:(k,v)=>this.style[k]=v,removeProperty:k=>delete this.style[k]};}
  append(...nodes){for(const node of nodes){if(node.parent){node.parent.children=node.parent.children.filter(n=>n!==node);}node.parent=this;node.isConnected=true;this.children.push(node);}}
+ contains(node){return this===node||this.children.some(child=>child.contains(node));}
  replaceChildren(){for(const node of this.children){node.parent=null;node.isConnected=false;}this.children=[];}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;this.isConnected=false;}
  pause(){this.paused=true;} play(){this.paused=false;return Promise.resolve();} load(){this.loaded=true;} removeAttribute(k){delete this.attrs[k];if(k==='src')this.src='';}
@@ -17,7 +18,7 @@ class Node {
 }
 const sent=[],root=new Node('html'),S={settings:{mods:{catalogue:[],active:null,installed:[],wallpaper:true,sound:false}}};
 const el=(...args)=>new Node(...args),btn=(text,onclick,cls)=>Object.assign(el('button',cls,text),{onclick});
-const ctx=vm.createContext({icons:{},S,el,btn,document:{documentElement:root},page:()=>{const p=el('main'),h=el('header');p.append(h);return [p,h]},send:(cmd,p)=>sent.push({cmd,...p}),closeEasy(){},confirm:()=>true,console,assert});
+const ctx=vm.createContext({icons:{},S,el,btn,document:{documentElement:root,body:new Node("body")},setTimeout,clearTimeout,page:()=>{const p=el('main'),h=el('header');p.append(h);return [p,h]},send:(cmd,p)=>sent.push({cmd,...p}),closeEasy(){},confirm:()=>true,console,assert});
 vm.runInContext(html.slice(html.indexOf('// VelMods ships'),html.indexOf('let draggingTab=null;')),ctx);
 const run=s=>vm.runInContext(s,ctx);
 for(const colour of ['#000000','#ffffff','#123456','#ff385c','#abcdee','#00ff00','#ff0000','#0000ff']){
@@ -99,7 +100,16 @@ S.settings.mods.live=false;assert(run('applyModWallpaper(scene)'));assert(run('w
 assert.equal(S.settings.wallpaper_image,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.gif');
 assert(html.includes('if(!applyModWallpaper(scene))applyStartWallpaper(scene,S.settings.wallpaper_image,e)'));
 assert(rust.includes('self.mods.wallpaper=true;'));
-assert(html.includes("if(k!=='home')releaseLiveWallpaper()"));
+assert(html.includes("prepareWallpaperForScreen(k)"));
+// Store application warms the selected video, and returning home reuses it.
+S.settings.mods.wallpaper=true;S.settings.mods.live=true;S.settings.mods.active=ids[0];
+run("prepareWallpaperForScreen('mods')");assert(run('wallpaperVideo.paused'));assert.equal(run('wallpaperVideo.preload'),'auto');
+ctx.warmed=run('wallpaperVideo');assert(run('wallpaperCache.contains(wallpaperVideo)'));
+run("applyModWallpaper(scene);syncWallpaperPlayback()");assert(run('wallpaperVideo===warmed'));assert(!run('wallpaperVideo.paused'));
+run("prepareWallpaperForScreen('web')");assert(run('wallpaperVideo===warmed'));assert(run('wallpaperVideo.paused'));
+run("applyModWallpaper(recreated);syncWallpaperPlayback()");assert(run('wallpaperVideo===warmed'));assert(!run('wallpaperVideo.paused'));
+S.settings.mods.active=ids[2];run("prepareWallpaperForScreen('mods')");assert(run('wallpaperVideo!==warmed'));assert.equal(ctx.warmed.src,'');
+S.settings.mods.live=false;run("prepareWallpaperForScreen('mods')");assert.equal(run('wallpaperVideo'),null);
 run('velModsBlock()').click();assert.deepEqual(sent.at(-1),{cmd:'navigate',text:'velocity://mods'});
 assert(html.includes('.window-resize[data-edge=n]{height:3px}'));
 assert(html.includes('.tabs .tab{height:100%'));
