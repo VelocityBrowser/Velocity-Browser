@@ -27,6 +27,7 @@ use wry::WebViewBuilderExtWindows;
 const HOME: &str = "velocity://newtab";
 const SETTINGS_URL: &str = "velocity://settings";
 const CAD_URL: &str = "velocity://cad";
+const MODS_URL: &str = "velocity://mods";
 const ONSHAPE_URL: &str = "https://cad.onshape.com/documents";
 const CAD_JS: &str = concat!(
     include_str!("../ui/cad-mesh.js"), "\n",
@@ -34,8 +35,8 @@ const CAD_JS: &str = concat!(
     include_str!("../ui/cad.js"), "\n"
 );
 const SETUP_URL: &str = "velocity://setup";
-fn internal(url: &str) -> bool { matches!(url, HOME | SETTINGS_URL | SETUP_URL | CAD_URL) }
-fn base_panel(url: &str) -> String { match url { CAD_URL => "cad".into(), SETTINGS_URL => "settings".into(), SETUP_URL => "setup".into(), _ => String::new() } }
+fn internal(url: &str) -> bool { matches!(url, HOME | SETTINGS_URL | SETUP_URL | CAD_URL | MODS_URL) }
+fn base_panel(url: &str) -> String { match url { CAD_URL => "cad".into(), MODS_URL => "mods".into(), SETTINGS_URL => "settings".into(), SETUP_URL => "setup".into(), _ => String::new() } }
 const SHELL_URL: &str = "velocityui://localhost/index.html";
 const SHELL_WINDOWS_URL: &str = "http://velocityui.localhost/index.html";
 const SHELL: &str = include_str!("../ui/index.html");
@@ -88,12 +89,64 @@ impl TabGroup {
 impl SavedTab { fn home() -> Self { Self { url: HOME.into(), title: "New tab".into(), pinned: false, group:None } } }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-struct Easy { wallpaper_fit: String, wallpaper_dim:u8, home_brand:bool, home_search:bool, home_bookmarks:bool, appearance: String, wallpaper: String, dial_position: String, dial_names: bool, big_tiles: bool, speed_dial: bool, widgets: bool }
-impl Default for Easy { fn default() -> Self { Self { wallpaper_fit:"cover".into(), wallpaper_dim:35, home_brand:true, home_search:true, home_bookmarks:true, appearance:"dark".into(), wallpaper:"none".into(), dial_position:"auto".into(), dial_names:true, big_tiles:false, speed_dial:true, widgets:false } } }
+struct Easy { wallpaper_fit: String, wallpaper_dim:u8, home_brand:bool, home_search:bool, home_bookmarks:bool, home_mods:bool, appearance: String, wallpaper: String, dial_position: String, dial_names: bool, big_tiles: bool, speed_dial: bool, widgets: bool }
+impl Default for Easy { fn default() -> Self { Self { wallpaper_fit:"cover".into(), wallpaper_dim:35, home_brand:true, home_search:true, home_bookmarks:true, home_mods:true, appearance:"dark".into(), wallpaper:"none".into(), dial_position:"auto".into(), dial_names:true, big_tiles:false, speed_dial:true, widgets:false } } }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
-struct Settings { wallpaper_image:Option<String>, auto_updates: bool, cursor_glow: bool, cursor_glow_size: u16, password_autosave: bool, general_autofill: bool, vault_suggestions: bool, easy: Easy, search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }
-impl Default for Settings { fn default() -> Self { Self { wallpaper_image:None, auto_updates:true,cursor_glow:true,cursor_glow_size:110,password_autosave:true,general_autofill:true,vault_suggestions:true,easy: Easy::default(), search: "google".into(), restore: true, accent: "red".into(), sidebar: true, online_suggestions: true, reduce_motion: true, control: control::Control::default() } } }
+struct Settings { mods: VelMods, wallpaper_image:Option<String>, auto_updates: bool, cursor_glow: bool, cursor_glow_size: u16, password_autosave: bool, general_autofill: bool, vault_suggestions: bool, easy: Easy, search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }
+impl Default for Settings { fn default() -> Self { Self { mods:VelMods::default(), wallpaper_image:None, auto_updates:true,cursor_glow:true,cursor_glow_size:110,password_autosave:true,general_autofill:true,vault_suggestions:true,easy: Easy::default(), search: "google".into(), restore: true, accent: "red".into(), sidebar: true, online_suggestions: true, reduce_motion: true, control: control::Control::default() } } }
+// Built-in packs are local, data-only and allowlisted. No remote scripts, extensions,
+ // or executable mod packages are loaded by this feature.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(default)]
+struct VelMods { installed:Vec<String>, active:Option<String>, base_accent:Option<String>, wallpaper:bool, sound:bool }
+impl Default for VelMods {
+    fn default()->Self { Self {installed:vec![],active:None,base_accent:None,wallpaper:true,sound:false} }
+}
+fn valid_accent(value:&str)->bool {
+    matches!(value,"red"|"blue"|"purple"|"green") ||
+        (value.len()==7 && value.starts_with('#') && value.as_bytes()[1..].iter().all(|b|b.is_ascii_hexdigit()))
+}
+fn pack_accent(id:&str)->Option<&'static str> {
+    match id {
+        "crimson-shift"=>Some("#ff385c"),"midnight-circuit"=>Some("#45aaff"),
+        "aurora-drift"=>Some("#23d5a1"),"ion-bloom"=>Some("#b58aff"),
+        "solar-flare"=>Some("#ffab46"),"glacier"=>Some("#8ad9ff"),_=>None
+    }
+}
+impl Settings {
+    fn normalize_appearance(&mut self) {
+        if !valid_accent(&self.accent){self.accent="red".into();}
+        self.mods.installed.retain(|id|pack_accent(id).is_some());
+        self.mods.installed.sort();self.mods.installed.dedup();
+        if self.mods.base_accent.as_deref().is_some_and(|c|!valid_accent(c)){self.mods.base_accent=None;}
+        if self.mods.active.as_ref().is_some_and(|id|!self.mods.installed.contains(id)){self.deactivate_mod();}
+        if self.mods.active.is_none(){self.mods.base_accent=None;}
+    }
+    fn set_accent(&mut self,value:&str){
+        if !valid_accent(value){return;}
+        let value=value.to_ascii_lowercase();
+        if self.accent!=value {
+            if self.mods.active.is_some(){self.mods.base_accent=Some(value.clone());}
+            self.accent=value;
+        }
+    }
+    fn activate_mod(&mut self,id:&str){
+        let Some(accent)=pack_accent(id) else{return;};
+        if !self.mods.installed.iter().any(|p|p==id){self.mods.installed.push(id.into());}
+        if self.mods.active.is_none(){self.mods.base_accent=Some(self.accent.clone());}
+        self.mods.active=Some(id.into());self.accent=accent.into();
+    }
+    fn deactivate_mod(&mut self){
+        if self.mods.active.take().is_some(){
+            if let Some(base)=self.mods.base_accent.take().filter(|c|valid_accent(c)){self.accent=base;}
+        }
+    }
+    fn remove_mod(&mut self,id:&str){
+        if self.mods.active.as_deref()==Some(id){self.deactivate_mod();}
+        self.mods.installed.retain(|p|p!=id);
+    }
+}
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct SpeedDial { id:String, title:String, url:String, colour:String, #[serde(default)] icon:Option<String> }
 fn default_dials()->Vec<SpeedDial>{
@@ -126,7 +179,7 @@ fn disposable_new_tab(t:&Tab,detached:bool,protected:bool)->bool{
 impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { muted:false,downloads:std::rc::Rc::new(std::cell::Cell::new(0)),navigation_epoch:0,audio:false,last_audio:None,favicon:None,favicon_origin:None,zoom: 100, id, data, view: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
 #[serde(tag="cmd", rename_all="snake_case")]
-enum Command { MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin{id:String}, ExtensionOpen{id:String,options:bool,#[serde(default)] anchor:Option<f64>}, ExtensionClose, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
+enum Command { ModActivate{id:String}, ModDeactivate, ModRemove{id:String}, ModOptions{wallpaper:bool,sound:bool}, AccentColour{colour:String}, MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin{id:String}, ExtensionOpen{id:String,options:bool,#[serde(default)] anchor:Option<f64>}, ExtensionClose, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
 enum Event { CadFile(cad_files::Request), MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), ExtensionPopupDismiss(u64), ExtensionPopupProbe(u64), ExtensionPopupMeasured(u64,[f64;2]), ExtensionPopupLink(u64,String), StoreInstallRequested(String,Option<String>), DownloadPrompt(String,String), DownloadPoll, DownloadStart(String,String,String), DownloadUpdate(String,i64,i64,&'static str,Option<PathBuf>), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), NavigationChanged(u64,u64,bool), StartupPage(u64), StartupMaintenance, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
@@ -233,6 +286,7 @@ impl App {
         for d in &mut disk.downloads {if d.active(){d.status="Interrupted".into();}}
         if disk.favicons.len()>100{disk.favicons.clear();}disk.favicons.retain(|key,val|key.len()<4096&&val.len()<12000&&val.starts_with("data:image/png;base64,"));
         disk.settings.control.normalize();
+        disk.settings.normalize_appearance();
         disk.settings.cursor_glow_size=disk.settings.cursor_glow_size.clamp(40,240);
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
         let suggest_tx = suggestion_worker(proxy.clone());
@@ -606,13 +660,13 @@ impl App {
     }
     fn select(&mut self,id:u64) { if id!=self.active && !self.detached.contains_key(&id){self.leave_site_fullscreen();} if let Some(d)=self.detached.get(&id){d.window.focus_window();return;} if self.index(id).is_some() { self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear(); if id!=self.active {let old=self.current();self.tabs[old].last_active=Instant::now();self.active=id;}let i=self.current();self.tabs[i].last_active=Instant::now();self.tabs[i].last_probe=None; self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
     fn new_tab(&mut self, url: String) {
-        if url == CAD_URL {
-            if let Some(id) = self.tabs.iter().find(|t| t.data.url == CAD_URL).map(|t| t.id) {
+        if matches!(url.as_str(), CAD_URL | MODS_URL) {
+            if let Some(id) = self.tabs.iter().find(|t| t.data.url == url).map(|t| t.id) {
                 self.select(id);
                 return;
             }
         }
-        if self.tabs.len() >= TAB_LIMIT { self.notice="Tab safety limit reached (4096).".into(); return; } let mut d=SavedTab::home(); if url != HOME { d.title=match url.as_str(){CAD_URL=>"Velocity CAD".into(),SETTINGS_URL=>"Settings".into(),SETUP_URL=>"Welcome to Velocity".into(),_=>url.clone()}; d.url=url; } let id=self.insert(d); if self.tabs.iter().filter(|t|t.view.is_some()).count()>=LIVE_LIMIT.saturating_sub(2)&&!internal(&self.tabs[self.index(id).unwrap()].data.url){self.notice="New tab queued in background to protect memory.".into();self.apply_policy();}else{self.select(id);} }
+        if self.tabs.len() >= TAB_LIMIT { self.notice="Tab safety limit reached (4096).".into(); return; } let mut d=SavedTab::home(); if url != HOME { d.title=match url.as_str(){CAD_URL=>"Velocity CAD".into(),MODS_URL=>"VelMods".into(),SETTINGS_URL=>"Settings".into(),SETUP_URL=>"Welcome to Velocity".into(),_=>url.clone()}; d.url=url; } let id=self.insert(d); if self.tabs.iter().filter(|t|t.view.is_some()).count()>=LIVE_LIMIT.saturating_sub(2)&&!internal(&self.tabs[self.index(id).unwrap()].data.url){self.notice="New tab queued in background to protect memory.".into();self.apply_policy();}else{self.select(id);} }
     fn empty_new_tab(&self,t:&Tab)->bool{
         disposable_new_tab(t,self.detached.contains_key(&t.id),t.id==self.active&&!self.panel.is_empty())
     }
@@ -665,7 +719,7 @@ impl App {
     fn navigate(&mut self, text:&str) {
         self.close_extension_popup();
         self.leave_site_fullscreen();
-        if text.trim() == CAD_URL { self.new_tab(CAD_URL.into()); return; }
+        if matches!(text.trim(),CAD_URL|MODS_URL) { self.new_tab(text.trim().into()); return; }
         if text.trim() == "velocity://onshape" {
             // Use an ordinary website tab, never a frame in the privileged browser UI.
             let existing = self.tabs.iter().find(|tab|
@@ -960,7 +1014,7 @@ impl App {
             Command::ExtensionOpen{id,options,anchor}=>{self.open_extension(id,*options,*anchor);return;},
             Command::ExtensionClose=>{self.close_extension_popup();return;},
             Command::ExtensionManager=>{self.open_extension_menu();return;},
-            Command::EasySetup { easy, accent, sidebar, online_suggestions, reduce_motion, control } => { self.disk.settings.easy=easy.clone(); self.disk.settings.easy.wallpaper_dim=self.disk.settings.easy.wallpaper_dim.min(90); if !["cover","contain","stretch"].contains(&self.disk.settings.easy.wallpaper_fit.as_str()){self.disk.settings.easy.wallpaper_fit="cover".into();} if ["red","purple","blue","green"].contains(&accent.as_str()){self.disk.settings.accent=accent.clone();} self.disk.settings.sidebar=*sidebar;self.disk.settings.online_suggestions=*online_suggestions;self.disk.settings.control=control.clone();self.disk.settings.control.normalize();self.filter.configure(&self.disk.settings.control);self.set_motion(*reduce_motion);self.apply_policy();self.resize();self.save();self.sync();return; },
+            Command::EasySetup { easy, accent, sidebar, online_suggestions, reduce_motion, control } => { self.disk.settings.easy=easy.clone(); self.disk.settings.easy.wallpaper_dim=self.disk.settings.easy.wallpaper_dim.min(90); if !["cover","contain","stretch"].contains(&self.disk.settings.easy.wallpaper_fit.as_str()){self.disk.settings.easy.wallpaper_fit="cover".into();} self.disk.settings.set_accent(accent); self.disk.settings.sidebar=*sidebar;self.disk.settings.online_suggestions=*online_suggestions;self.disk.settings.control=control.clone();self.disk.settings.control.normalize();self.filter.configure(&self.disk.settings.control);self.set_motion(*reduce_motion);self.apply_policy();self.resize();self.save();self.sync();return; },
             Command::Suggest { id, query } => {
                 if self.disk.settings.online_suggestions && self.disk.settings.search == "google" && suggestion_query(query) { let _ = self.suggest_tx.send((*id, query.clone())); }
                 return;
@@ -1103,7 +1157,7 @@ impl App {
             Command::SetupSkip=>{if self.panel=="setup"{self.finish_setup();}},
             Command::SetupFinish{accent,appearance,search,ads,trackers,memory_mb,youtube_saver,youtube_pause_background,cursor_glow,auto_updates,password_autosave,general_autofill,vault_suggestions}=>{
                 if self.panel=="setup"{
-                    if ["red","purple","blue","green"].contains(&accent.as_str()){self.disk.settings.accent=accent;}
+                    self.disk.settings.set_accent(&accent);
                     if ["dark","light","auto"].contains(&appearance.as_str()){self.disk.settings.easy.appearance=appearance;}
                     if ["google","bing","duck"].contains(&search.as_str()){self.disk.settings.search=search;}
                     self.disk.settings.control.ads=ads;self.disk.settings.control.trackers=trackers;self.disk.settings.control.memory_mb=memory_mb;
@@ -1126,6 +1180,11 @@ impl App {
             Command::PasswordRemove{id}=>{if self.panel=="settings"&&self.disk.logins.iter().any(|x|x.id==id){match passwords::remove(&id){Ok(())=>{self.disk.logins.retain(|x|x.id!=id);self.notice="Login removed.".into();},Err(e)=>self.notice=format!("Remove failed: {e}")}}},
             Command::PasswordOptions{autosave,autofill,vault_suggestions}=>{self.disk.settings.password_autosave=autosave;self.disk.settings.general_autofill=autofill;self.disk.settings.vault_suggestions=vault_suggestions;self.configure_passwords();},
             Command::CursorGlow{enabled,size}=>{self.disk.settings.cursor_glow=enabled;self.disk.settings.cursor_glow_size=size.clamp(40,240);},
+            Command::ModActivate{id}=>{if self.panel=="mods"{self.disk.settings.activate_mod(&id);}},
+            Command::ModDeactivate=>{if self.panel=="mods"{self.disk.settings.deactivate_mod();}},
+            Command::ModRemove{id}=>{if self.panel=="mods"{self.disk.settings.remove_mod(&id);}},
+            Command::ModOptions{wallpaper,sound}=>{if self.panel=="mods"{self.disk.settings.mods.wallpaper=wallpaper;self.disk.settings.mods.sound=sound;}},
+            Command::AccentColour{colour}=>{self.disk.settings.set_accent(&colour);},
             Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
             Command::MathFill{..}|Command::MathAi{..}|Command::MathScan{..}|Command::ReaderSelection|Command::DownloadAction{..}|Command::SidebarToggle=>{},
@@ -1145,7 +1204,7 @@ impl App {
                 }
             },
             Command::RemoveBookmark{url}=>self.disk.bookmarks.retain(|b|b.url!=url), Command::ClearHistory=>{self.disk.history.clear();self.disk.favicons.clear();self.history_page=0;self.history_query.clear();},
-            Command::Panel{name}=>{if name=="settings"{self.open_settings();}else if ["history","bookmarks","performance","about","downloads"].contains(&name.as_str()){if self.panel==name{self.panel=base_panel(&self.tabs[self.current()].data.url);}else{if name=="history"{self.history_page=0;self.history_query.clear();}self.panel=name;}self.show(false);}else if name==""{self.panel=base_panel(&self.tabs[self.current()].data.url);self.show(false);}},
+            Command::Panel{name}=>{if name=="settings"{self.open_settings();}else if name=="mods"{self.new_tab(MODS_URL.into());}else if ["history","bookmarks","performance","about","downloads"].contains(&name.as_str()){if self.panel==name{self.panel=base_panel(&self.tabs[self.current()].data.url);}else{if name=="history"{self.history_page=0;self.history_query.clear();}self.panel=name;}self.show(false);}else if name==""{self.panel=base_panel(&self.tabs[self.current()].data.url);self.show(false);}},
             Command::Sleep=>{
                 let mut n=0;
                 for t in &mut self.tabs{
@@ -1174,7 +1233,7 @@ impl App {
             Command::Downloads=>{self.panel="downloads".into();self.show(false);},
             Command::Print=>{if self.panel.is_empty(){if let Some(v)=&self.tabs[self.current()].view{let _=v.print();}}},
             Command::MakeDefaultBrowser|Command::OpenDefaultApps|Command::RefreshDefaultBrowser|Command::DetachTab{..}|Command::VaultFill{..}|Command::HistoryPage{..}|Command::UpdateCheck|Command::UpdateDownload|Command::UpdatePreference{..}|Command::UpdateInstall|Command::ExtensionDownload{..}|Command::ExtensionCrx|Command::ExtensionRefresh|Command::ExtensionChoose|Command::ExtensionCancel|Command::ExtensionInstall|Command::ExtensionEnable{..}|Command::ExtensionRemove{..}|Command::ExtensionPin{..}|Command::ExtensionOpen{..}|Command::ExtensionClose|Command::ExtensionManager|Command::EasySetup{..}|Command::Overlay{..}|Command::Suggest{..}|Command::Omnibox{..}|Command::MainMenu{..}|Command::Zoom{..}|Command::Find{..}|Command::Fullscreen|Command::Exit|Command::WindowMinimize|Command::WindowMaximize|Command::WindowClose|Command::WindowDrag|Command::WindowResize{..}=>{},
-            Command::Settings{search,restore,accent,sidebar,online_suggestions,reduce_motion}=>{if ["google","bing","duck"].contains(&search.as_str()){self.disk.settings.search=search;}if ["red","purple","blue","green"].contains(&accent.as_str()){self.disk.settings.accent=accent;}self.disk.settings.restore=restore;self.disk.settings.sidebar=sidebar;self.disk.settings.online_suggestions=online_suggestions;self.set_motion(reduce_motion);self.resize();},
+            Command::Settings{search,restore,accent,sidebar,online_suggestions,reduce_motion}=>{if ["google","bing","duck"].contains(&search.as_str()){self.disk.settings.search=search;}self.disk.settings.set_accent(&accent);self.disk.settings.restore=restore;self.disk.settings.sidebar=sidebar;self.disk.settings.online_suggestions=online_suggestions;self.set_motion(reduce_motion);self.resize();},
             Command::CloseOthers{id}=>{if self.index(id).is_some(){let ids:Vec<_>=self.tabs.iter().filter(|t|t.id!=id&&!t.data.pinned&&!self.detached.contains_key(&t.id)).map(|t|t.id).collect();self.select(id);for other in ids{self.close(other);}}},
         }
         self.save();self.sync();
@@ -1572,7 +1631,7 @@ mod close_new_tab_tests{
         t.data.pinned=true;assert!(!disposable_new_tab(&t,false,false));t.data.pinned=false;
         t.loading=true;assert!(!disposable_new_tab(&t,false,false));t.loading=false;
         t.downloads.set(1);assert!(!disposable_new_tab(&t,false,false));t.downloads.set(0);
-        for url in [SETTINGS_URL,SETUP_URL,"https://www.youtube.com/watch?v=example","https://example.com/"]{
+        for url in [SETTINGS_URL,SETUP_URL,MODS_URL,"https://www.youtube.com/watch?v=example","https://example.com/"]{
             t.data.url=url.into();assert!(!disposable_new_tab(&t,false,false));
         }
         t.data.url=HOME.into();t.data.group=Some(TabGroup{id:uuid::Uuid::new_v4().to_string(),name:"Work".into(),colour:"blue".into(),collapsed:true});
@@ -1623,3 +1682,27 @@ mod cad_tests {
 }
 
 
+
+
+#[cfg(test)]
+mod velmods_tests {
+    use super::*;
+    #[test] fn legacy_settings_and_local_route() {
+        let legacy:Settings=serde_json::from_str(r#"{"accent":"purple","easy":{"appearance":"light"}}"#).unwrap();
+        assert!(legacy.easy.home_mods);assert!(legacy.mods.active.is_none());assert!(!legacy.mods.sound);
+        assert!(internal(MODS_URL));assert!(!allowed(MODS_URL));assert_eq!(base_panel(MODS_URL),"mods");
+    }
+    #[test] fn validated_colour_and_pack_lifecycle(){
+        let mut s=Settings::default();
+        assert!(valid_accent("#a1B2cf"));assert!(!valid_accent("#fff"));assert!(!valid_accent("url(x)"));assert!(!valid_accent("💚"));
+        s.set_accent("#107Fca");assert_eq!(&s.accent,"#107fca");
+        s.activate_mod("unknown");assert!(s.mods.installed.is_empty());
+        s.activate_mod("aurora-drift");assert_eq!(&s.accent,"#23d5a1");
+        s.activate_mod("ion-bloom");assert_eq!(s.mods.installed.len(),2);
+        s.deactivate_mod();assert_eq!(&s.accent,"#107fca");assert_eq!(s.mods.installed.len(),2);
+        s.activate_mod("ion-bloom");s.set_accent("#ffcc00");s.remove_mod("ion-bloom");
+        assert_eq!(&s.accent,"#ffcc00");assert!(s.mods.active.is_none());
+        s.activate_mod("aurora-drift");let mut saved:Settings=serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        saved.normalize_appearance();assert_eq!(saved.mods.active.as_deref(),Some("aurora-drift"));saved.remove_mod("aurora-drift");assert_eq!(saved.accent,"#ffcc00");
+    }
+}
