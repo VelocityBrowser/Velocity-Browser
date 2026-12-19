@@ -33,18 +33,18 @@ console.log('BeanCat UI and login focus checks passed.');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
-const code=html.slice(html.indexOf('const settingSections='),html.indexOf('function perf(){'));
+const code=html.slice(html.indexOf('// VelMods ships'),html.indexOf('let draggingTab=null;'))+html.slice(html.indexOf('const settingSections='),html.indexOf('function perf(){'));
 class Node{
- constructor(tag,cls='',text=''){this.tagName=tag.toUpperCase();this.cls=cls;this.children=[];this.textContent=text;this.dataset={};this.value='';this.classList={add:()=>{}};}
+ constructor(tag,cls='',text=''){this.tagName=tag.toUpperCase();this.cls=cls;this.children=[];this.textContent=text;this.dataset={};this.value='';this.classList={add:()=>{}};this.style={setProperty(){}};}
  append(...nodes){this.children.push(...nodes);} replaceChildren(){this.children=[];}
- setAttribute(){} focus(){} scrollIntoView(){this.scrolled=true;}
+ setAttribute(){} setCustomValidity(){} focus(){} scrollIntoView(){this.scrolled=true;}
  querySelectorAll(q){const selectors=q.split(',');const found=[];for(const c of this.children){if(selectors.some(s=>s==='[data-setting-search]'?c.dataset.settingSearch!==undefined:s.startsWith('.')?c.cls.split(' ').includes(s.slice(1)):c.tagName.toLowerCase()===s))found.push(c);found.push(...c.querySelectorAll(q));}return found;}
  querySelector(q){return this.querySelectorAll(q)[0]||null;}click(){this.onclick?.();}
 }
 const el=(...args)=>new Node(...args),btn=(t,fn,c)=>{const n=el('button',c,t);n.onclick=fn;return n;};
 const page=(t,d)=>{const p=el('div','page');p.append(el('h1','',t),el('p','',d));return [p];};
 const surface=el('div'),commands=[],S={settings:{easy:{},control:{},accent:'red'},logins:[{site:'private.example',username:'private-user'}],default_browser:'default'};
-const ctx={el,btn,page,S,$:()=>surface,normalGlowSize:()=>70,send:(...args)=>commands.push(args),dialManager:()=>el('div','dial-manager'),transferPanel:()=>el('div','transfer-box'),updateDetails:p=>p.append(el('div','setting'),el('div','update-actions')),settingQuery:'',settingSection:'appearance'};
+const ctx={icons:{},el,btn,page,S,$:()=>surface,normalGlowSize:()=>70,send:(...args)=>commands.push(args),dialManager:()=>el('div','dial-manager'),transferPanel:()=>el('div','transfer-box'),updateDetails:p=>p.append(el('div','setting'),el('div','update-actions')),settingQuery:'',settingSection:'appearance'};
 vm.createContext(ctx);vm.runInContext(code+'\nthis.root=settings();',ctx);
 const root=ctx.root,search=root.querySelector('.settings-search'),main=root.querySelector('.settings-content');
 const query=q=>{search.value=q;search.oninput();return main.querySelectorAll('.settings-result');};
@@ -89,3 +89,6 @@ const code=html.slice(html.indexOf('function installWindowFrame(){'),html.indexO
 new Function("class N{constructor(){this.listeners={};this.attrs={};const c=new Set();this.classList={toggle:(k,v)=>v?c.add(k):c.delete(k),contains:k=>c.has(k)};this.dataset={};}addEventListener(k,f){this.listeners[k]=f;}setAttribute(k,v){this.attrs[k]=v;}}\nconst nodes=Object.fromEntries(['window-min','window-max','window-close','window-drag','window-brand-drag'].map(x=>[x,new N()]));const grips=['n','ne','e','se','s','sw','w','nw'].map(edge=>{const n=new N();n.dataset.edge=edge;return n;});const $=x=>nodes[x],document=new N(),window=new N();document.documentElement=new N();document.querySelectorAll=()=>grips;const messages=[],send=(cmd,args)=>messages.push({cmd,...args});const check=(v,m)=>{if(!v)throw Error(m);};"+code+"installWindowFrame();window.velocityWindowFrame({custom:true,maximized:false,fullscreen:false});check(document.documentElement.classList.contains('custom-frame'),'custom frame enabled');nodes['window-min'].onclick();check(messages.at(-1).cmd==='window_minimize','minimise');nodes['window-max'].onclick();check(messages.at(-1).cmd==='window_maximize','maximise');nodes['window-close'].onclick();check(messages.at(-1).cmd==='window_close','close');window.velocityWindowFrame({custom:true,maximized:true,fullscreen:false});check(nodes['window-max'].title==='Restore window','restore icon');let n=messages.length;grips[2].listeners.pointerdown({button:0,preventDefault(){}});check(messages.length===n,'no resize maximized');window.velocityWindowFrame({custom:true,maximized:false,fullscreen:false});grips[3].listeners.pointerdown({button:0,preventDefault(){}});check(messages.at(-1).cmd==='window_resize'&&messages.at(-1).edge==='se','resize');nodes['window-drag'].listeners.pointerdown({button:0,screenX:10,screenY:10});document.listeners.pointermove({buttons:1,screenX:20,screenY:10});check(messages.at(-1).cmd==='window_drag','drag');nodes['window-drag'].listeners.dblclick({button:0});check(messages.at(-1).cmd==='window_maximize','double click');window.velocityWindowFrame({custom:false,maximized:false,fullscreen:false});check(!document.documentElement.classList.contains('custom-frame'),'native fallback');")();
 console.log('Custom window frame checks passed.');
 }
+
+// Run the new appearance and VelMods checks in the existing Windows CI suite.
+require('./velmods.test.cjs');
