@@ -18,6 +18,8 @@ pub struct LocalMod {
     pub note:String,
     pub tag:String,
     pub tone:u16,
+    #[serde(default,skip_serializing_if="Option::is_none")]
+    pub remote:Option<crate::public_mods::RemoteMedia>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -45,10 +47,10 @@ fn regular_len(path:&Path,max:u64)->Option<u64>{
     let m=fs::symlink_metadata(path).ok()?;
     (m.file_type().is_file()&&m.len()>=12&&m.len()<=max).then_some(m.len())
 }
-fn mp4(path:&Path)->bool{
+pub(crate) fn mp4(path:&Path)->bool{
     let mut head=[0u8;12];regular_len(path,MAX_VIDEO).is_some()&&fs::File::open(path).and_then(|mut f|f.read_exact(&mut head)).is_ok()&&&head[4..8]==b"ftyp"
 }
-fn poster(path:&Path)->bool{
+pub(crate) fn poster(path:&Path)->bool{
     let mut head=[0u8;12];regular_len(path,MAX_POSTER).is_some()&&fs::File::open(path).and_then(|mut f|f.read_exact(&mut head)).is_ok()&&&head[..4]==b"RIFF"&&&head[8..12]==b"WEBP"
 }
 pub fn available(dir:&Path,id:&str)->bool{
@@ -100,7 +102,7 @@ pub fn import(dir:&Path,file:&Path,existing_ids:&[String],room:usize)->Result<Ve
             let reader=image::ImageReader::open(&image).map_err(|e|e.to_string())?.with_guessed_format().map_err(|e|e.to_string())?;
             let (w,h)=reader.into_dimensions().map_err(|e|e.to_string())?;
             if w==0||h==0||w>1920||h>1920{return Err("Wallpaper cover dimensions are invalid.".into());}
-            entries.push(LocalMod{id,source_id:spec.id,name:spec.name,accent:spec.accent.to_ascii_lowercase(),note:spec.note,tag:spec.tag,tone:spec.tone});
+            entries.push(LocalMod{id,source_id:spec.id,name:spec.name,accent:spec.accent.to_ascii_lowercase(),note:spec.note,tag:spec.tag,tone:spec.tone,remote:None});
         }
         for p in &entries {
             let target=root.join(&p.id);

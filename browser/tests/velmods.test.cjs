@@ -55,7 +55,7 @@ assert.match(action.slice(accentHandler,accentHandler+160),/self\.save\(\);self\
 }
 const empty=run('modsPage()'),emptyGrid=empty.children.at(-1).children.at(-1);
 assert.equal(emptyGrid.children.length,1);assert.match(emptyGrid.children[0].children[0].textContent,/library is empty/);
-emptyGrid.children[0].children.at(-1).click();assert.deepEqual(sent.at(-1),{cmd:'mod_import'});
+emptyGrid.children[0].children.at(-1).click();assert.deepEqual(sent.at(-1),{cmd:'mod_refresh'});
 const ids=['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','cccccccc-cccc-4ccc-8ccc-cccccccccccc'];
 S.settings.mods.catalogue=[
  {id:ids[0],source_id:'racing-test',name:'Racing Test',accent:'#fa385c',note:'Fast city',tag:'Gaming',tone:330},
