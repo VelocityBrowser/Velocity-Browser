@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       submission_identity:
-        description: Use the exact configured Partner Center identity (no automatic submission)
+        description: Use the reserved Velocity Browser Partner Center identity (no automatic submission)
         type: boolean
         default: false
 permissions:
@@ -33,11 +33,11 @@ jobs:
       - name: Build and validate unsigned MSIX
         shell: pwsh
         env:
-          VELOCITY_STORE_PACKAGE_NAME: ${{ vars.VELOCITY_STORE_PACKAGE_NAME }}
-          VELOCITY_STORE_PUBLISHER: ${{ vars.VELOCITY_STORE_PUBLISHER }}
-          VELOCITY_STORE_DISPLAY_NAME: ${{ vars.VELOCITY_STORE_DISPLAY_NAME }}
-          VELOCITY_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.VELOCITY_STORE_PUBLISHER_DISPLAY_NAME }}
-          SUBMISSION_IDENTITY: ${{ inputs.submission_identity || vars.VELOCITY_STORE_BUILD_SUBMISSION == 'true' }}
+          VELOCITY_STORE_PACKAGE_NAME: 'VelocityBrowser.VelocityBrowser'
+          VELOCITY_STORE_PUBLISHER: 'CN=4A5FE889-89AA-4D03-82FB-A99B3A4DAF8C'
+          VELOCITY_STORE_DISPLAY_NAME: 'Velocity Browser'
+          VELOCITY_STORE_PUBLISHER_DISPLAY_NAME: 'Velocity Browser'
+          SUBMISSION_IDENTITY: ${{ github.event_name == 'push' || inputs.submission_identity }}
         run: |
           if ($env:SUBMISSION_IDENTITY -eq 'true') {
             ./store-package/BUILD-MSIX.ps1
@@ -46,6 +46,6 @@ jobs:
           }
       - uses: actions/upload-artifact@v4
         with:
-          name: Velocity-Unsigned-MSIX-For-Validation-Or-Submission
+          name: Velocity-Microsoft-Store-MSIX
           path: browser/dist-store/*.msix
           if-no-files-found: error
