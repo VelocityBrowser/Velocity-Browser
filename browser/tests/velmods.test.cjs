@@ -92,8 +92,19 @@ const scene=new Node('div');ctx.scene=scene;assert(run('applyModWallpaper(scene)
 assert.equal(scene.style.backgroundImage,'url("/mods-media/'+ids[1]+'/poster.webp")');
 assert.equal(run('wallpaperVideo.src'),'/mods-media/'+ids[1]+'/video.mp4');assert.equal(scene.style['--mod-dim'],'0');
 run('syncWallpaperPlayback()');assert(!run('wallpaperVideo.paused'));
+// Native foreground is authoritative, even when the child WebView reports hidden.
+ctx.document.hidden=false;
 run('wallpaperWindowFocused=false;syncWallpaperPlayback()');assert(run('wallpaperVideo.paused'));
-run('wallpaperPlayRequest=null;wallpaperWindowFocused=true;syncWallpaperPlayback()');assert(!run('wallpaperVideo.paused'));
+ctx.document.hidden=true;
+run('wallpaperWindowFocused=true;syncWallpaperPlayback()');assert(!run('wallpaperVideo.paused'));
+run('wallpaperWindowFocused=null;syncWallpaperPlayback()');assert(run('wallpaperVideo.paused'));
+ctx.document.hidden=false;
+run('wallpaperWindowFocused=true;syncWallpaperPlayback()');assert(!run('wallpaperVideo.paused'));
+assert(rust.includes('GetForegroundWindow()'));
+assert(rust.includes('GetAncestor(foreground, GA_ROOT)'));
+assert(rust.includes('Event::WallpaperFocusPoll=>self.sync_wallpaper_focus()'));
+assert(rust.includes('"wallpaper_window_active":self.wallpaper_is_active()'));
+assert(!rust.includes('velocityWallpaperFocus(false)'));
 ctx.firstVideo=scene.children[0];const again=new Node('div');ctx.recreated=again;
 S.settings.easy.wallpaper_dim=50;S.settings.easy.wallpaper_fit='contain';assert(run('applyModWallpaper(recreated)'));assert(run('wallpaperVideo===firstVideo'));assert.equal(again.style['--mod-dim'],'0.5');assert.equal(again.children[0].style.objectFit,'contain');
 S.settings.mods.live=false;assert(run('applyModWallpaper(scene)'));assert(run('wallpaperVideo===null'));assert.equal(scene.style.backgroundImage,'url("/mods-media/'+ids[1]+'/poster.webp")');S.settings.mods.live=true;S.settings.mods.wallpaper=false;assert(!run('applyModWallpaper(scene)'));assert(run('wallpaperVideo===null'));assert(ctx.firstVideo.paused);assert(ctx.firstVideo.loaded);assert.equal(ctx.firstVideo.src,'');
