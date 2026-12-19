@@ -178,7 +178,7 @@ pub fn response<T>(dir:&Path,request:&Request<T>)->Response<Cow<'static,[u8]>>{
         let dir=std::env::temp_dir().join(format!("velocity-pack-test-{}",uuid::Uuid::new_v4()));fs::create_dir_all(&dir).unwrap();
         let pack=dir.join("test.velmods");let mut zip=zip::ZipWriter::new(fs::File::create(&pack).unwrap());
         let options=zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
-        zip.start_file("manifest.json",options).unwrap();zip.write_all(br#"{"version":1,"packs":[{"id":"test","name":"Local test","accent":"#abcdef","note":"Test media","tag":"Nature","tone":330}]}"#).unwrap();
+        zip.start_file("manifest.json",options).unwrap();zip.write_all(br##"{"version":1,"packs":[{"id":"test","name":"Local test","accent":"#abcdef","note":"Test media","tag":"Nature","tone":330}]}"##).unwrap();
         zip.start_file("test.mp4",options).unwrap();zip.write_all(b"\0\0\0\x10ftypisomdata").unwrap();
         let mut poster=Cursor::new(Vec::new());
         image::DynamicImage::new_rgb8(2,2).write_to(&mut poster,image::ImageFormat::WebP).unwrap();

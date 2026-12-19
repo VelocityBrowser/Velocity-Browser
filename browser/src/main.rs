@@ -1705,7 +1705,7 @@ mod velmods_tests {
     use super::*;
     fn pack(id:&str,colour:&str)->local_mods::LocalMod{local_mods::LocalMod{id:id.into(),source_id:"test-wallpaper".into(),name:"Test wallpaper".into(),accent:colour.into(),note:"Local test".into(),tag:"Nature".into(),tone:330}}
     #[test] fn legacy_settings_and_local_route() {
-        let mut legacy:Settings=serde_json::from_str(r#"{"accent":"#ff385c","easy":{"appearance":"light"},"mods":{"installed":["blockhaven"],"active":"blockhaven","base_accent":"purple","wallpaper":false}}"#).unwrap();
+        let mut legacy:Settings=serde_json::from_str(r##"{"accent":"#ff385c","easy":{"appearance":"light"},"mods":{"installed":["blockhaven"],"active":"blockhaven","base_accent":"purple","wallpaper":false}}"##).unwrap();
         legacy.normalize_appearance();assert_eq!(legacy.accent,"purple");assert!(legacy.easy.home_mods);assert!(legacy.mods.installed.is_empty());assert!(legacy.mods.active.is_none());assert!(!legacy.mods.sound);
         assert!(internal(MODS_URL));assert!(!allowed(MODS_URL));assert_eq!(base_panel(MODS_URL),"mods");
     }
