@@ -107,11 +107,28 @@ fn valid_accent(value:&str)->bool {
     matches!(value,"red"|"blue"|"purple"|"green") ||
         (value.len()==7 && value.starts_with('#') && value.as_bytes()[1..].iter().all(|b|b.is_ascii_hexdigit()))
 }
+fn mod_art(path:&str)->Option<&'static [u8]> {
+    match path {
+        "/mods-art/blockhaven.webp"=>Some(include_bytes!("../assets/velmods/blockhaven.webp")),
+        "/mods-art/night-run.webp"=>Some(include_bytes!("../assets/velmods/night-run.webp")),
+        "/mods-art/elderwild.webp"=>Some(include_bytes!("../assets/velmods/elderwild.webp")),
+        "/mods-art/pixel-district.webp"=>Some(include_bytes!("../assets/velmods/pixel-district.webp")),
+        "/mods-art/star-voyager.webp"=>Some(include_bytes!("../assets/velmods/star-voyager.webp")),
+        "/mods-art/garden-days.webp"=>Some(include_bytes!("../assets/velmods/garden-days.webp")),
+        "/mods-art/abyssal-reef.webp"=>Some(include_bytes!("../assets/velmods/abyssal-reef.webp")),
+        "/mods-art/frostbound.webp"=>Some(include_bytes!("../assets/velmods/frostbound.webp")),
+        _=>None
+    }
+}
 fn pack_accent(id:&str)->Option<&'static str> {
     match id {
         "crimson-shift"=>Some("#ff385c"),"midnight-circuit"=>Some("#45aaff"),
         "aurora-drift"=>Some("#23d5a1"),"ion-bloom"=>Some("#b58aff"),
-        "solar-flare"=>Some("#ffab46"),"glacier"=>Some("#8ad9ff"),_=>None
+        "solar-flare"=>Some("#ffab46"),"glacier"=>Some("#8ad9ff"),
+        "blockhaven"=>Some("#ed819d"),"night-run"=>Some("#fa385c"),
+        "elderwild"=>Some("#ffb648"),"pixel-district"=>Some("#ee48ec"),
+        "star-voyager"=>Some("#8e9bff"),"garden-days"=>Some("#84c98c"),
+        "abyssal-reef"=>Some("#27c9cf"),"frostbound"=>Some("#ffa36c"),_=>None
     }
 }
 impl Settings {
@@ -1014,6 +1031,8 @@ impl App {
             Command::ExtensionOpen{id,options,anchor}=>{self.open_extension(id,*options,*anchor);return;},
             Command::ExtensionClose=>{self.close_extension_popup();return;},
             Command::ExtensionManager=>{self.open_extension_menu();return;},
+            // Accent updates must not dismantle the open colour picker / Easy Setup overlay.
+            Command::AccentColour{colour}=>{self.disk.settings.set_accent(colour);self.save();self.sync();return;},
             Command::EasySetup { easy, accent, sidebar, online_suggestions, reduce_motion, control } => { self.disk.settings.easy=easy.clone(); self.disk.settings.easy.wallpaper_dim=self.disk.settings.easy.wallpaper_dim.min(90); if !["cover","contain","stretch"].contains(&self.disk.settings.easy.wallpaper_fit.as_str()){self.disk.settings.easy.wallpaper_fit="cover".into();} self.disk.settings.set_accent(accent); self.disk.settings.sidebar=*sidebar;self.disk.settings.online_suggestions=*online_suggestions;self.disk.settings.control=control.clone();self.disk.settings.control.normalize();self.filter.configure(&self.disk.settings.control);self.set_motion(*reduce_motion);self.apply_policy();self.resize();self.save();self.sync();return; },
             Command::Suggest { id, query } => {
                 if self.disk.settings.online_suggestions && self.disk.settings.search == "google" && suggestion_query(query) { let _ = self.suggest_tx.send((*id, query.clone())); }
@@ -1184,7 +1203,7 @@ impl App {
             Command::ModDeactivate=>{if self.panel=="mods"{self.disk.settings.deactivate_mod();}},
             Command::ModRemove{id}=>{if self.panel=="mods"{self.disk.settings.remove_mod(&id);}},
             Command::ModOptions{wallpaper,sound}=>{if self.panel=="mods"{self.disk.settings.mods.wallpaper=wallpaper;self.disk.settings.mods.sound=sound;}},
-            Command::AccentColour{colour}=>{self.disk.settings.set_accent(&colour);},
+            Command::AccentColour{..}=>{},
             Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
             Command::MathFill{..}|Command::MathAi{..}|Command::MathScan{..}|Command::ReaderSelection|Command::DownloadAction{..}|Command::SidebarToggle=>{},
@@ -1252,6 +1271,12 @@ impl ApplicationHandler<Event> for App {
         let result=WebViewBuilder::new_with_web_context(&mut self.chrome_context)
             .with_custom_protocol("velocityui".into(), move |_, request| {
                 if request.uri().path()=="/media/beancat.mp4"{return bean_cat::response(&request);}
+                if request.method()==wry::http::Method::GET {
+                    if let Some(bytes)=mod_art(request.uri().path()) {
+                        return wry::http::Response::builder().status(200).header("Content-Type","image/webp").header("X-Content-Type-Options","nosniff").header("Cache-Control","private, max-age=86400").body(Cow::Borrowed(bytes)).expect("VelMods artwork response");
+                    }
+                }
+
                 if request.method()==wry::http::Method::GET && request.uri().path().starts_with("/artwork/") {
                     if let Some(bytes)=artwork::read(&log_protocol,request.uri().path()){
                         return wry::http::Response::builder().status(200).header("Content-Type",if request.uri().path().ends_with(".gif"){"image/gif"}else{"image/png"}).header("X-Content-Type-Options","nosniff").header("Cache-Control","private, max-age=86400").body(Cow::Owned(bytes)).expect("artwork response");
@@ -1691,6 +1716,12 @@ mod velmods_tests {
         let legacy:Settings=serde_json::from_str(r#"{"accent":"purple","easy":{"appearance":"light"}}"#).unwrap();
         assert!(legacy.easy.home_mods);assert!(legacy.mods.active.is_none());assert!(!legacy.mods.sound);
         assert!(internal(MODS_URL));assert!(!allowed(MODS_URL));assert_eq!(base_panel(MODS_URL),"mods");
+        for name in ["blockhaven","night-run","elderwild","pixel-district","star-voyager","garden-days","abyssal-reef","frostbound"] {
+            assert!(pack_accent(name).is_some());
+            let bytes=mod_art(&format!("/mods-art/{name}.webp")).unwrap();
+            assert!(bytes.starts_with(b"RIFF"));assert_eq!(&bytes[8..12],b"WEBP");
+        }
+        assert!(mod_art("/mods-art/../state.json").is_none());
     }
     #[test] fn validated_colour_and_pack_lifecycle(){
         let mut s=Settings::default();
