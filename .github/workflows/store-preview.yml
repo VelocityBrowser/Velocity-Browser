@@ -1,0 +1,51 @@
+name: Velocity Microsoft Store packaging (no publication)
+on:
+  push:
+    branches: [preview/microsoft-store]
+  workflow_dispatch:
+    inputs:
+      submission_identity:
+        description: Use the reserved Velocity Browser Partner Center identity (no automatic submission)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: browser
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: browser -> target
+          prefix-key: velocity-windows-v1
+          shared-key: x64-release
+          cache-bin: false
+          cache-on-failure: false
+      - name: Build and validate unsigned MSIX
+        shell: pwsh
+        env:
+          VELOCITY_STORE_PACKAGE_NAME: 'VelocityBrowser.VelocityBrowser'
+          VELOCITY_STORE_PUBLISHER: 'CN=4A5FE889-89AA-4D03-82FB-A99B3A4DAF8C'
+          VELOCITY_STORE_DISPLAY_NAME: 'Velocity Browser'
+          VELOCITY_STORE_PUBLISHER_DISPLAY_NAME: 'Velocity Browser'
+          SUBMISSION_IDENTITY: ${{ github.event_name == 'push' || inputs.submission_identity }}
+        run: |
+          if ($env:SUBMISSION_IDENTITY -eq 'true') {
+            ./store-package/BUILD-MSIX.ps1
+          } else {
+            ./store-package/BUILD-MSIX.ps1 -ValidationOnly
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Velocity-Microsoft-Store-MSIX
+          path: browser/dist-store/*.msix
+          if-no-files-found: error
