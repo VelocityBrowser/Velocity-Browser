@@ -1,0 +1,51 @@
+name: Velocity Microsoft Store packaging (no publication)
+on:
+  push:
+    branches: [preview/microsoft-store]
+  workflow_dispatch:
+    inputs:
+      submission_identity:
+        description: Use the exact configured Partner Center identity (no automatic submission)
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  package:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: browser
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: browser -> target
+          prefix-key: velocity-windows-v1
+          shared-key: x64-release
+          cache-bin: false
+          cache-on-failure: false
+      - name: Build and validate unsigned MSIX
+        shell: pwsh
+        env:
+          VELOCITY_STORE_PACKAGE_NAME: ${{ vars.VELOCITY_STORE_PACKAGE_NAME }}
+          VELOCITY_STORE_PUBLISHER: ${{ vars.VELOCITY_STORE_PUBLISHER }}
+          VELOCITY_STORE_DISPLAY_NAME: ${{ vars.VELOCITY_STORE_DISPLAY_NAME }}
+          VELOCITY_STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.VELOCITY_STORE_PUBLISHER_DISPLAY_NAME }}
+          SUBMISSION_IDENTITY: ${{ inputs.submission_identity || vars.VELOCITY_STORE_BUILD_SUBMISSION == 'true' }}
+        run: |
+          if ($env:SUBMISSION_IDENTITY -eq 'true') {
+            ./store-package/BUILD-MSIX.ps1
+          } else {
+            ./store-package/BUILD-MSIX.ps1 -ValidationOnly
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Velocity-Unsigned-MSIX-For-Validation-Or-Submission
+          path: browser/dist-store/*.msix
+          if-no-files-found: error

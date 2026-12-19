@@ -45,6 +45,8 @@ strip = true
 # The prototype is intentionally excluded from official release builds.
 [features]
 native-shell-prototype = []
+# Store packages must use Store delivery rather than the standalone updater.
+microsoft-store = []
 
 [[example]]
 name = "native_shell"
