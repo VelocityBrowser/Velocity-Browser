@@ -2,6 +2,25 @@
   "version": 1,
   "packs": [
     {
+      "id": "c7dda993-7ada-43eb-8bca-85105d885205",
+      "source_id": "bikini-high-c7dda993",
+      "name": "Bikini High",
+      "tag": "Cartoons",
+      "note": "SpongeBob and Patrick getting high by a glowing campfire.",
+      "accent": "#7f5aed",
+      "tone": 330,
+      "remote": {
+        "video_sha256": "62355f0407d1cad1d2127da0ccbbcdac628a050333d6af72342a4dd37206e69d",
+        "poster_sha256": "204006877b610fa6b805d8a3ce298ab0461948f75b73a1b93d59db4c5a1bf44f",
+        "video_bytes": 10128922,
+        "poster_bytes": 111618,
+        "video_parts": [
+          7500000,
+          2628922
+        ]
+      }
+    },
+    {
       "id": "88db2e0b-8532-52c8-9071-557450444744",
       "name": "Sakura Shrine",
       "accent": "#d889ab",
