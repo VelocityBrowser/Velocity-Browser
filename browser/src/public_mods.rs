@@ -13,11 +13,13 @@ const MAX_COVER:u64=2*1024*1024;
 #[serde(deny_unknown_fields)]
 pub struct RemoteMedia {
     pub video_sha256:String,pub poster_sha256:String,pub video_bytes:u64,pub poster_bytes:u64,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub video_parts:Vec<u64>,
 }
 fn hash_ok(s:&str)->bool{s.len()==64&&s.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b))}
 impl RemoteMedia {
     pub fn valid(&self)->bool{
-        hash_ok(&self.video_sha256)&&hash_ok(&self.poster_sha256)&&(12..=MAX_VIDEO).contains(&self.video_bytes)&&(12..=MAX_COVER).contains(&self.poster_bytes)
+        hash_ok(&self.video_sha256)&&hash_ok(&self.poster_sha256)&&(12..=MAX_VIDEO).contains(&self.video_bytes)&&(12..=MAX_COVER).contains(&self.poster_bytes)&&
+        (self.video_parts.is_empty()||(self.video_parts.len()<=16&&self.video_parts.iter().all(|n|(1..=10_000_000).contains(n))&&self.video_parts.iter().sum::<u64>()==self.video_bytes))
     }
 }
 #[derive(Deserialize)]
@@ -53,10 +55,15 @@ fn fetch_file(a:&ureq::Agent,dir:&Path,m:&LocalMod,video:bool)->Result<(),String
     let url=format!("{BASE}/media/{}/{name}",m.id);
     let stage=folder.join(format!(".download-{}",uuid::Uuid::new_v4()));
     let result=(||->Result<(),String>{
-        let mut response=a.get(&url).header("User-Agent","Velocity-VelMods").call().map_err(|e|format!("Download failed: {e}"))?;
-        let mut reader=response.body_mut().with_config().limit(n+1).reader();
         let mut file=fs::OpenOptions::new().write(true).create_new(true).open(&stage).map_err(|e|e.to_string())?;
-        let size=std::io::copy(&mut reader,&mut file).map_err(|e|e.to_string())?;
+        let parts=if video&&!remote.video_parts.is_empty(){remote.video_parts.iter().enumerate().map(|(i,n)|(format!("{BASE}/media/{}/video.{i:03}",m.id),*n)).collect::<Vec<_>>()}else{vec![(url,n)]};
+        let mut size=0u64;
+        for (url,expected) in parts{
+            let mut response=a.get(&url).header("User-Agent","Velocity-VelMods").call().map_err(|e|format!("Download failed: {e}"))?;
+            let bytes=response.body_mut().with_config().limit(expected+1).read_to_vec().map_err(|e|e.to_string())?;
+            if bytes.len() as u64!=expected{return Err("Unexpected download size.".into());}
+            file.write_all(&bytes).map_err(|e|e.to_string())?;size+=expected;
+        }
         file.flush().map_err(|e|e.to_string())?;drop(file);
         if size!=n||!matches(&stage,n,sha){return Err("Download checksum mismatch.".into());}
         // The catalogue is data only; don't decode unbounded cover images.
