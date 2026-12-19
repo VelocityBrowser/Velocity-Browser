@@ -5,7 +5,7 @@ const $=id=>document.getElementById(id);
 const send=(cmd,fields={})=>window.ipc.postMessage(JSON.stringify({cmd,...fields}));
 for(const id of ['back','forward','reload','return'])$(id).onclick=()=>send(id);
 $('nav').onsubmit=e=>{e.preventDefault();send('navigate',{text:$('address').value});$('address').blur()};
-window.velocityDetached=state=>{document.documentElement.dataset.logoTheme=state.accent||'red';document.documentElement.style.setProperty('--accent',({red:'#ff385c',purple:'#a879ff',blue:'#399bff',green:'#23c989'})[state.accent]||'#ff385c');if(document.activeElement!==$('address'))$('address').value=state.url;$('back').disabled=!state.back;$('forward').disabled=!state.forward;};
+window.velocityDetached=state=>{document.documentElement.dataset.logoTheme=state.accent||'red';document.documentElement.style.setProperty('--accent',(/^#[0-9a-f]{6}$/i.test(state.accent)?state.accent:({red:'#ff385c',purple:'#a879ff',blue:'#399bff',green:'#23c989'})[state.accent]||'#ff385c'));if(document.activeElement!==$('address'))$('address').value=state.url;$('back').disabled=!state.back;$('forward').disabled=!state.forward;};
 window.velocityDetachedFocus=()=>$('address').focus();
 $('address').onfocus=()=>$('address').select();
 window.addEventListener('DOMContentLoaded',()=>send('ready'));
