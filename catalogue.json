@@ -1,0 +1,124 @@
+{
+  "version": 1,
+  "packs": [
+    {
+      "id": "88db2e0b-8532-52c8-9071-557450444744",
+      "name": "Sakura Shrine",
+      "accent": "#d889ab",
+      "note": "Cherry blossoms and a quiet lantern-lit courtyard.",
+      "tag": "Nature",
+      "tone": 330,
+      "source_id": "sakura-shrine",
+      "remote": {
+        "video_bytes": 2745380,
+        "video_sha256": "83701b2f5d338eab9b10a1c828ad254089310bc80a0f53ce73d9ead6505ff8b4",
+        "poster_bytes": 121206,
+        "poster_sha256": "5f6d59a5ce5e04c640125bbbb66380be997a52ff1df9728fe640b17b48a91cd4"
+      }
+    },
+    {
+      "id": "50b6c5c5-06b5-505d-a93e-aef1ac6a75be",
+      "name": "Sakura Branch",
+      "accent": "#e9b1c6",
+      "note": "Soft pink blossoms and a cinematic shallow-depth-of-field loop.",
+      "tag": "Nature",
+      "tone": 392,
+      "source_id": "sakura-branch",
+      "remote": {
+        "video_bytes": 4245148,
+        "video_sha256": "393338f9815d9b4337d0c0c303e9c1452db90143b786f239e52b29572e1d4b6e",
+        "poster_bytes": 86144,
+        "poster_sha256": "cbec89409dbd9c0e701eb09504b597ddf7bc3d2c77092f7346fcec5343ea51e2"
+      }
+    },
+    {
+      "id": "f06960b9-514f-51ca-8d5b-f1857621005c",
+      "name": "Alpine Bloom",
+      "accent": "#7bb0fd",
+      "note": "Snow-capped mountains, bright wildflowers and drifting clouds.",
+      "tag": "Nature",
+      "tone": 440,
+      "source_id": "alpine-bloom",
+      "remote": {
+        "video_bytes": 7559782,
+        "video_sha256": "721ab4bf578a544138b9cf4c2bb44955ae77ef2a6f8f0b8840c60bc69ca65dfa",
+        "poster_bytes": 248704,
+        "poster_sha256": "b5e5631ad4bb67ee7c0f4eaa34091c8d0053be1050ad603cacd6adb0ceff1775"
+      }
+    },
+    {
+      "id": "aa590358-c535-59cc-ac65-37bf74339f39",
+      "name": "Skyline R33 • Block World",
+      "accent": "#ef9ac5",
+      "note": "A pink Nissan Skyline R33 in a block-built cherry blossom landscape.",
+      "tag": "Gaming",
+      "tone": 262,
+      "source_id": "skyline-r33",
+      "remote": {
+        "video_bytes": 50542960,
+        "video_sha256": "75aa4fa90ee63cd6166b9d0738ee8cb5f4ca6b9ed9462f34d024827bd0a6cb1f",
+        "poster_bytes": 263182,
+        "poster_sha256": "d994f9af242ed32d117be730dc4da9c9aae5538c75723cdd84778a0451935676",
+        "video_parts": [
+          7500000,
+          7500000,
+          7500000,
+          7500000,
+          7500000,
+          7500000,
+          5542960
+        ]
+      }
+    },
+    {
+      "id": "bdf91026-8b9e-5c91-9439-bb5a756ab9c8",
+      "name": "Doctor Doom",
+      "accent": "#83b955",
+      "note": "Green smoke and a mysterious armoured figure.",
+      "tag": "Gaming",
+      "tone": 220,
+      "source_id": "doctor-doom",
+      "remote": {
+        "video_bytes": 18531286,
+        "video_sha256": "6f249faf284ab2a547b216372f49da641e0d6a64753ec4f54ada59e375af1dc5",
+        "poster_bytes": 53464,
+        "poster_sha256": "4a8f67f9db1534f649164b020d2272ab3d4ece7167ae2965965af66a6435a5b2",
+        "video_parts": [
+          7500000,
+          7500000,
+          3531286
+        ]
+      }
+    },
+    {
+      "id": "2796f339-55e0-5301-a377-c869837c5764",
+      "name": "Black Hole",
+      "accent": "#dda67c",
+      "note": "A luminous accretion disc orbiting a black hole in deep space.",
+      "tag": "Sci-fi",
+      "tone": 294,
+      "source_id": "black-hole",
+      "remote": {
+        "video_bytes": 7877814,
+        "video_sha256": "d8edee05aecc8d1a52c9d455e567dc955901a3cd341568ad9b67bebdd2b29f38",
+        "poster_bytes": 50982,
+        "poster_sha256": "75a46e7ce95dad70254d5de5c150cd9339a984ef69aceb7a2060645cde05b9ea"
+      }
+    },
+    {
+      "id": "40c12bc2-375d-5095-99d9-df2fab95dd45",
+      "name": "Cherry Lake",
+      "accent": "#f0a7c4",
+      "note": "Cherry blossoms and a peaceful lakeside view.",
+      "tag": "Nature",
+      "tone": 349,
+      "source_id": "cherry-lake",
+      "remote": {
+        "video_bytes": 9580407,
+        "video_sha256": "2d2ccf34c1a2332e58861d74ee9c5d484bb18254b145fcba9baa94977fcc622f",
+        "poster_bytes": 73942,
+        "poster_sha256": "28c939972425f02390ca05b3ea3af4bb0c1e27751914b43a8102b236e27cc28f"
+      }
+    }
+  ]
+}

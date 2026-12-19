@@ -1,1 +1,0 @@
-{"manifest_version":3,"name":"Velocity Extension Test","version":"1.0.0","description":"Adds a visible badge to example.com to verify real extension execution.","content_scripts":[{"matches":["https://example.com/*"],"js":["content.js"]}]}
