@@ -2,9 +2,11 @@ const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('n
 const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
 const rust=fs.readFileSync(path.join(__dirname,'../src/main.rs'),'utf8');
 class Node {
- constructor(tag,cls='',text=''){this.tag=tag;this.children=[];this.textContent=text;this.attrs={};this.dataset={};this.value='';this.hidden=false;const c=new Set(cls.split(' '));this.classList={add:k=>c.add(k),contains:k=>c.has(k),toggle:(k,v)=>v?c.add(k):c.delete(k)};this.style={setProperty:(k,v)=>this.style[k]=v,removeProperty:k=>delete this.style[k]};}
- append(...nodes){this.children.push(...nodes);}
- replaceChildren(){this.children=[];}
+ constructor(tag,cls='',text=''){this.tag=tag;this.children=[];this.textContent=text;this.attrs={};this.dataset={};this.value='';this.hidden=false;this.isConnected=true;this.paused=true;const c=new Set(cls.split(' '));this.classList={add:k=>c.add(k),contains:k=>c.has(k),toggle:(k,v)=>v?c.add(k):c.delete(k)};this.style={setProperty:(k,v)=>this.style[k]=v,removeProperty:k=>delete this.style[k]};}
+ append(...nodes){for(const node of nodes){if(node.parent){node.parent.children=node.parent.children.filter(n=>n!==node);}node.parent=this;node.isConnected=true;this.children.push(node);}}
+ replaceChildren(){for(const node of this.children){node.parent=null;node.isConnected=false;}this.children=[];}
+ remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;this.isConnected=false;}
+ pause(){this.paused=true;} play(){this.paused=false;return Promise.resolve();} load(){this.loaded=true;} removeAttribute(k){delete this.attrs[k];if(k==='src')this.src='';}
  setAttribute(k,v){this.attrs[k]=v;}
  setCustomValidity(v){this.error=v;}
  reportValidity(){this.reported=true;}
@@ -13,9 +15,9 @@ class Node {
  scrollIntoView(){this.scrolled=true;}
  click(){this.onclick?.();}
 }
-const sent=[],root=new Node('html'),S={settings:{mods:{active:null,installed:[],wallpaper:true,sound:false}}};
+const sent=[],root=new Node('html'),S={settings:{mods:{catalogue:[],active:null,installed:[],wallpaper:true,sound:false}}};
 const el=(...args)=>new Node(...args),btn=(text,onclick,cls)=>Object.assign(el('button',cls,text),{onclick});
-const ctx=vm.createContext({icons:{},S,el,btn,document:{documentElement:root},page:()=>{const p=el('main'),h=el('header');p.append(h);return [p,h]},send:(cmd,p)=>sent.push({cmd,...p}),closeEasy(){},console,assert});
+const ctx=vm.createContext({icons:{},S,el,btn,document:{documentElement:root},page:()=>{const p=el('main'),h=el('header');p.append(h);return [p,h]},send:(cmd,p)=>sent.push({cmd,...p}),closeEasy(){},confirm:()=>true,console,assert});
 vm.runInContext(html.slice(html.indexOf('// VelMods ships'),html.indexOf('let draggingTab=null;')),ctx);
 const run=s=>vm.runInContext(s,ctx);
 for(const colour of ['#000000','#ffffff','#123456','#ff385c','#abcdee','#00ff00','#ff0000','#0000ff']){
@@ -51,33 +53,53 @@ assert.match(action.slice(accentHandler,accentHandler+160),/self\.save\(\);self\
  listeners.pointerdown({target:{closest:()=>null}});winListeners.blur();assert.equal(dismissals,0,'outside click / blur leave expanded wheel open');
  openWheel=false;listeners.pointerdown({target:{closest:()=>null}});assert.equal(dismissals,1,'outside dismissal works after collapse');
 }
-const packs=run('velmods');assert.equal(packs.length,14);
-for(const pack of packs){
- assert(rust.includes('"'+pack.id+'"=>Some("'+pack.accent+'")'));
- if(pack.image){const art=fs.readFileSync(path.join(__dirname,'../assets/velmods',pack.id+'.webp'));assert.equal(art.toString('ascii',0,4),'RIFF');assert.equal(art.toString('ascii',8,12),'WEBP');assert(rust.includes('/mods-art/'+pack.id+'.webp'));}
-}
+const empty=run('modsPage()'),emptyGrid=empty.children.at(-1).children.at(-1);
+assert.equal(emptyGrid.children.length,1);assert.match(emptyGrid.children[0].children[0].textContent,/library is empty/);
+emptyGrid.children[0].children.at(-1).click();assert.deepEqual(sent.at(-1),{cmd:'mod_import'});
+const ids=['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','cccccccc-cccc-4ccc-8ccc-cccccccccccc'];
+S.settings.mods.catalogue=[
+ {id:ids[0],source_id:'racing-test',name:'Racing Test',accent:'#fa385c',note:'Fast city',tag:'Gaming',tone:330},
+ {id:ids[1],source_id:'space-test',name:'Space Test',accent:'#4488ff',note:'Galaxy and stars',tag:'Sci-fi',tone:440},
+ {id:ids[2],source_id:'alpine-test',name:'Alpine Test',accent:'#48dd99',note:'Mountain flowers',tag:'Nature',tone:262}
+];
+assert.equal(run("modMedia('../state.json','video.mp4')"),'');
+assert.equal(run("modMedia('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','../../state.json')"),'');
+assert(!html.includes('/mods-art/'));assert(!rust.includes('assets/velmods/'));
 const hub=run('modsPage()'),[header,feature,prefs,detail,section]=hub.children,[heading,categories,grid]=section.children;
 const nav=header.children[0],tools=heading.children[1],search=tools.children[0].children[1],sort=tools.children[1];
-assert.equal(grid.children.length,14);assert(!feature.hidden);
-categories.children.find(n=>n.textContent==='Gaming').click();assert.equal(grid.children.length,8);assert(feature.hidden);
-categories.children.find(n=>n.textContent==='Racing').click();assert.equal(grid.children.length,3);
+assert.equal(grid.children.length,3);assert(!feature.hidden);
+categories.children.find(n=>n.textContent==='Gaming').click();assert.equal(grid.children.length,1);assert(feature.hidden);
 categories.children.find(n=>n.textContent==='All').click();
-search.value='space galaxy';search.oninput();assert.equal(grid.children.length,1);assert(grid.children[0].children[0].attrs['aria-label'].includes('Star Voyager'));
+search.value='space galaxy';search.oninput();assert.equal(grid.children.length,1);assert(grid.children[0].children[0].attrs['aria-label'].includes('Space Test'));
 search.value='';search.oninput();
-sort.value='az';sort.onchange();assert.equal(grid.children[0].children[0].attrs['aria-label'],'View Abyssal Reef');
-grid.children[0].children[0].click();assert(!detail.hidden);assert(detail.scrolled);assert.equal(detail.children[1].children[1].textContent,'Abyssal Reef');
-detail.children[1].children.at(-1).children[0].click();assert.deepEqual(sent.at(-1),{cmd:'mod_activate',id:'abyssal-reef'});
-nav.children[1].click();assert.equal(grid.children.length,1);assert.match(grid.children[0].children[0].textContent,/No matching installed/);
-S.settings.mods={active:'glacier',installed:['glacier','blockhaven'],wallpaper:true,sound:false};
+sort.value='az';sort.onchange();assert.equal(grid.children[0].children[0].attrs['aria-label'],'View Alpine Test');
+grid.children[0].children[0].click();assert(!detail.hidden);assert(detail.scrolled);assert.equal(detail.children[1].children[1].textContent,'Alpine Test');
+detail.children[1].children.at(-1).children[0].click();assert.deepEqual(sent.at(-1),{cmd:'mod_activate',id:ids[2]});
+detail.children[1].children.at(-1).children[1].click();assert(run('storePreviewVideo !== null'));assert(!run('storePreviewVideo.paused'));
+nav.children[1].click();assert(run('storePreviewVideo===null'));assert.equal(grid.children.length,1);assert.match(grid.children[0].children[0].textContent,/No matching installed/);
+S.settings.mods.active=ids[1];S.settings.mods.installed=[ids[1],ids[0]];
 const installed=run('modsPage()'),installedGrid=installed.children.at(-1).children.at(-1);
 assert.equal(installedGrid.children.length,2);
-const installedCard=installedGrid.children.find(c=>c.children[0].attrs['aria-label']==='View Glacier');
+const installedCard=installedGrid.children.find(c=>c.children[0].attrs['aria-label']==='View Space Test');
 assert(installedCard.children[1].children.at(-1).children[0].disabled);
-installedCard.children[1].children.at(-1).children[2].click();assert.deepEqual(sent.at(-1),{cmd:'mod_remove',id:'glacier'});
-S.settings.mods.active='blockhaven';S.settings.easy={wallpaper_dim:0,wallpaper_fit:'cover'};
-const scene=new Node('div');ctx.scene=scene;assert(run('applyModWallpaper(scene)'));assert(scene.classList.contains('mod-wallpaper'));assert.equal(scene.style.backgroundImage,'url("/mods-art/blockhaven.webp")');
-S.settings.easy.wallpaper_dim=50;assert(run('applyModWallpaper(scene)'));assert(scene.style.backgroundImage.startsWith('linear-gradient(rgba(0,0,0,0.5)'));
-S.settings.mods.wallpaper=false;assert(!run('applyModWallpaper(scene)'));
+installedCard.children[1].children.at(-1).children[2].click();assert.deepEqual(sent.at(-1),{cmd:'mod_remove',id:ids[1]});
+S.settings.mods.wallpaper=false;
+const reapply=run('modsPage()').children.at(-1).children.at(-1).children.find(c=>c.children[0].attrs['aria-label']==='View Space Test').children[1].children.at(-1).children[0];
+assert.equal(reapply.textContent,'Apply wallpaper');assert(!reapply.disabled);reapply.click();assert.deepEqual(sent.at(-1),{cmd:'mod_activate',id:ids[1]});
+S.settings.mods.wallpaper=true;S.settings.easy={wallpaper_dim:0,wallpaper_fit:'cover'};S.settings.wallpaper_image='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.gif';
+const scene=new Node('div');ctx.scene=scene;assert(run('applyModWallpaper(scene)'));assert(scene.classList.contains('mod-wallpaper'));
+assert.equal(scene.style.backgroundImage,'url("/mods-media/'+ids[1]+'/poster.webp")');
+assert.equal(run('wallpaperVideo.src'),'/mods-media/'+ids[1]+'/video.mp4');assert.equal(scene.style['--mod-dim'],'0');
+run('syncWallpaperPlayback()');assert(!run('wallpaperVideo.paused'));
+run('wallpaperWindowFocused=false;syncWallpaperPlayback()');assert(run('wallpaperVideo.paused'));
+run('wallpaperPlayRequest=null;wallpaperWindowFocused=true;syncWallpaperPlayback()');assert(!run('wallpaperVideo.paused'));
+ctx.firstVideo=scene.children[0];const again=new Node('div');ctx.recreated=again;
+S.settings.easy.wallpaper_dim=50;S.settings.easy.wallpaper_fit='contain';assert(run('applyModWallpaper(recreated)'));assert(run('wallpaperVideo===firstVideo'));assert.equal(again.style['--mod-dim'],'0.5');assert.equal(again.children[0].style.objectFit,'contain');
+S.settings.mods.live=false;assert(run('applyModWallpaper(scene)'));assert(run('wallpaperVideo===null'));assert.equal(scene.style.backgroundImage,'url("/mods-media/'+ids[1]+'/poster.webp")');S.settings.mods.live=true;S.settings.mods.wallpaper=false;assert(!run('applyModWallpaper(scene)'));assert(run('wallpaperVideo===null'));assert(ctx.firstVideo.paused);assert(ctx.firstVideo.loaded);assert.equal(ctx.firstVideo.src,'');
+assert.equal(S.settings.wallpaper_image,'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa.gif');
+assert(html.includes('if(!applyModWallpaper(scene))applyStartWallpaper(scene,S.settings.wallpaper_image,e)'));
+assert(rust.includes('self.mods.wallpaper=true;'));
+assert(html.includes("if(k!=='home')releaseLiveWallpaper()"));
 run('velModsBlock()').click();assert.deepEqual(sent.at(-1),{cmd:'navigate',text:'velocity://mods'});
 assert(html.includes('.window-resize[data-edge=n]{height:3px}'));
 assert(html.includes('.tabs .tab{height:100%'));

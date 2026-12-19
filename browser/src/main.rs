@@ -4,6 +4,7 @@ mod history;
 mod sidebar;
 mod math_ai;
 mod artwork;
+mod local_mods;
 mod layer;
 mod extensions;
 mod store;
@@ -99,42 +100,23 @@ impl Default for Settings { fn default() -> Self { Self { mods:VelMods::default(
  // or executable mod packages are loaded by this feature.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-struct VelMods { installed:Vec<String>, active:Option<String>, base_accent:Option<String>, wallpaper:bool, sound:bool }
+struct VelMods { catalogue:Vec<local_mods::LocalMod>, installed:Vec<String>, active:Option<String>, base_accent:Option<String>, wallpaper:bool, sound:bool, live:bool }
 impl Default for VelMods {
-    fn default()->Self { Self {installed:vec![],active:None,base_accent:None,wallpaper:true,sound:false} }
+    fn default()->Self { Self {catalogue:vec![],installed:vec![],active:None,base_accent:None,wallpaper:true,sound:false,live:true} }
 }
 fn valid_accent(value:&str)->bool {
     matches!(value,"red"|"blue"|"purple"|"green") ||
         (value.len()==7 && value.starts_with('#') && value.as_bytes()[1..].iter().all(|b|b.is_ascii_hexdigit()))
 }
-fn mod_art(path:&str)->Option<&'static [u8]> {
-    match path {
-        "/mods-art/blockhaven.webp"=>Some(include_bytes!("../assets/velmods/blockhaven.webp")),
-        "/mods-art/night-run.webp"=>Some(include_bytes!("../assets/velmods/night-run.webp")),
-        "/mods-art/elderwild.webp"=>Some(include_bytes!("../assets/velmods/elderwild.webp")),
-        "/mods-art/pixel-district.webp"=>Some(include_bytes!("../assets/velmods/pixel-district.webp")),
-        "/mods-art/star-voyager.webp"=>Some(include_bytes!("../assets/velmods/star-voyager.webp")),
-        "/mods-art/garden-days.webp"=>Some(include_bytes!("../assets/velmods/garden-days.webp")),
-        "/mods-art/abyssal-reef.webp"=>Some(include_bytes!("../assets/velmods/abyssal-reef.webp")),
-        "/mods-art/frostbound.webp"=>Some(include_bytes!("../assets/velmods/frostbound.webp")),
-        _=>None
-    }
-}
-fn pack_accent(id:&str)->Option<&'static str> {
-    match id {
-        "crimson-shift"=>Some("#ff385c"),"midnight-circuit"=>Some("#45aaff"),
-        "aurora-drift"=>Some("#23d5a1"),"ion-bloom"=>Some("#b58aff"),
-        "solar-flare"=>Some("#ffab46"),"glacier"=>Some("#8ad9ff"),
-        "blockhaven"=>Some("#ed819d"),"night-run"=>Some("#fa385c"),
-        "elderwild"=>Some("#ffb648"),"pixel-district"=>Some("#ee48ec"),
-        "star-voyager"=>Some("#8e9bff"),"garden-days"=>Some("#84c98c"),
-        "abyssal-reef"=>Some("#27c9cf"),"frostbound"=>Some("#ffa36c"),_=>None
-    }
-}
 impl Settings {
     fn normalize_appearance(&mut self) {
         if !valid_accent(&self.accent){self.accent="red".into();}
-        self.mods.installed.retain(|id|pack_accent(id).is_some());
+        self.mods.catalogue.retain(local_mods::valid_metadata);
+        self.mods.catalogue.truncate(64);
+        let mut seen=std::collections::HashSet::new();
+        self.mods.catalogue.retain(|m|seen.insert(m.id.clone()));
+        let valid:std::collections::HashSet<String>=self.mods.catalogue.iter().map(|m|m.id.clone()).collect();
+        self.mods.installed.retain(|id|valid.contains(id));
         self.mods.installed.sort();self.mods.installed.dedup();
         if self.mods.base_accent.as_deref().is_some_and(|c|!valid_accent(c)){self.mods.base_accent=None;}
         if self.mods.active.as_ref().is_some_and(|id|!self.mods.installed.contains(id)){self.deactivate_mod();}
@@ -149,10 +131,10 @@ impl Settings {
         }
     }
     fn activate_mod(&mut self,id:&str){
-        let Some(accent)=pack_accent(id) else{return;};
+        let Some(accent)=self.mods.catalogue.iter().find(|m|m.id==id).map(|m|m.accent.clone()) else{return;};
         if !self.mods.installed.iter().any(|p|p==id){self.mods.installed.push(id.into());}
         if self.mods.active.is_none(){self.mods.base_accent=Some(self.accent.clone());}
-        self.mods.active=Some(id.into());self.accent=accent.into();
+        self.mods.active=Some(id.into());self.accent=accent;self.mods.wallpaper=true;
     }
     fn deactivate_mod(&mut self){
         if self.mods.active.take().is_some(){
@@ -196,7 +178,7 @@ fn disposable_new_tab(t:&Tab,detached:bool,protected:bool)->bool{
 impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { muted:false,downloads:std::rc::Rc::new(std::cell::Cell::new(0)),navigation_epoch:0,audio:false,last_audio:None,favicon:None,favicon_origin:None,zoom: 100, id, data, view: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
 #[serde(tag="cmd", rename_all="snake_case")]
-enum Command { ModActivate{id:String}, ModDeactivate, ModRemove{id:String}, ModOptions{wallpaper:bool,sound:bool}, AccentColour{colour:String}, MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin{id:String}, ExtensionOpen{id:String,options:bool,#[serde(default)] anchor:Option<f64>}, ExtensionClose, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
+enum Command { ModImport, ModDelete{id:String}, ModActivate{id:String}, ModDeactivate, ModRemove{id:String}, ModOptions{wallpaper:bool,sound:bool,live:bool}, AccentColour{colour:String}, MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin{id:String}, ExtensionOpen{id:String,options:bool,#[serde(default)] anchor:Option<f64>}, ExtensionClose, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
 enum Event { CadFile(cad_files::Request), MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), ExtensionPopupDismiss(u64), ExtensionPopupProbe(u64), ExtensionPopupMeasured(u64,[f64;2]), ExtensionPopupLink(u64,String), StoreInstallRequested(String,Option<String>), DownloadPrompt(String,String), DownloadPoll, DownloadStart(String,String,String), DownloadUpdate(String,i64,i64,&'static str,Option<PathBuf>), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), NavigationChanged(u64,u64,bool), StartupPage(u64), StartupMaintenance, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
@@ -303,6 +285,7 @@ impl App {
         for d in &mut disk.downloads {if d.active(){d.status="Interrupted".into();}}
         if disk.favicons.len()>100{disk.favicons.clear();}disk.favicons.retain(|key,val|key.len()<4096&&val.len()<12000&&val.starts_with("data:image/png;base64,"));
         disk.settings.control.normalize();
+        disk.settings.mods.catalogue.retain(|m|local_mods::available(&dir,&m.id));
         disk.settings.normalize_appearance();
         disk.settings.cursor_glow_size=disk.settings.cursor_glow_size.clamp(40,240);
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
@@ -1142,7 +1125,7 @@ impl App {
             },
             Command::ChooseWallpaper=>{
                 {
-                    match artwork::choose_wallpaper(&self.dir){Ok(Some(id))=>{self.disk.settings.wallpaper_image=Some(id);self.notice="Wallpaper saved.".into();},Ok(None)=>{},Err(e)=>self.notice=e}
+                    match artwork::choose_wallpaper(&self.dir){Ok(Some(id))=>{self.disk.settings.wallpaper_image=Some(id);if self.disk.settings.mods.active.is_some(){self.disk.settings.mods.wallpaper=false;self.notice="Personal wallpaper saved. Apply a VelMod to switch back.".into();}else{self.notice="Wallpaper saved.".into();}},Ok(None)=>{},Err(e)=>self.notice=e}
                 }
             },
             Command::ClearWallpaper=>{self.disk.settings.wallpaper_image=None;},
@@ -1199,12 +1182,25 @@ impl App {
             Command::PasswordRemove{id}=>{if self.panel=="settings"&&self.disk.logins.iter().any(|x|x.id==id){match passwords::remove(&id){Ok(())=>{self.disk.logins.retain(|x|x.id!=id);self.notice="Login removed.".into();},Err(e)=>self.notice=format!("Remove failed: {e}")}}},
             Command::PasswordOptions{autosave,autofill,vault_suggestions}=>{self.disk.settings.password_autosave=autosave;self.disk.settings.general_autofill=autofill;self.disk.settings.vault_suggestions=vault_suggestions;self.configure_passwords();},
             Command::CursorGlow{enabled,size}=>{self.disk.settings.cursor_glow=enabled;self.disk.settings.cursor_glow_size=size.clamp(40,240);},
-            Command::ModActivate{id}=>{if self.panel=="mods"{self.disk.settings.activate_mod(&id);}},
+            Command::ModImport=>{if self.panel=="mods"{
+                let keys=self.disk.settings.mods.catalogue.iter().map(|m|m.source_id.clone()).collect::<Vec<_>>();
+                let room=64usize.saturating_sub(self.disk.settings.mods.catalogue.len());
+                match local_mods::choose(&self.dir,&keys,room){
+                    Ok(Some(packs))=>{let count=packs.len();self.disk.settings.mods.catalogue.extend(packs);self.notice=if count==0{"These mods are already in your local library.".into()}else{format!("Imported {count} local VelMods.")};},
+                    Ok(None)=>{},Err(e)=>self.notice=e
+                }
+            }},
+            Command::ModDelete{id}=>{if self.panel=="mods"&&self.disk.settings.mods.catalogue.iter().any(|m|m.id==id){
+                match local_mods::remove(&self.dir,&id){Ok(())=>{self.disk.settings.remove_mod(&id);self.disk.settings.mods.catalogue.retain(|m|m.id!=id);self.notice="Local mod deleted.".into();},Err(e)=>self.notice=e}
+            }},
+            Command::ModActivate{id}=>{if self.panel=="mods"{
+                if local_mods::available(&self.dir,&id){self.disk.settings.activate_mod(&id);}else{self.notice="This mod's local media is missing. Reimport the pack.".into();}
+            }},
             Command::ModDeactivate=>{if self.panel=="mods"{self.disk.settings.deactivate_mod();}},
             Command::ModRemove{id}=>{if self.panel=="mods"{self.disk.settings.remove_mod(&id);}},
-            Command::ModOptions{wallpaper,sound}=>{if self.panel=="mods"{self.disk.settings.mods.wallpaper=wallpaper;self.disk.settings.mods.sound=sound;}},
+            Command::ModOptions{wallpaper,sound,live}=>{if self.panel=="mods"{self.disk.settings.mods.wallpaper=wallpaper;self.disk.settings.mods.sound=sound;self.disk.settings.mods.live=live;}},
             Command::AccentColour{..}=>{},
-            Command::ResetSettings=>{self.disk.settings=Settings::default();self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
+            Command::ResetSettings=>{let catalogue=std::mem::take(&mut self.disk.settings.mods.catalogue);self.disk.settings=Settings::default();self.disk.settings.mods.catalogue=catalogue;self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
             Command::MathFill{..}|Command::MathAi{..}|Command::MathScan{..}|Command::ReaderSelection|Command::DownloadAction{..}|Command::SidebarToggle=>{},
             Command::SidebarBuiltin{..}|Command::SidebarAdd{..}|Command::SidebarRemove{..}=>{},
@@ -1271,12 +1267,7 @@ impl ApplicationHandler<Event> for App {
         let result=WebViewBuilder::new_with_web_context(&mut self.chrome_context)
             .with_custom_protocol("velocityui".into(), move |_, request| {
                 if request.uri().path()=="/media/beancat.mp4"{return bean_cat::response(&request);}
-                if request.method()==wry::http::Method::GET {
-                    if let Some(bytes)=mod_art(request.uri().path()) {
-                        return wry::http::Response::builder().status(200).header("Content-Type","image/webp").header("X-Content-Type-Options","nosniff").header("Cache-Control","private, max-age=86400").body(Cow::Borrowed(bytes)).expect("VelMods artwork response");
-                    }
-                }
-
+                if request.uri().path().starts_with("/mods-media/"){return local_mods::response(&log_protocol,&request);}
                 if request.method()==wry::http::Method::GET && request.uri().path().starts_with("/artwork/") {
                     if let Some(bytes)=artwork::read(&log_protocol,request.uri().path()){
                         return wry::http::Response::builder().status(200).header("Content-Type",if request.uri().path().ends_with(".gif"){"image/gif"}else{"image/png"}).header("X-Content-Type-Options","nosniff").header("Cache-Control","private, max-age=86400").body(Cow::Owned(bytes)).expect("artwork response");
@@ -1319,7 +1310,7 @@ impl ApplicationHandler<Event> for App {
             match e{WindowEvent::CloseRequested=>self.close_detached(el,id),WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize_detached(id),_=>{}}
             return;
         }
-        if self.window.as_ref().is_some_and(|w|w.id()==window_id){match e{WindowEvent::CloseRequested=>self.close_main(el),WindowEvent::Focused(true)=>{self.sync_window_frame();if self.panel=="settings"{self.sync();}},WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize(),_=>{}}}
+        if self.window.as_ref().is_some_and(|w|w.id()==window_id){match e{WindowEvent::CloseRequested=>self.close_main(el),WindowEvent::Focused(false)=>{if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityWallpaperFocus && window.velocityWallpaperFocus(false);");}},WindowEvent::Focused(true)=>{if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityWallpaperFocus && window.velocityWallpaperFocus(true);");}self.sync_window_frame();if self.panel=="settings"{self.sync();}},WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize(),_=>{}}}
     }
     fn user_event(&mut self,el:&ActiveEventLoop,e:Event){match e{
         Event::CadFile(request)=>{
@@ -1712,28 +1703,24 @@ mod cad_tests {
 #[cfg(test)]
 mod velmods_tests {
     use super::*;
+    fn pack(id:&str,colour:&str)->local_mods::LocalMod{local_mods::LocalMod{id:id.into(),source_id:"test-wallpaper".into(),name:"Test wallpaper".into(),accent:colour.into(),note:"Local test".into(),tag:"Nature".into(),tone:330}}
     #[test] fn legacy_settings_and_local_route() {
-        let legacy:Settings=serde_json::from_str(r#"{"accent":"purple","easy":{"appearance":"light"}}"#).unwrap();
-        assert!(legacy.easy.home_mods);assert!(legacy.mods.active.is_none());assert!(!legacy.mods.sound);
+        let mut legacy:Settings=serde_json::from_str(r#"{"accent":"#ff385c","easy":{"appearance":"light"},"mods":{"installed":["blockhaven"],"active":"blockhaven","base_accent":"purple","wallpaper":false}}"#).unwrap();
+        legacy.normalize_appearance();assert_eq!(legacy.accent,"purple");assert!(legacy.easy.home_mods);assert!(legacy.mods.installed.is_empty());assert!(legacy.mods.active.is_none());assert!(!legacy.mods.sound);
         assert!(internal(MODS_URL));assert!(!allowed(MODS_URL));assert_eq!(base_panel(MODS_URL),"mods");
-        for name in ["blockhaven","night-run","elderwild","pixel-district","star-voyager","garden-days","abyssal-reef","frostbound"] {
-            assert!(pack_accent(name).is_some());
-            let bytes=mod_art(&format!("/mods-art/{name}.webp")).unwrap();
-            assert!(bytes.starts_with(b"RIFF"));assert_eq!(&bytes[8..12],b"WEBP");
-        }
-        assert!(mod_art("/mods-art/../state.json").is_none());
     }
     #[test] fn validated_colour_and_pack_lifecycle(){
-        let mut s=Settings::default();
+        let mut s=Settings::default();let a=uuid::Uuid::new_v4().to_string();let b=uuid::Uuid::new_v4().to_string();
+        s.mods.catalogue=vec![pack(&a,"#23d5a1"),pack(&b,"#b58aff")];
         assert!(valid_accent("#a1B2cf"));assert!(!valid_accent("#fff"));assert!(!valid_accent("url(x)"));assert!(!valid_accent("💚"));
-        s.set_accent("#107Fca");assert_eq!(&s.accent,"#107fca");
-        s.activate_mod("unknown");assert!(s.mods.installed.is_empty());
-        s.activate_mod("aurora-drift");assert_eq!(&s.accent,"#23d5a1");
-        s.activate_mod("ion-bloom");assert_eq!(s.mods.installed.len(),2);
+        s.set_accent("#107Fca");s.wallpaper_image=Some("saved-personal.gif".into());
+        s.mods.wallpaper=false;s.activate_mod("unknown");assert!(s.mods.installed.is_empty());
+        s.activate_mod(&a);assert_eq!(&s.accent,"#23d5a1");assert!(s.mods.wallpaper);assert_eq!(s.wallpaper_image.as_deref(),Some("saved-personal.gif"));
+        s.activate_mod(&b);assert_eq!(s.mods.installed.len(),2);
         s.deactivate_mod();assert_eq!(&s.accent,"#107fca");assert_eq!(s.mods.installed.len(),2);
-        s.activate_mod("ion-bloom");s.set_accent("#ffcc00");s.remove_mod("ion-bloom");
+        s.activate_mod(&b);s.set_accent("#ffcc00");s.remove_mod(&b);
         assert_eq!(&s.accent,"#ffcc00");assert!(s.mods.active.is_none());
-        s.activate_mod("aurora-drift");let mut saved:Settings=serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
-        saved.normalize_appearance();assert_eq!(saved.mods.active.as_deref(),Some("aurora-drift"));saved.remove_mod("aurora-drift");assert_eq!(saved.accent,"#ffcc00");
+        s.activate_mod(&a);let mut saved:Settings=serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        saved.normalize_appearance();assert_eq!(saved.mods.active.as_deref(),Some(a.as_str()));saved.remove_mod(&a);assert_eq!(saved.accent,"#ffcc00");assert_eq!(saved.wallpaper_image.as_deref(),Some("saved-personal.gif"));
     }
 }
