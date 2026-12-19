@@ -147,6 +147,12 @@ pub fn response<T>(dir:&Path,request:&Request<T>)->Response<Cow<'static,[u8]>>{
         None=>(0,len-1),
         Some(v)=>match v.to_str().ok().and_then(|s|range(s,len)){Some(r)=>r,None=>return Response::builder().status(416).header("Content-Range",format!("bytes */{len}")).header("Cache-Control","no-store").body(Cow::Borrowed(&b""[..])).expect("range response")}
     };
+    // Chromium requests open-ended ranges when starting an MP4. Return a bounded
+    // initial slice, so WebView2 can decode without copying the complete video
+    // through the native custom-protocol bridge. Explicit/suffix ranges stay exact.
+    let end=if video&&raw.and_then(|v|v.to_str().ok()).is_some_and(|s|s.ends_with('-')){
+        end.min(start.saturating_add(2*1024*1024-1))
+    }else{end};
     let size=end-start+1;
     let body=if request.method()==Method::HEAD{Cow::Borrowed(&b""[..])}else{
         let Ok(mut file)=fs::File::open(path)else{return empty(404)};
@@ -188,6 +194,17 @@ pub fn response<T>(dir:&Path,request:&Request<T>)->Response<Cow<'static,[u8]>>{
         let mods=import(&dir,&pack,&[],64).unwrap();assert_eq!(mods.len(),1);assert!(valid_metadata(&mods[0]));assert!(available(&dir,&mods[0].id));
         assert!(import(&dir,&pack,&["test".into()],63).unwrap().is_empty());assert!(import(&dir,&pack,&[],0).is_err());
         remove(&dir,&mods[0].id).unwrap();assert!(!available(&dir,&mods[0].id));fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]fn open_video_range_is_bounded_but_explicit_range_is_exact(){
+        let dir=std::env::temp_dir().join(format!("velocity-range-test-{}",uuid::Uuid::new_v4()));
+        let id=uuid::Uuid::new_v4().to_string();let p=mod_dir(&dir,&id).unwrap();fs::create_dir_all(&p).unwrap();
+        let mut bytes=vec![0u8;5*1024*1024];bytes[4..8].copy_from_slice(b"ftyp");fs::write(p.join("video.mp4"),&bytes).unwrap();
+        let uri=format!("/mods-media/{id}/video.mp4");
+        let req=Request::builder().uri(uri.as_str()).header("Range","bytes=0-").body(()).unwrap();
+        let out=response(&dir,&req);assert_eq!(out.status(),206);assert_eq!(out.body().len(),2*1024*1024);assert_eq!(out.headers()["Content-Range"],"bytes 0-2097151/5242880");
+        let req=Request::builder().uri(uri.as_str()).header("Range","bytes=2097152-").body(()).unwrap();let out=response(&dir,&req);assert_eq!(out.body().len(),2*1024*1024);
+        let req=Request::builder().uri(uri.as_str()).header("Range","bytes=1-4194303").body(()).unwrap();assert_eq!(response(&dir,&req).body().len(),4194303);
+        fs::remove_dir_all(dir).unwrap();
     }
     #[test]fn strict_manifest_ids(){assert!(!slug("../escape"));assert!(!slug("mod.png"));assert!(slug("local-wallpaper"));assert!(!slug(""));assert!(!hex("url(...)"));}
 }
