@@ -61,6 +61,8 @@ mod platform {
         Ok(())
     }
     pub fn register_and_open() -> Result<(), String> {
+        // Store package registration must be declared in its manifest, not a versioned exe path.
+        if cfg!(feature="microsoft-store"){return Err("Default browser registration for this Store preview is not yet supported.".into());}
         register().map_err(|e| format!("Could not register Velocity with Windows: {e}"))?;
         open_settings_uri(VELOCITY_SETTINGS).or_else(|_| open_settings_uri(DEFAULT_SETTINGS))
     }
@@ -68,6 +70,7 @@ mod platform {
         open_settings_uri(DEFAULT_SETTINGS)
     }
     pub fn status() -> &'static str {
+        if cfg!(feature="microsoft-store"){return "store_preview";}
         let root = RegKey::predef(HKEY_CURRENT_USER);
         let expected = std::env::current_exe().ok().and_then(|p| command(&p).ok());
         let actual = root.open_subkey(COMMAND).and_then(|k| k.get_value::<String, _>("")).ok();

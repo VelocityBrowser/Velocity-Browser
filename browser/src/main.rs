@@ -586,7 +586,7 @@ impl App {
         } else { (0,0,Vec::new()) };
         let mut data = serde_json::json!({"wallpaper_window_active":self.wallpaper_is_active(),"sidebar_hidden":self.disk.sidebar_hidden,"sidebar_links":self.disk.sidebar_links,"downloads":self.disk.downloads,"reader_text":if self.panel=="reader"{self.reader_text.as_str()}else{""},"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"dial_favicons":self.disk.favicons,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"profiles_busy":self.profiles_busy,"history_page":history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>()});
         let more = serde_json::json!({"mods_status":self.mods_status,"mods_refreshing":self.mods_refreshing,"mod_download":self.mod_download,"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_popup":self.extension_popup.as_ref().map(|p|p.id.as_str()),"extension_status":self.extension_status,"extension_activity":self.extension_activity,"extension_busy":self.extension_busy,"logins":self.disk.logins});
-        let update = serde_json::json!({"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")} );
+        let update = serde_json::json!({"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"store_managed":updates::store_managed(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")} );
         if let (Some(target),Some(extra))=(data.as_object_mut(),more.as_object()){
             target.extend(extra.iter().map(|(key,value)|(key.clone(),value.clone())));
             target.insert("update".to_string(),update);
@@ -982,12 +982,13 @@ impl App {
     fn configure_passwords(&mut self){for t in &self.tabs{if let Some(v)=&t.view{if let Err(e)=passwords::configure(v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){self.notice=format!("Autofill unavailable: {e}");}}}}
     fn check_updates(&mut self) {
         if self.update_busy {return;} self.update_last=Some(Instant::now());
+        if updates::store_managed(){self.update_status="Updates are managed by Microsoft Store.".into();self.sync();return;}
         if updates::repo().is_none(){self.update_status="No release channel configured for this local build.".into();self.sync();return;}
         self.update_busy=true;self.update_status="Checking for updates…".into();self.sync();let p=self.proxy.clone();
         std::thread::spawn(move||{let _=p.send_event(Event::UpdateChecked(updates::check()));});
     }
     fn stage_update(&mut self) {
-        if self.update_busy || self.update_staged.is_some(){return;}
+        if updates::store_managed() || self.update_busy || self.update_staged.is_some(){return;}
         if let Some(r)=self.update_release.clone(){self.update_busy=true;self.update_status="Downloading verified update in the background…".into();self.sync();let p=self.proxy.clone();let dir=self.dir.clone();
             std::thread::spawn(move||{let _=p.send_event(Event::UpdateDownloaded(updates::stage(&r,&dir)));});
         }

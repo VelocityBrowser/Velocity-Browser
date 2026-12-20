@@ -1,0 +1,144 @@
+name: Velocity Microsoft Store updates
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'browser/**'
+      - '.github/workflows/microsoft-store.yml'
+  workflow_run:
+    workflows: ['Velocity Windows release']
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Build only, verify Store credentials, or submit an update
+        type: choice
+        options: [build, check, submit]
+        default: build
+permissions:
+  contents: read
+concurrency:
+  group: velocity-store-${{ github.event_name == 'pull_request' && format('preview-{0}', github.event.pull_request.number) || 'production' }}
+  cancel-in-progress: false
+jobs:
+  package:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: windows-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.version.outputs.build }}
+      eligible: ${{ steps.version.outputs.eligible }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check that this is a stable release
+        id: version
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          MODE: ${{ inputs.action }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $v = [regex]::Match((Get-Content browser/Cargo.toml -Raw), '(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"').Groups[1].Value
+          if (!$v) { throw 'Unable to determine package version.' }
+          $tag = "v$v"
+          "version=$v.0" >> $env:GITHUB_OUTPUT
+          $eligible = $false
+          $build = $true
+          if ($env:EVENT -eq 'workflow_run' -or ($env:EVENT -eq 'workflow_dispatch' -and $env:MODE -ne 'build')) {
+            $json = gh release view $tag --json tagName,isDraft,isPrerelease 2>$null
+            if ($LASTEXITCODE -eq 0) {
+              $release = $json | ConvertFrom-Json
+              $tagCommit = git rev-parse "refs/tags/$tag^{commit}" 2>$null
+              if ($LASTEXITCODE -eq 0 -and $release.tagName -eq $tag -and !$release.isDraft -and !$release.isPrerelease) {
+                $head = git rev-parse HEAD
+                if ($env:EVENT -eq 'workflow_run') {
+                  $eligible = $tagCommit -eq $head
+                } elseif ($env:GITHUB_REF -eq 'refs/heads/main') {
+                  # The initial automation-only commit may follow the existing stable tag.
+                  git merge-base --is-ancestor $tagCommit $head
+                  $eligible = $LASTEXITCODE -eq 0
+                }
+              }
+            }
+            if (!$eligible) {
+              if ($env:EVENT -eq 'workflow_dispatch') { throw 'Check/submit requires main and a published stable version.' }
+              Write-Host 'No new stable GitHub release created by this run; skipping the Store package.'
+              $build = $false
+            }
+          }
+          "build=$($build.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          "eligible=$($eligible.ToString().ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+          exit 0
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.version.outputs.build == 'true'
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        if: steps.version.outputs.build == 'true'
+        with:
+          workspaces: browser -> target
+          prefix-key: velocity-windows-v1
+          shared-key: x64-release
+          cache-bin: false
+          cache-on-failure: false
+      - name: Test submission safety rules (no network)
+        if: steps.version.outputs.build == 'true'
+        run: python browser/store-package/test_submit_store.py
+      - name: Build and validate Store MSIX
+        if: steps.version.outputs.build == 'true'
+        shell: pwsh
+        working-directory: browser
+        env:
+          VELOCITY_STORE_PACKAGE_NAME: 'VelocityBrowser.VelocityBrowser'
+          VELOCITY_STORE_PUBLISHER: 'CN=4A5FE889-89AA-4D03-82FB-A99B3A4DAF8C'
+          VELOCITY_STORE_DISPLAY_NAME: 'Velocity Browser'
+          VELOCITY_STORE_PUBLISHER_DISPLAY_NAME: 'Velocity Browser'
+        run: ./store-package/BUILD-MSIX.ps1
+      - uses: actions/upload-artifact@v4
+        if: steps.version.outputs.build == 'true'
+        with:
+          name: Velocity-Microsoft-Store-MSIX
+          path: browser/dist-store/*.msix
+          if-no-files-found: error
+  submit:
+    needs: package
+    if: >-
+      needs.package.outputs.eligible == 'true' &&
+      github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'workflow_dispatch' && inputs.action == 'check') ||
+       (vars.VELOCITY_STORE_AUTO_PUBLISH == 'true' &&
+        (github.event_name == 'workflow_run' ||
+         (github.event_name == 'workflow_dispatch' && inputs.action == 'submit'))))
+    runs-on: ubuntu-latest
+    environment: microsoft-store
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Velocity-Microsoft-Store-MSIX
+          path: store-package
+      - name: Submit verified MSIX, or check access only
+        shell: bash
+        env:
+          AZURE_AD_TENANT_ID: ${{ secrets.AZURE_AD_TENANT_ID }}
+          AZURE_AD_APPLICATION_CLIENT_ID: ${{ secrets.AZURE_AD_APPLICATION_CLIENT_ID }}
+          AZURE_AD_APPLICATION_SECRET: ${{ secrets.AZURE_AD_APPLICATION_SECRET }}
+          VERSION: ${{ needs.package.outputs.version }}
+          MODE: ${{ inputs.action }}
+        run: |
+          args=()
+          if [ "$MODE" = check ]; then args+=(--check-only); fi
+          python browser/store-package/submit_store.py "store-package/Velocity-Submission-$VERSION-x64.msix" "$VERSION" browser/RELEASE-NOTES.md "${args[@]}"
