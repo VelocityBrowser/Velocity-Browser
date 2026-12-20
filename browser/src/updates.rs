@@ -27,7 +27,8 @@ fn public_label(name:Option<&str>,build:&str)->String {
     build.into()
 }
 fn valid_repo(s:&str)->bool { let p:Vec<_>=s.split('/').collect();p.len()==2 && p.iter().all(|x|!x.is_empty() && *x!="." && *x!=".." && x.bytes().all(|b|b.is_ascii_alphanumeric() || b"-_.".contains(&b))) }
-pub fn repo()->Option<&'static str>{option_env!("VELOCITY_RELEASE_REPO").filter(|s|valid_repo(s))}
+pub const fn store_managed()->bool { cfg!(feature="microsoft-store") }
+pub fn repo()->Option<&'static str>{if store_managed(){None}else{option_env!("VELOCITY_RELEASE_REPO").filter(|s|valid_repo(s))}}
 fn select(r:ApiRelease,repo:&str,current:&str)->Result<Option<Release>,String>{
     if r.draft || r.prerelease{return Ok(None);}
     let v=r.tag_name.strip_prefix('v').ok_or("Release tag must be vMAJOR.MINOR.PATCH")?;
@@ -51,6 +52,7 @@ pub fn check()->Result<Option<Release>,String>{
 #[cfg(windows)] pub fn choose(r:&Release)->Option<std::path::PathBuf>{rfd::FileDialog::new().set_title("Save verified Velocity update").set_file_name(if r.direct{DIRECT_ASSET.to_string()}else{format!("Velocity-{}-Setup.exe",r.version)}).add_filter("Windows executable",&["exe"]).save_file()}
 #[cfg(not(windows))] pub fn choose(_: &Release)->Option<std::path::PathBuf>{None}
 pub fn download(r:&Release,path:&Path)->Result<String,String>{
+    if store_managed(){return Err("Microsoft Store manages application updates for this edition.".into());}
     if path.exists(){return Err("Choose a new filename; existing files are not overwritten.".into());}
     let temp=path.with_extension(format!("{}.part",uuid::Uuid::new_v4()));
     let result=(||->Result<String,String>{
@@ -81,6 +83,7 @@ fn verify_file(r:&Release,path:&Path)->Result<(),String>{
     if total!=r.size || format!("{:x}",hash.finalize())!=r.sha256{return Err("Update checksum mismatch".into());}Ok(())
 }
 pub fn stage(r:&Release,dir:&Path)->Result<std::path::PathBuf,String>{
+    if store_managed(){return Err("Microsoft Store manages application updates for this edition.".into());}
     if version(&r.version).is_none()||r.sha256.len()!=64||!r.sha256.bytes().all(|b|b.is_ascii_hexdigit()){return Err("Invalid update metadata".into());}
     let folder=dir.join("updates").join(format!("{}-{}",r.version,r.sha256));
     std::fs::create_dir_all(&folder).map_err(|e|e.to_string())?;
@@ -89,10 +92,11 @@ pub fn stage(r:&Release,dir:&Path)->Result<std::path::PathBuf,String>{
     Ok(path)
 }
 pub fn signed_updates_configured()->bool {
-    option_env!("VELOCITY_UPDATE_SIGNER_SHA256").is_some_and(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))
+    !store_managed() && option_env!("VELOCITY_UPDATE_SIGNER_SHA256").is_some_and(|v|v.len()==64&&v.bytes().all(|b|b.is_ascii_hexdigit()))
 }
 #[cfg(windows)]
 pub fn install_after_exit(r:&Release,path:&Path,restart:bool)->Result<(),String>{
+    if store_managed(){return Err("Microsoft Store manages application updates for this edition.".into());}
     use std::os::windows::process::CommandExt;
     if !restart && !r.direct {return Err("Legacy installer updates require manual approval.".into());}
     verify_file(r,path)?;
@@ -210,5 +214,20 @@ mod public_version_tests {
         assert!(update.direct);
         assert!(select(release(),"owner/velocity","0.2.27").unwrap().is_none());
         assert!(select(release(),"owner/velocity","0.2.28").unwrap().is_none());
+    }
+}
+
+#[cfg(all(test,feature="microsoft-store",windows))]
+mod store_tests {
+    use super::*;
+    #[test] fn store_blocks_standalone_updates() {
+        let release=Release{version:"1.0.1".into(),public_version:"1.0.1".into(),notes:String::new(),url:"https://example.invalid/Velocity.exe".into(),sha256:"a".repeat(64),size:123,direct:true};
+        let dir=std::env::temp_dir().join(format!("velocity-store-test-{}",uuid::Uuid::new_v4()));
+        assert!(store_managed()); assert!(repo().is_none()); assert!(check().is_err());
+        assert!(!signed_updates_configured());
+        assert!(stage(&release,&dir).is_err());
+        assert!(download(&release,&dir.join("Velocity.exe")).is_err());
+        assert!(install_after_exit(&release,&dir.join("Velocity.exe"),true).is_err());
+        assert!(!dir.exists());
     }
 }
