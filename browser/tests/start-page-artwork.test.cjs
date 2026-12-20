@@ -54,3 +54,34 @@ console.log('Home suggestions checks passed.');
     assert.deepEqual(render(0,'cover',id,builtIn).classes,['custom-wallpaper']);
   console.log('Wallpaper: original image at None, progressive dimming, image fit, and built-in blending checks passed.');
 }
+
+(() => {
+// Regression: opening an empty tab must not rebuild the live start-page surface.
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
+const home=html.slice(html.indexOf('function homeSignature(){'),html.indexOf('function renderState(s){'));
+const dial=html.slice(html.indexOf('function dialSource('),html.indexOf('function renderTabs('));
+const ctx=vm.createContext({URL,localArtwork:()=>'',faviconSource:v=>v||'',websiteOrigin:v=>{try{return new URL(v).origin}catch{return ''}},presetFavicon:()=>'',dialEditorOpen:false});
+ctx.S={bookmarks:[],settings:{easy:{},mods:{active:'test',live:true},control:{}},speed_dials:[{url:'https://example.com/'}],dial_favicons:{},tabs:[{url:'velocity://newtab'}],notice:''};
+ctx.speedDials=()=>ctx.S.speed_dials;
+vm.runInContext(dial+'\n'+home,ctx);
+const signature=()=>vm.runInContext('homeSignature()',ctx);
+const original=signature();
+ctx.S.tabs.push({url:'velocity://newtab'});
+assert.equal(signature(),original,'new home tab should keep the same surface and wallpaper');
+ctx.S.tabs.push({url:'https://unrelated.example/',favicon:'unrelated'});
+assert.equal(signature(),original,'unrelated website favicon should not rebuild the start page');
+ctx.S.tabs.push({url:'https://example.com/page',favicon:'example-icon'});
+assert.notEqual(signature(),original,'a speed-dial favicon change must still redraw');
+const newSignature=signature();
+ctx.S.settings.easy.wallpaper_dim=50;
+assert.notEqual(signature(),newSignature,'wallpaper preferences must still redraw');
+const main=fs.readFileSync(path.join(__dirname,'../src/main.rs'),'utf8');
+assert(main.includes('.with_maximized(true).with_visible(false)'));
+assert(main.includes('Command::Presented=>'));
+assert(html.includes("send('presented')"));
+assert(main.includes('Event::SaveSession=>'));
+console.log('Startup presentation and home-tab reuse regression checks passed.');
+
+})();
