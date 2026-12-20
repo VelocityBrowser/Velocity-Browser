@@ -65,6 +65,44 @@ const FRAME_GRIP:f64=10.;
 fn frame_direction(edge:&str)->Option<ResizeDirection>{match edge{"n"=>Some(ResizeDirection::North),"ne"=>Some(ResizeDirection::NorthEast),"e"=>Some(ResizeDirection::East),"se"=>Some(ResizeDirection::SouthEast),"s"=>Some(ResizeDirection::South),"sw"=>Some(ResizeDirection::SouthWest),"w"=>Some(ResizeDirection::West),"nw"=>Some(ResizeDirection::NorthWest),_=>None}}
 fn custom_frame(w:&Window)->bool{cfg!(windows)&&!w.is_decorated()}
 fn frame_resizable(w:&Window)->bool{custom_frame(w)&&!w.is_maximized()&&w.fullscreen().is_none()}
+// winit 0.30 on Windows computes WM_NCCALCSIZE for a maximized undecorated
+// window from the monitor's *work area*, even when it is borderless fullscreen.
+// Clear the maximized state before entering fullscreen (winit #4756), then
+// restore it only AFTER exiting fullscreen. Also suppress the custom frame's
+// one-pixel shadow margin for the entire fullscreen session.
+struct FullscreenRestore { maximized:bool, shadow:bool }
+fn enter_borderless(w:&Window,restore:&mut Option<FullscreenRestore>){
+    if w.fullscreen().is_some(){return;}
+    // Capture the original monitor before unmaximizing changes the window rect.
+    let monitor=w.current_monitor();
+    let maximized=w.is_maximized();
+    let shadow=custom_frame(w);
+    *restore=Some(FullscreenRestore{maximized,shadow});
+    #[cfg(windows)]{
+        use winit::platform::windows::WindowExtWindows;
+        if maximized{w.set_maximized(false);}
+        if shadow{w.set_undecorated_shadow(false);}
+    }
+    w.set_fullscreen(Some(Fullscreen::Borderless(monitor)));
+}
+fn exit_borderless(w:&Window,restore:&mut Option<FullscreenRestore>){
+    w.set_fullscreen(None);
+    if let Some(previous)=restore.take(){
+        #[cfg(windows)]{
+            use winit::platform::windows::WindowExtWindows;
+            if previous.shadow{w.set_undecorated_shadow(true);}
+            if previous.maximized{w.set_maximized(true);}
+        }
+    }
+}
+fn log_fullscreen_geometry(dir:&Path,w:&Window){
+    if let Some(Fullscreen::Borderless(monitor))=w.fullscreen(){
+        if let Some(m)=monitor.or_else(||w.current_monitor()){
+            let client=w.inner_size();let target=m.size();
+            startup_log(dir,&format!("Fullscreen native client {}x{}, monitor {}x{}, maximized={}",client.width,client.height,target.width,target.height,w.is_maximized()));
+        }
+    }
+}
 const DETACHED_HTML: &str = include_str!("../ui/detached.html");
 const DETACHED_URL: &str = "velocityui://localhost/detached.html";
 fn detached_url(s:&str)->bool{s==DETACHED_URL||s=="http://velocityui.localhost/detached.html"}
@@ -186,7 +224,7 @@ enum Event { ModsRefreshed(Result<Vec<local_mods::LocalMod>,String>), ModDownloa
 #[derive(Debug,Deserialize)]
 #[serde(tag="cmd",rename_all="snake_case")]
 enum DetachedCommand { Ready, Back, Forward, Reload, Navigate{text:String}, Return }
-struct DetachedWindow { toolbar:WebView, window:Window, site_fullscreen:bool }
+struct DetachedWindow { toolbar:WebView, window:Window, site_fullscreen:bool, fullscreen_restore:Option<FullscreenRestore> }
 // A native child WebView containing only the installed extension's own page.
 // It is not a browsing tab and has no privileged shell IPC.
 struct ExtensionPopup {
@@ -207,7 +245,7 @@ struct App {
     source_profiles: Vec<browser_import::SourceProfile>, profiles_busy:bool, profiles_refresh_notice:bool,
     history_page: usize, history_query: String,
     update_staged: Option<PathBuf>, update_release: Option<updates::Release>, update_status: String, update_busy: bool, update_last: Option<Instant>,
-    site_fullscreen:Option<(u64,u64,bool)>, main_hidden:bool, main_menu: bool, omnibox: bool, overlay: Vec<[f64;4]>, suggest_tx: std::sync::mpsc::Sender<(u64, String)>,
+    site_fullscreen:Option<(u64,u64,bool)>, fullscreen_restore:Option<FullscreenRestore>, main_hidden:bool, main_menu: bool, omnibox: bool, overlay: Vec<[f64;4]>, suggest_tx: std::sync::mpsc::Sender<(u64, String)>,
 }
 // Keyboard focus may belong to a child WebView2 HWND while Velocity is still
 // the foreground application. Query the native top-level foreground window.
@@ -311,7 +349,7 @@ impl App {
         disk.settings.cursor_glow_size=disk.settings.cursor_glow_size.clamp(40,240);
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
         let suggest_tx = suggestion_worker(proxy.clone());
-        let mut app = Self { mods_refreshing:false,mods_last:None,mod_download:None,mods_status:String::new(),source_profiles:Vec::new(),profiles_busy:false,profiles_refresh_notice:false,history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extension_popup:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false,extension_activity:"", context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, presented:false, session_save_pending:false, wallpaper_focus_sent: std::cell::Cell::new(None), panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
+        let mut app = Self { mods_refreshing:false,mods_last:None,mod_download:None,mods_status:String::new(),source_profiles:Vec::new(),profiles_busy:false,profiles_refresh_notice:false,history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extension_popup:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false,extension_activity:"", context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, presented:false, session_save_pending:false, wallpaper_focus_sent: std::cell::Cell::new(None), panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, fullscreen_restore:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
         let restore = if app.disk.settings.restore { app.disk.tabs.clone() } else { vec![] };
         for tab in restore.into_iter().take(TAB_LIMIT) { if internal(&tab.url) || allowed(&tab.url) { app.insert(tab); } }
         if app.tabs.is_empty() { app.insert(SavedTab::home()); }
@@ -372,7 +410,7 @@ impl App {
     fn rect_at(&self,page:bool,reported:PhysicalSize<u32>)->Rect{
         let w=self.window.as_ref().unwrap();let scale=w.scale_factor();
         let full=self.site_fullscreen.is_some();
-        let size=Self::viewport_size(w,reported,full);
+        let size=Self::viewport_size(w,reported,full||w.fullscreen().is_some());
         let x = if page && !full && self.disk.settings.sidebar { (SIDE * scale).round() as u32 } else { 0 };
         let y = if page && !full { (TOP * scale).round() as u32 } else { 0 };
         Rect { position: PhysicalPosition::new(x as i32, y as i32).into(), size: PhysicalSize::new(size.width.saturating_sub(x).max(1), size.height.saturating_sub(y).max(1)).into() }
@@ -396,7 +434,7 @@ impl App {
     fn leave_site_fullscreen(&mut self) {
         if let Some((id,generation,was_fullscreen))=self.site_fullscreen.take(){
             if let Some(i)=self.index(id){if self.tabs[i].generation==generation{if let Some(v)=&self.tabs[i].view{let _=v.evaluate_script("if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});");}}}
-            if !was_fullscreen{if let Some(w)=&self.window{w.set_fullscreen(None);}}
+            if !was_fullscreen{if let Some(w)=&self.window{exit_borderless(w,&mut self.fullscreen_restore);}}
             self.resize();self.refresh_viewport_later();
         }
     }
@@ -407,7 +445,7 @@ impl App {
         if let Some(d)=self.detached.get_mut(&id){
             if d.site_fullscreen==on{return;}
             d.site_fullscreen=on;
-            d.window.set_fullscreen(if on{Some(Fullscreen::Borderless(d.window.current_monitor()))}else{None});
+            if on{enter_borderless(&d.window,&mut d.fullscreen_restore);}else{exit_borderless(&d.window,&mut d.fullscreen_restore);}
             self.resize_detached(id);self.refresh_viewport_later();
             return;
         }
@@ -422,7 +460,7 @@ impl App {
         if self.site_fullscreen.is_some(){return;}
         let Some(w)=&self.window else{return;};
         self.site_fullscreen=Some((id,generation,w.fullscreen().is_some()));
-        w.set_fullscreen(Some(Fullscreen::Borderless(w.current_monitor())));
+        enter_borderless(w,&mut self.fullscreen_restore);
         self.main_menu=false;self.omnibox=false;self.overlay.clear();
         if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityDismissPopups && window.velocityDismissPopups();");}
         self.resize();self.refresh_viewport_later();
@@ -519,7 +557,7 @@ impl App {
         control::resume(v);control::low(v,false);t.sleeping=false;t.pending=false;t.low=false;t.last_active=Instant::now();t.last_probe=None;
         let _=v.set_bounds(Self::detached_rect(&window,false));let _=v.set_visible(true);
         self.tabs[i].data.group=None;self.normalize_groups();
-        self.detached.insert(id,DetachedWindow{toolbar,window,site_fullscreen:false});
+        self.detached.insert(id,DetachedWindow{toolbar,window,site_fullscreen:false,fullscreen_restore:None});
         if id==self.active{
             let other=self.tabs.iter().find(|t|!self.detached.contains_key(&t.id)).map(|t|t.id);
             self.active=match other{Some(id)=>id,None=>self.insert(SavedTab::home())};
@@ -1085,7 +1123,7 @@ impl App {
                 return;
             },
             Command::WindowMinimize=>{if let Some(w)=&self.window{if custom_frame(w){w.set_minimized(true);}}return;},
-            Command::WindowMaximize=>{if let Some(w)=&self.window{if custom_frame(w){if w.fullscreen().is_some(){if self.site_fullscreen.is_none(){w.set_fullscreen(None);}}else{w.set_maximized(!w.is_maximized());}}}self.resize();return;},
+            Command::WindowMaximize=>{if let Some(w)=&self.window{if custom_frame(w){if w.fullscreen().is_some(){if self.site_fullscreen.is_none(){exit_borderless(w,&mut self.fullscreen_restore);}}else{w.set_maximized(!w.is_maximized());}}}self.resize();return;},
             Command::WindowDrag=>{if let Some(w)=&self.window{if custom_frame(w)&&w.fullscreen().is_none(){let _=w.drag_window();}}return;},
             Command::WindowResize{edge}=>{if let Some(w)=&self.window{if frame_resizable(w){if let Some(direction)=frame_direction(edge){let _=w.drag_resize_window(direction);}}}return;},
             Command::WindowClose=>return,
@@ -1209,7 +1247,7 @@ impl App {
                 return;
             },
             Command::Find { query, backwards, request } => { let p=self.proxy.clone(); let id=*request; let q=query.chars().take(300).collect::<String>(); let mut sent=false; if !q.is_empty() && self.panel.is_empty() {if let Some(v)=&self.tabs[self.current()].view {let encoded=serde_json::to_string(&q).unwrap_or_default();let js=format!("(()=>{{try{{return window.find({encoded},false,{backwards},true,false,false,false);}}catch(e){{return false;}}}})()");let callback=p.clone();sent=v.evaluate_script_with_callback(&js,move |result|{let _=callback.send_event(Event::FindResult(id,result.trim()=="true"));}).is_ok();}} if !sent {let _=p.send_event(Event::FindResult(id,false));} return; }
-            Command::Fullscreen => { if self.site_fullscreen.is_some(){self.leave_site_fullscreen();return;} self.set_main_menu(false); if let Some(w)=&self.window { if w.fullscreen().is_some(){w.set_fullscreen(None);}else{w.set_fullscreen(Some(Fullscreen::Borderless(None)));} } self.resize();self.refresh_viewport_later();return; }
+            Command::Fullscreen => { if self.site_fullscreen.is_some(){self.leave_site_fullscreen();return;} self.set_main_menu(false); if let Some(w)=&self.window { if w.fullscreen().is_some(){exit_borderless(w,&mut self.fullscreen_restore);}else{enter_borderless(w,&mut self.fullscreen_restore);} } self.resize();self.refresh_viewport_later();return; }
             _ => {}
         }
         self.set_omnibox(false);
@@ -1601,7 +1639,7 @@ impl ApplicationHandler<Event> for App {
             // Never restore a stale tab if the user has already navigated elsewhere.
             if self.ready&&self.active==id&&self.panel.is_empty()&&!internal(&self.tabs[self.current()].data.url)&&self.tabs[self.current()].view.is_none(){self.show(false);}
         },
-        Event::RefreshViewport=>{self.resize();for id in self.detached.keys().copied(){self.resize_detached(id);}},
+        Event::RefreshViewport=>{self.resize();if let Some(w)=&self.window{log_fullscreen_geometry(&self.dir,w);}for (&id,d) in &self.detached{self.resize_detached(id);log_fullscreen_geometry(&self.dir,&d.window);}},
         Event::SaveSession=>{self.session_save_pending=false;self.save();},
         Event::StartupMaintenance=>{
             // Normal exit still saves immediately.
