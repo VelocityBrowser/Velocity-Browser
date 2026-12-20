@@ -1,5 +1,6 @@
-# Velocity v0.1.33
+# Velocity v0.1.34
 
-- Fix live wallpapers freezing when the browser gains focus or its embedded WebView receives keyboard focus.
-- Reconcile playback using the actual Windows foreground window, including after switching applications.
-- Preserve paused playback on other browser pages, when minimized, and while a different app is active.
+- Corrected fullscreen website and video sizing, including detached tabs.
+- Suppressed the initial blank white renderer while Velocity starts.
+- Improved new-tab responsiveness by reusing the start page and batching session saves.
+- Retains live wallpaper playback, existing browser data and Microsoft Store delivery.

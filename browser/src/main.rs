@@ -65,6 +65,44 @@ const FRAME_GRIP:f64=10.;
 fn frame_direction(edge:&str)->Option<ResizeDirection>{match edge{"n"=>Some(ResizeDirection::North),"ne"=>Some(ResizeDirection::NorthEast),"e"=>Some(ResizeDirection::East),"se"=>Some(ResizeDirection::SouthEast),"s"=>Some(ResizeDirection::South),"sw"=>Some(ResizeDirection::SouthWest),"w"=>Some(ResizeDirection::West),"nw"=>Some(ResizeDirection::NorthWest),_=>None}}
 fn custom_frame(w:&Window)->bool{cfg!(windows)&&!w.is_decorated()}
 fn frame_resizable(w:&Window)->bool{custom_frame(w)&&!w.is_maximized()&&w.fullscreen().is_none()}
+// winit 0.30 on Windows computes WM_NCCALCSIZE for a maximized undecorated
+// window from the monitor's *work area*, even when it is borderless fullscreen.
+// Clear the maximized state before entering fullscreen (winit #4756), then
+// restore it only AFTER exiting fullscreen. Also suppress the custom frame's
+// one-pixel shadow margin for the entire fullscreen session.
+struct FullscreenRestore { maximized:bool, shadow:bool }
+fn enter_borderless(w:&Window,restore:&mut Option<FullscreenRestore>){
+    if w.fullscreen().is_some(){return;}
+    // Capture the original monitor before unmaximizing changes the window rect.
+    let monitor=w.current_monitor();
+    let maximized=w.is_maximized();
+    let shadow=custom_frame(w);
+    *restore=Some(FullscreenRestore{maximized,shadow});
+    #[cfg(windows)]{
+        use winit::platform::windows::WindowExtWindows;
+        if maximized{w.set_maximized(false);}
+        if shadow{w.set_undecorated_shadow(false);}
+    }
+    w.set_fullscreen(Some(Fullscreen::Borderless(monitor)));
+}
+fn exit_borderless(w:&Window,restore:&mut Option<FullscreenRestore>){
+    w.set_fullscreen(None);
+    if let Some(previous)=restore.take(){
+        #[cfg(windows)]{
+            use winit::platform::windows::WindowExtWindows;
+            if previous.shadow{w.set_undecorated_shadow(true);}
+            if previous.maximized{w.set_maximized(true);}
+        }
+    }
+}
+fn log_fullscreen_geometry(dir:&Path,w:&Window){
+    if let Some(Fullscreen::Borderless(monitor))=w.fullscreen(){
+        if let Some(m)=monitor.or_else(||w.current_monitor()){
+            let client=w.inner_size();let target=m.size();
+            startup_log(dir,&format!("Fullscreen native client {}x{}, monitor {}x{}, maximized={}",client.width,client.height,target.width,target.height,w.is_maximized()));
+        }
+    }
+}
 const DETACHED_HTML: &str = include_str!("../ui/detached.html");
 const DETACHED_URL: &str = "velocityui://localhost/detached.html";
 fn detached_url(s:&str)->bool{s==DETACHED_URL||s=="http://velocityui.localhost/detached.html"}
@@ -179,14 +217,14 @@ fn disposable_new_tab(t:&Tab,detached:bool,protected:bool)->bool{
 impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { muted:false,downloads:std::rc::Rc::new(std::cell::Cell::new(0)),navigation_epoch:0,audio:false,last_audio:None,favicon:None,favicon_origin:None,zoom: 100, id, data, view: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
 #[serde(tag="cmd", rename_all="snake_case")]
-enum Command { ModRefresh, ModImport, ModDelete{id:String}, ModActivate{id:String}, ModDeactivate, ModRemove{id:String}, ModOptions{wallpaper:bool,sound:bool,live:bool}, AccentColour{colour:String}, MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin{id:String}, ExtensionOpen{id:String,options:bool,#[serde(default)] anchor:Option<f64>}, ExtensionClose, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
+enum Command { Presented, ModRefresh, ModImport, ModDelete{id:String}, ModActivate{id:String}, ModDeactivate, ModRemove{id:String}, ModOptions{wallpaper:bool,sound:bool,live:bool}, AccentColour{colour:String}, MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin{id:String}, ExtensionOpen{id:String,options:bool,#[serde(default)] anchor:Option<f64>}, ExtensionClose, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
-enum Event { ModsRefreshed(Result<Vec<local_mods::LocalMod>,String>), ModDownloaded(String,Result<(),String>), CadFile(cad_files::Request), MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), ExtensionPopupDismiss(u64), ExtensionPopupProbe(u64), ExtensionPopupMeasured(u64,[f64;2]), ExtensionPopupLink(u64,String), StoreInstallRequested(String,Option<String>), DownloadPrompt(String,String), DownloadPoll, WallpaperFocusPoll, DownloadStart(String,String,String), DownloadUpdate(String,i64,i64,&'static str,Option<PathBuf>), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), NavigationChanged(u64,u64,bool), StartupPage(u64), StartupMaintenance, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
+enum Event { ModsRefreshed(Result<Vec<local_mods::LocalMod>,String>), ModDownloaded(String,Result<(),String>), CadFile(cad_files::Request), MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), ExtensionPopupDismiss(u64), ExtensionPopupProbe(u64), ExtensionPopupMeasured(u64,[f64;2]), ExtensionPopupLink(u64,String), StoreInstallRequested(String,Option<String>), DownloadPrompt(String,String), DownloadPoll, WallpaperFocusPoll, DownloadStart(String,String,String), DownloadUpdate(String,i64,i64,&'static str,Option<PathBuf>), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), NavigationChanged(u64,u64,bool), StartupPage(u64), StartupMaintenance, RefreshViewport, SaveSession, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
 #[derive(Debug,Deserialize)]
 #[serde(tag="cmd",rename_all="snake_case")]
 enum DetachedCommand { Ready, Back, Forward, Reload, Navigate{text:String}, Return }
-struct DetachedWindow { toolbar:WebView, window:Window, site_fullscreen:bool }
+struct DetachedWindow { toolbar:WebView, window:Window, site_fullscreen:bool, fullscreen_restore:Option<FullscreenRestore> }
 // A native child WebView containing only the installed extension's own page.
 // It is not a browsing tab and has no privileged shell IPC.
 struct ExtensionPopup {
@@ -199,7 +237,7 @@ impl Drop for ExtensionPopup{
 struct App {
     // Webviews must be dropped before their contexts and parent window.
     tabs: Vec<Tab>, detached: std::collections::HashMap<u64,DetachedWindow>, chrome: Option<WebView>, extension_host: Option<WebView>, extension_popup:Option<ExtensionPopup>, context: WebContext, chrome_context: WebContext, window: Option<Window>,
-    proxy: EventLoopProxy<Event>, dir: PathBuf, disk: Disk, active: u64, next: u64, ready: bool, wallpaper_focus_sent: std::cell::Cell<Option<bool>>,
+    proxy: EventLoopProxy<Event>, dir: PathBuf, disk: Disk, active: u64, next: u64, ready: bool, presented: bool, session_save_pending: bool, wallpaper_focus_sent: std::cell::Cell<Option<bool>>,
     mods_refreshing:bool, mods_last:Option<Instant>, mod_download:Option<String>, mods_status:String,
     panel: String, closed: VecDeque<SavedTab>, notice: String, reader_text:String, zoom_dirty:bool,
     filter: control::Filter, usage: control::Usage, filter_errors: u64,
@@ -207,7 +245,7 @@ struct App {
     source_profiles: Vec<browser_import::SourceProfile>, profiles_busy:bool, profiles_refresh_notice:bool,
     history_page: usize, history_query: String,
     update_staged: Option<PathBuf>, update_release: Option<updates::Release>, update_status: String, update_busy: bool, update_last: Option<Instant>,
-    site_fullscreen:Option<(u64,u64,bool)>, main_hidden:bool, main_menu: bool, omnibox: bool, overlay: Vec<[f64;4]>, suggest_tx: std::sync::mpsc::Sender<(u64, String)>,
+    site_fullscreen:Option<(u64,u64,bool)>, fullscreen_restore:Option<FullscreenRestore>, main_hidden:bool, main_menu: bool, omnibox: bool, overlay: Vec<[f64;4]>, suggest_tx: std::sync::mpsc::Sender<(u64, String)>,
 }
 // Keyboard focus may belong to a child WebView2 HWND while Velocity is still
 // the foreground application. Query the native top-level foreground window.
@@ -311,7 +349,7 @@ impl App {
         disk.settings.cursor_glow_size=disk.settings.cursor_glow_size.clamp(40,240);
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
         let suggest_tx = suggestion_worker(proxy.clone());
-        let mut app = Self { mods_refreshing:false,mods_last:None,mod_download:None,mods_status:String::new(),source_profiles:Vec::new(),profiles_busy:false,profiles_refresh_notice:false,history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extension_popup:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false,extension_activity:"", context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, wallpaper_focus_sent: std::cell::Cell::new(None), panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
+        let mut app = Self { mods_refreshing:false,mods_last:None,mod_download:None,mods_status:String::new(),source_profiles:Vec::new(),profiles_busy:false,profiles_refresh_notice:false,history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extension_popup:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false,extension_activity:"", context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, presented:false, session_save_pending:false, wallpaper_focus_sent: std::cell::Cell::new(None), panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, fullscreen_restore:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
         let restore = if app.disk.settings.restore { app.disk.tabs.clone() } else { vec![] };
         for tab in restore.into_iter().take(TAB_LIMIT) { if internal(&tab.url) || allowed(&tab.url) { app.insert(tab); } }
         if app.tabs.is_empty() { app.insert(SavedTab::home()); }
@@ -355,9 +393,24 @@ impl App {
     }
     fn index(&self, id: u64) -> Option<usize> { self.tabs.iter().position(|t| t.id == id) }
     fn current(&self) -> usize { self.index(self.active).unwrap_or(0) }
-    fn rect(&self, page: bool) -> Rect {
-        let w = self.window.as_ref().unwrap(); let size = w.inner_size(); let scale = w.scale_factor();
+    // Winit can still report the maximised work area during a fullscreen transition.
+    // Use the actual target monitor for borderless site fullscreen, never its taskbar-reduced area.
+    fn viewport_size(w:&Window,reported:PhysicalSize<u32>,site_full:bool)->PhysicalSize<u32>{
+        if site_full {
+            if let Some(Fullscreen::Borderless(monitor))=w.fullscreen(){
+                if let Some(m)=monitor.or_else(||w.current_monitor()){return m.size();}
+            }
+            if let Some(m)=w.current_monitor(){return m.size();}
+        }
+        reported
+    }
+    fn rect(&self,page:bool)->Rect{
+        self.rect_at(page,self.window.as_ref().unwrap().inner_size())
+    }
+    fn rect_at(&self,page:bool,reported:PhysicalSize<u32>)->Rect{
+        let w=self.window.as_ref().unwrap();let scale=w.scale_factor();
         let full=self.site_fullscreen.is_some();
+        let size=Self::viewport_size(w,reported,full||w.fullscreen().is_some());
         let x = if page && !full && self.disk.settings.sidebar { (SIDE * scale).round() as u32 } else { 0 };
         let y = if page && !full { (TOP * scale).round() as u32 } else { 0 };
         Rect { position: PhysicalPosition::new(x as i32, y as i32).into(), size: PhysicalSize::new(size.width.saturating_sub(x).max(1), size.height.saturating_sub(y).max(1)).into() }
@@ -381,8 +434,8 @@ impl App {
     fn leave_site_fullscreen(&mut self) {
         if let Some((id,generation,was_fullscreen))=self.site_fullscreen.take(){
             if let Some(i)=self.index(id){if self.tabs[i].generation==generation{if let Some(v)=&self.tabs[i].view{let _=v.evaluate_script("if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});");}}}
-            if !was_fullscreen{if let Some(w)=&self.window{w.set_fullscreen(None);}}
-            self.resize();
+            if !was_fullscreen{if let Some(w)=&self.window{exit_borderless(w,&mut self.fullscreen_restore);}}
+            self.resize();self.refresh_viewport_later();
         }
     }
     fn site_fullscreen_changed(&mut self,id:u64,generation:u64,on:bool){
@@ -392,8 +445,8 @@ impl App {
         if let Some(d)=self.detached.get_mut(&id){
             if d.site_fullscreen==on{return;}
             d.site_fullscreen=on;
-            d.window.set_fullscreen(if on{Some(Fullscreen::Borderless(d.window.current_monitor()))}else{None});
-            self.resize_detached(id);
+            if on{enter_borderless(&d.window,&mut d.fullscreen_restore);}else{exit_borderless(&d.window,&mut d.fullscreen_restore);}
+            self.resize_detached(id);self.refresh_viewport_later();
             return;
         }
         if !on{
@@ -407,16 +460,36 @@ impl App {
         if self.site_fullscreen.is_some(){return;}
         let Some(w)=&self.window else{return;};
         self.site_fullscreen=Some((id,generation,w.fullscreen().is_some()));
-        w.set_fullscreen(Some(Fullscreen::Borderless(w.current_monitor())));
+        enter_borderless(w,&mut self.fullscreen_restore);
         self.main_menu=false;self.omnibox=false;self.overlay.clear();
         if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityDismissPopups && window.velocityDismissPopups();");}
-        self.resize();
+        self.resize();self.refresh_viewport_later();
         if let Some(v)=&self.tabs[i].view{let _=v.focus();}
     }
     fn set_omnibox(&mut self, open: bool) { self.omnibox=open; }
     fn set_main_menu(&mut self, open: bool) { self.main_menu=open; }
     fn sync_window_frame(&self){if let (Some(w),Some(c))=(&self.window,&self.chrome){let state=serde_json::json!({"custom":custom_frame(w),"maximized":w.is_maximized(),"fullscreen":w.fullscreen().is_some()});let _=c.evaluate_script(&format!("window.velocityWindowFrame && window.velocityWindowFrame({state});"));}}
-    fn resize(&self) { if let Some(c) = &self.chrome { let _ = c.set_bounds(self.rect(false)); } let r = self.rect(true); for t in &self.tabs { if !self.detached.contains_key(&t.id){if let Some(v) = &t.view { let _ = v.set_bounds(r); }} } self.layer();self.sync_window_frame(); }
+    fn resize(&self){if let Some(w)=&self.window{self.resize_at(w.inner_size());}}
+    fn resize_at(&self,reported:PhysicalSize<u32>){
+        if reported.width==0||reported.height==0{return;}
+        if let Some(c)=&self.chrome{let _=c.set_bounds(self.rect_at(false,reported));}
+        let r=self.rect_at(true,reported);
+        for t in &self.tabs{
+            if !self.detached.contains_key(&t.id){
+                if let Some(v)=&t.view{
+                    if self.site_fullscreen.is_some()&&t.id==self.active{
+                        layer::fullscreen_bounds(v,r);
+                    }else{let _=v.set_bounds(r);}
+                }
+            }
+        }
+        self.layer();self.sync_window_frame();
+    }
+    fn refresh_viewport_later(&self){
+        // Reconcile once more after the native borderless transition has settled.
+        let p=self.proxy.clone();
+        std::thread::spawn(move||{std::thread::sleep(Duration::from_millis(80));let _=p.send_event(Event::RefreshViewport);});
+    }
     fn sync_detached(&self){
         for (id,d) in &self.detached {
             if let Some(i)=self.index(*id){let t=&self.tabs[i];
@@ -435,8 +508,10 @@ impl App {
             let _=d.toolbar.set_bounds(Self::detached_rect(&d.window,true));
             let _=d.toolbar.set_visible(!d.site_fullscreen);
             if let Some(v)=&self.tabs[i].view{
-                let bounds=if d.site_fullscreen{let size=d.window.inner_size();Rect{position:PhysicalPosition::new(0,0).into(),size:PhysicalSize::new(size.width.max(1),size.height.max(1)).into()}}else{Self::detached_rect(&d.window,false)};
-                let _=v.set_bounds(bounds);
+                if d.site_fullscreen{
+                    let size=Self::viewport_size(&d.window,d.window.inner_size(),true);
+                    layer::fullscreen_bounds(v,Rect{position:PhysicalPosition::new(0,0).into(),size:PhysicalSize::new(size.width.max(1),size.height.max(1)).into()});
+                }else{let _=v.set_bounds(Self::detached_rect(&d.window,false));}
             }
         }
     }
@@ -482,7 +557,7 @@ impl App {
         control::resume(v);control::low(v,false);t.sleeping=false;t.pending=false;t.low=false;t.last_active=Instant::now();t.last_probe=None;
         let _=v.set_bounds(Self::detached_rect(&window,false));let _=v.set_visible(true);
         self.tabs[i].data.group=None;self.normalize_groups();
-        self.detached.insert(id,DetachedWindow{toolbar,window,site_fullscreen:false});
+        self.detached.insert(id,DetachedWindow{toolbar,window,site_fullscreen:false,fullscreen_restore:None});
         if id==self.active{
             let other=self.tabs.iter().find(|t|!self.detached.contains_key(&t.id)).map(|t|t.id);
             self.active=match other{Some(id)=>id,None=>self.insert(SavedTab::home())};
@@ -534,6 +609,14 @@ impl App {
         self.sync_detached();
     }
     fn save(&mut self) { let _=self.save_checked(); }
+    // New/select can update immediately; batch adjacent session-only writes instead of
+    // fsyncing the complete profile on the interactive tab-opening path.
+    fn schedule_session_save(&mut self){
+        if self.session_save_pending{return;}
+        self.session_save_pending=true;
+        let p=self.proxy.clone();
+        std::thread::spawn(move||{std::thread::sleep(Duration::from_millis(300));let _=p.send_event(Event::SaveSession);});
+    }
     fn save_checked(&mut self)->bool {
         self.disk.active = self.current(); self.disk.tabs = self.tabs.iter().map(|t| t.data.clone()).collect();
         if let Err(e)=write_profile(&self.dir,&self.disk){
@@ -623,7 +706,8 @@ impl App {
         let id = self.tabs[i].id; self.tabs[i].generation = self.next; self.next += 1; let generation = self.tabs[i].generation; let url = self.tabs[i].data.url.clone(); let r = self.rect(true);
         let p1 = self.proxy.clone(); let p2 = self.proxy.clone(); let p3 = self.proxy.clone();
         self.tabs[i].loading = true; self.tabs[i].error = None;
-        let builder = WebViewBuilder::new_with_web_context(&mut self.context);
+        let background=if self.disk.settings.easy.appearance=="light"{(245,246,250,255)}else{(16,17,22,255)};
+        let builder = WebViewBuilder::new_with_web_context(&mut self.context).with_background_color(background);
         #[cfg(target_os = "windows")]
         let builder = builder.with_additional_browser_args("").with_browser_extensions_enabled(true);
         if let Some(extension_id)=extensions::page_id(&url){
@@ -707,7 +791,7 @@ impl App {
                 return;
             }
         }
-        if self.tabs.len() >= TAB_LIMIT { self.notice="Tab safety limit reached (4096).".into(); return; } let mut d=SavedTab::home(); if url != HOME { d.title=match url.as_str(){CAD_URL=>"Velocity CAD".into(),MODS_URL=>"VelMods".into(),SETTINGS_URL=>"Settings".into(),SETUP_URL=>"Welcome to Velocity".into(),_=>url.clone()}; d.url=url; } let id=self.insert(d); if self.tabs.iter().filter(|t|t.view.is_some()).count()>=LIVE_LIMIT.saturating_sub(2)&&!internal(&self.tabs[self.index(id).unwrap()].data.url){self.notice="New tab queued in background to protect memory.".into();self.apply_policy();}else{self.select(id);} }
+        if self.tabs.len() >= TAB_LIMIT { self.notice="Tab safety limit reached (4096).".into();self.sync();return; } let mut d=SavedTab::home(); if url != HOME { d.title=match url.as_str(){CAD_URL=>"Velocity CAD".into(),MODS_URL=>"VelMods".into(),SETTINGS_URL=>"Settings".into(),SETUP_URL=>"Welcome to Velocity".into(),_=>url.clone()}; d.url=url; } let id=self.insert(d); if self.tabs.iter().filter(|t|t.view.is_some()).count()>=LIVE_LIMIT.saturating_sub(2)&&!internal(&self.tabs[self.index(id).unwrap()].data.url){self.notice="New tab queued in background to protect memory.".into();self.apply_policy();}else{self.select(id);} }
     fn empty_new_tab(&self,t:&Tab)->bool{
         disposable_new_tab(t,self.detached.contains_key(&t.id),t.id==self.active&&!self.panel.is_empty())
     }
@@ -1013,22 +1097,33 @@ impl App {
         // Paint the shell first; only initialise once, without a synchronous profile save.
         match &cmd {
             Command::Ready=>{
-                if self.ready{self.sync();return;}
+                if self.ready{return;}
                 self.ready=true;
                 startup_log(&self.dir,"Interface ready; bridge connected");
                 if let Some(w)=&self.window{w.set_title(concat!("Velocity Browser v",env!("VELOCITY_PUBLIC_VERSION")));}
-                self.scan_profiles(false);
-                if self.panel.is_empty()&&!internal(&self.tabs[self.current()].data.url){
-                    self.sync();
-                    let id=self.active;let p=self.proxy.clone();
-                    std::thread::spawn(move||{std::thread::sleep(Duration::from_millis(80));let _=p.send_event(Event::StartupPage(id));});
-                }else{self.show(false);}
-                let p=self.proxy.clone();
-                std::thread::spawn(move||{std::thread::sleep(Duration::from_millis(1500));let _=p.send_event(Event::StartupMaintenance);});
+                if matches!(self.panel.as_str(),"setup"|"settings"){self.scan_profiles(false);}
+                if self.panel.is_empty()&&!internal(&self.tabs[self.current()].data.url){self.sync();}
+                else{self.show(false);}
+                return;
+            },
+            Command::Presented=>{
+                if !self.ready||self.presented{return;}
+                self.presented=true;
+                if let Some(w)=&self.window{w.set_visible(true);}
+                self.resize();
+                if let Some(c)=&self.chrome{let _=c.focus();}
+                self.sync_wallpaper_focus();
+                startup_log(&self.dir,"Initial interface rendered; window shown");
+                let p=self.proxy.clone();let id=self.active;
+                std::thread::spawn(move||{
+                    // Give the shell one frame before constructing a restored website renderer.
+                    std::thread::sleep(Duration::from_millis(16));let _=p.send_event(Event::StartupPage(id));
+                    std::thread::sleep(Duration::from_millis(1500));let _=p.send_event(Event::StartupMaintenance);
+                });
                 return;
             },
             Command::WindowMinimize=>{if let Some(w)=&self.window{if custom_frame(w){w.set_minimized(true);}}return;},
-            Command::WindowMaximize=>{if let Some(w)=&self.window{if custom_frame(w){if w.fullscreen().is_some(){if self.site_fullscreen.is_none(){w.set_fullscreen(None);}}else{w.set_maximized(!w.is_maximized());}}}self.resize();return;},
+            Command::WindowMaximize=>{if let Some(w)=&self.window{if custom_frame(w){if w.fullscreen().is_some(){if self.site_fullscreen.is_none(){exit_borderless(w,&mut self.fullscreen_restore);}}else{w.set_maximized(!w.is_maximized());}}}self.resize();return;},
             Command::WindowDrag=>{if let Some(w)=&self.window{if custom_frame(w)&&w.fullscreen().is_none(){let _=w.drag_window();}}return;},
             Command::WindowResize{edge}=>{if let Some(w)=&self.window{if frame_resizable(w){if let Some(direction)=frame_direction(edge){let _=w.drag_resize_window(direction);}}}return;},
             Command::WindowClose=>return,
@@ -1152,7 +1247,7 @@ impl App {
                 return;
             },
             Command::Find { query, backwards, request } => { let p=self.proxy.clone(); let id=*request; let q=query.chars().take(300).collect::<String>(); let mut sent=false; if !q.is_empty() && self.panel.is_empty() {if let Some(v)=&self.tabs[self.current()].view {let encoded=serde_json::to_string(&q).unwrap_or_default();let js=format!("(()=>{{try{{return window.find({encoded},false,{backwards},true,false,false,false);}}catch(e){{return false;}}}})()");let callback=p.clone();sent=v.evaluate_script_with_callback(&js,move |result|{let _=callback.send_event(Event::FindResult(id,result.trim()=="true"));}).is_ok();}} if !sent {let _=p.send_event(Event::FindResult(id,false));} return; }
-            Command::Fullscreen => { if self.site_fullscreen.is_some(){self.leave_site_fullscreen();return;} self.set_main_menu(false); if let Some(w)=&self.window { if w.fullscreen().is_some(){w.set_fullscreen(None);}else{w.set_fullscreen(Some(Fullscreen::Borderless(None)));} } return; }
+            Command::Fullscreen => { if self.site_fullscreen.is_some(){self.leave_site_fullscreen();return;} self.set_main_menu(false); if let Some(w)=&self.window { if w.fullscreen().is_some(){exit_borderless(w,&mut self.fullscreen_restore);}else{enter_borderless(w,&mut self.fullscreen_restore);} } self.resize();self.refresh_viewport_later();return; }
             _ => {}
         }
         self.set_omnibox(false);
@@ -1257,7 +1352,7 @@ impl App {
             Command::SidebarOpen{url}=>{if allowed(&url){self.new_tab(url);}},
             Command::MuteTab{id}=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];let on=!t.muted;if let Some(v)=&t.view{if control::mute(v,on).is_ok(){t.muted=on;if on{t.audio=false;t.last_audio=None;t.last_active=Instant::now();let _=v.evaluate_script("document.querySelectorAll(\'audio,video\').forEach(m=>m.pause())");}else{control::resume(v);t.sleeping=false;}}}else{t.muted=on;}}},
             Command::Reader=>{if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityReaderToggle && window.velocityReaderToggle();");}},
-            Command::Ready=>{}, Command::New=>self.new_tab(HOME.into()), Command::Select{id}=>self.select(id), Command::Close{id}=>self.close(id), Command::CloseNewTabs{keep_active}=>self.close_new_tabs(keep_active),
+            Command::Ready|Command::Presented=>{}, Command::New=>{self.new_tab(HOME.into());self.schedule_session_save();return;}, Command::Select{id}=>{self.select(id);self.schedule_session_save();return;}, Command::Close{id}=>self.close(id), Command::CloseNewTabs{keep_active}=>self.close_new_tabs(keep_active),
             Command::Navigate{text}=>self.navigate(&text), Command::Open{url}=>if allowed(&url){self.navigate(&url)}, Command::Home=>self.navigate(HOME),
             Command::Back=>{let i=self.current();if let Some(v)=&self.tabs[i].view{if v.can_go_back().unwrap_or(self.tabs[i].back){let _=v.go_back();}}}, Command::Forward=>{let i=self.current();if let Some(v)=&self.tabs[i].view{if v.can_go_forward().unwrap_or(self.tabs[i].forward){let _=v.go_forward();}}},
             Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
@@ -1307,14 +1402,16 @@ impl App {
 impl ApplicationHandler<Event> for App {
     fn resumed(&mut self, el:&ActiveEventLoop) {
         if self.window.is_some(){return;}
-        let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(application_icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true);
+        let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(application_icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true).with_visible(false);
         #[cfg(windows)] let attrs={use winit::platform::windows::WindowAttributesExtWindows;attrs.with_taskbar_icon(application_icon()).with_decorations(false).with_undecorated_shadow(true)};
         let w=el.create_window(attrs).expect("window creation"); self.window=Some(w);
         let _ = fs::write(self.dir.join("startup.log"), concat!("Velocity v",env!("VELOCITY_PUBLIC_VERSION")," (build ",env!("CARGO_PKG_VERSION"),") startup\n"));
         startup_log(&self.dir, "Native window created");
         let r=self.rect(false);let p=self.proxy.clone();let p_load=self.proxy.clone();
         let log_protocol=self.dir.clone();let log_nav=self.dir.clone();let log_ipc=self.dir.clone();
+        let background=if self.disk.settings.easy.appearance=="light"{(245,246,250,255)}else{(16,17,22,255)};
         let result=WebViewBuilder::new_with_web_context(&mut self.chrome_context)
+            .with_background_color(background)
             .with_custom_protocol("velocityui".into(), move |_, request| {
                 if request.uri().path()=="/media/beancat.mp4"{return bean_cat::response(&request);}
                 if request.uri().path().starts_with("/mods-media/"){return local_mods::response(&log_protocol,&request);}
@@ -1332,7 +1429,7 @@ impl ApplicationHandler<Event> for App {
                     .body(if valid {Cow::Owned(branded_html(SHELL).into_bytes())} else {Cow::Borrowed(&b"Not found"[..])})
                     .expect("static response")
             })
-            .with_url(SHELL_URL).with_bounds(r).with_visible(true).with_focused(true)
+            .with_url(SHELL_URL).with_bounds(r).with_visible(true).with_focused(false)
             .with_navigation_handler(move |u| { let ok=shell_url(&u) || u=="about:blank"; startup_log(&log_nav, if ok {"Interface navigation allowed"} else {"Interface navigation denied"}); ok })
             .with_new_window_req_handler(|_,_|NewWindowResponse::Deny)
             .with_on_page_load_handler(move |e,_| { if matches!(e,PageLoadEvent::Finished) { let _=p_load.send_event(Event::ShellLoaded); } })
@@ -1351,7 +1448,7 @@ impl ApplicationHandler<Event> for App {
             .build_as_child(self.window.as_ref().unwrap());
         match result{
             Ok(c)=>{self.chrome=Some(c);self.resize();startup_log(&self.dir, "Interface WebView created");},
-            Err(e)=>{startup_log(&self.dir,&format!("Interface WebView failed: {e}"));let _=fs::write(self.dir.join("startup-error.txt"),e.to_string());if let Some(w)=&self.window {w.set_decorations(true);w.set_title("Velocity - WebView startup failed (see startup.log)");}return;}
+            Err(e)=>{startup_log(&self.dir,&format!("Interface WebView failed: {e}"));let _=fs::write(self.dir.join("startup-error.txt"),e.to_string());if let Some(w)=&self.window {w.set_decorations(true);w.set_title("Velocity - WebView startup failed (see startup.log)");w.set_visible(true);}return;}
         }
         let p=self.proxy.clone();std::thread::spawn(move || {std::thread::sleep(std::time::Duration::from_secs(8));let _=p.send_event(Event::ShellTimeout);});
     }
@@ -1360,7 +1457,7 @@ impl ApplicationHandler<Event> for App {
             match e{WindowEvent::CloseRequested=>self.close_detached(el,id),WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize_detached(id),_=>{}}
             return;
         }
-        if self.window.as_ref().is_some_and(|w|w.id()==window_id){match e{WindowEvent::CloseRequested=>self.close_main(el),WindowEvent::Focused(focused)=>{self.sync_wallpaper_focus();if focused{self.sync_window_frame();if self.panel=="settings"{self.sync();}}},WindowEvent::Resized(_)|WindowEvent::ScaleFactorChanged{..}=>self.resize(),_=>{}}}
+        if self.window.as_ref().is_some_and(|w|w.id()==window_id){match e{WindowEvent::CloseRequested=>self.close_main(el),WindowEvent::Focused(focused)=>{self.sync_wallpaper_focus();if focused{self.sync_window_frame();if self.panel=="settings"{self.sync();}}},WindowEvent::Resized(size)=>self.resize_at(size),WindowEvent::ScaleFactorChanged{..}=>self.resize(),_=>{}}}
     }
     fn user_event(&mut self,el:&ActiveEventLoop,e:Event){match e{
         Event::ModsRefreshed(result)=>{
@@ -1542,9 +1639,11 @@ impl ApplicationHandler<Event> for App {
             // Never restore a stale tab if the user has already navigated elsewhere.
             if self.ready&&self.active==id&&self.panel.is_empty()&&!internal(&self.tabs[self.current()].data.url)&&self.tabs[self.current()].view.is_none(){self.show(false);}
         },
+        Event::RefreshViewport=>{self.resize();if let Some(w)=&self.window{log_fullscreen_geometry(&self.dir,w);}for (&id,d) in &self.detached{self.resize_detached(id);log_fullscreen_geometry(&self.dir,&d.window);}},
+        Event::SaveSession=>{self.session_save_pending=false;self.save();},
         Event::StartupMaintenance=>{
-            // Normal exit still saves immediately; all user-initiated saves are unchanged.
-            if self.ready{self.save();control::monitor(self.proxy.clone());if self.update_last.is_none(){self.check_updates();}if (!self.disk.extension_pins.is_empty()||!self.disk.extension_manifests.is_empty())&&!self.extension_busy&&self.extensions.is_empty(){self.extension_run(extensions::Operation::List);}}
+            // Normal exit still saves immediately.
+            if self.ready{self.save();if !matches!(self.panel.as_str(),"setup"|"settings"){self.scan_profiles(false);}control::monitor(self.proxy.clone());if self.update_last.is_none(){self.check_updates();}if (!self.disk.extension_pins.is_empty()||!self.disk.extension_manifests.is_empty())&&!self.extension_busy&&self.extensions.is_empty(){self.extension_run(extensions::Operation::List);}}
         },
         Event::ProfilesDetected(profiles)=>{
             self.source_profiles=profiles;self.profiles_busy=false;
@@ -1554,11 +1653,11 @@ impl ApplicationHandler<Event> for App {
         },
         Event::NavigationChanged(id,generation,same_document)=>self.refresh_navigation(id,generation,same_document),
         Event::ShellLoaded=>{self.wallpaper_focus_sent.set(None);startup_log(&self.dir,"Interface navigation completed");if let Some(c)=&self.chrome { let _=c.evaluate_script("window.velocityHandshake && window.velocityHandshake();"); }},
-        Event::ShellTimeout=>{if !self.ready {startup_log(&self.dir,"Interface did not send ready within 8 seconds");if let Some(w)=&self.window {w.set_decorations(true);w.set_title("Velocity - interface not ready (see startup.log)");}}},
-        Event::ShellError(msg)=>{startup_log(&self.dir,&format!("Interface JavaScript error: {msg}"));if !self.ready{if let Some(w)=&self.window{w.set_decorations(true);}}},
+        Event::ShellTimeout=>{if !self.presented {startup_log(&self.dir,"Interface did not finish initial rendering within 8 seconds");if let Some(w)=&self.window {w.set_decorations(true);w.set_title("Velocity - interface not ready (see startup.log)");w.set_visible(true);}}},
+        Event::ShellError(msg)=>{startup_log(&self.dir,&format!("Interface JavaScript error: {msg}"));if !self.presented{if let Some(w)=&self.window{w.set_decorations(true);w.set_visible(true);}}},
         Event::Popup(id,generation,u)=>{if self.index(id).is_some_and(|i|self.tabs[i].generation==generation && self.tabs[i].view.is_some()){if self.main_hidden{self.main_hidden=false;if let Some(w)=&self.window{w.set_visible(true);}}self.new_tab(u);self.save();self.sync();}},
         Event::Title(id,generation,title)=>{if let Some(i)=self.index(id){if self.tabs[i].view.is_some()&&self.tabs[i].generation==generation&&!title.trim().is_empty(){self.tabs[i].data.title=title.chars().take(300).collect();let d=&self.tabs[i].data;if let Some(h)=self.disk.history.iter_mut().find(|h|h.url==d.url){h.title=d.title.clone();}self.save();self.sync();}}},
-        Event::Loaded(id,generation,done,url)=>{if url=="about:blank" {if done{if let Some(i)=self.index(id){if self.tabs[i].generation==generation&&!self.tabs[i].loading&&self.tabs[i].view.as_ref().and_then(|v|v.url().ok()).as_deref()==Some("about:blank"){if id==self.active{self.navigate(HOME);}else if self.tabs[i].downloads.get()==0{let pin=self.tabs[i].data.pinned;let group=self.tabs[i].data.group.clone();self.tabs[i]=Tab::new(id,SavedTab::home());self.tabs[i].data.pinned=pin;self.tabs[i].data.group=group;self.save();self.sync();}}}}return;}if let Some(i)=self.index(id){if self.tabs[i].view.is_none()||self.tabs[i].generation!=generation{return;}if let Some(v)=self.tabs[i].view.as_ref().filter(|_|allowed(&url)) {let _=v.evaluate_script(&format!("window.__velocityAds && window.__velocityAds({},{},{},{});window.__velocityMotion && window.__velocityMotion({});",self.disk.settings.control.youtube_ads,self.disk.settings.control.twitch_accel,self.disk.settings.control.twitch_ads,self.disk.settings.control.ads,self.disk.settings.reduce_motion));}if !done{self.tabs[i].navigation_epoch=self.tabs[i].navigation_epoch.wrapping_add(1);self.tabs[i].last_probe=None;}self.tabs[i].loading=!done;if allowed(&url){if web_origin(&self.tabs[i].data.url)!=web_origin(&url){self.tabs[i].zoom=web_origin(&url).and_then(|o|self.disk.zoom_sites.get(&o).copied()).unwrap_or(100);}if self.tabs[i].favicon_origin!=web_origin(&url){self.tabs[i].favicon=None;self.tabs[i].favicon_origin=None;}self.tabs[i].data.url=url.clone();}if done{if let Some(v)=&self.tabs[i].view{let _=v.zoom(f64::from(self.tabs[i].zoom)/100.);let _=control::request_favicon(v,self.proxy.clone(),id,generation);}if let Some((back,forward))=self.tabs[i].view.as_ref().map(|v|(v.can_go_back().unwrap_or(false),v.can_go_forward().unwrap_or(false))){self.tabs[i].back=back;self.tabs[i].forward=forward;}if allowed(&url){let title=self.tabs[i].data.title.clone();self.disk.history.retain(|h|h.url!=url);self.disk.history.insert(0,Entry{url,title});}}self.save();self.sync();}},
+        Event::Loaded(id,generation,done,url)=>{if url=="about:blank" {if done{if let Some(i)=self.index(id){if self.tabs[i].generation==generation&&!self.tabs[i].loading&&self.tabs[i].view.as_ref().and_then(|v|v.url().ok()).as_deref()==Some("about:blank"){if id==self.active{self.navigate(HOME);}else if self.tabs[i].downloads.get()==0{let pin=self.tabs[i].data.pinned;let group=self.tabs[i].data.group.clone();self.tabs[i]=Tab::new(id,SavedTab::home());self.tabs[i].data.pinned=pin;self.tabs[i].data.group=group;self.save();self.sync();}}}}return;}if let Some(i)=self.index(id){if self.tabs[i].view.is_none()||self.tabs[i].generation!=generation{return;}if let Some(v)=self.tabs[i].view.as_ref().filter(|_|allowed(&url)) {let _=v.evaluate_script(&format!("window.__velocityAds && window.__velocityAds({},{},{},{});window.__velocityMotion && window.__velocityMotion({});",self.disk.settings.control.youtube_ads,self.disk.settings.control.twitch_accel,self.disk.settings.control.twitch_ads,self.disk.settings.control.ads,self.disk.settings.reduce_motion));}if !done{self.tabs[i].navigation_epoch=self.tabs[i].navigation_epoch.wrapping_add(1);self.tabs[i].last_probe=None;}self.tabs[i].loading=!done;if allowed(&url){if web_origin(&self.tabs[i].data.url)!=web_origin(&url){self.tabs[i].zoom=web_origin(&url).and_then(|o|self.disk.zoom_sites.get(&o).copied()).unwrap_or(100);}if self.tabs[i].favicon_origin!=web_origin(&url){self.tabs[i].favicon=None;self.tabs[i].favicon_origin=None;}self.tabs[i].data.url=url.clone();}if done{if let Some(v)=&self.tabs[i].view{let _=v.set_background_color((255,255,255,255));let _=v.zoom(f64::from(self.tabs[i].zoom)/100.);let _=control::request_favicon(v,self.proxy.clone(),id,generation);}if let Some((back,forward))=self.tabs[i].view.as_ref().map(|v|(v.can_go_back().unwrap_or(false),v.can_go_forward().unwrap_or(false))){self.tabs[i].back=back;self.tabs[i].forward=forward;}if allowed(&url){let title=self.tabs[i].data.title.clone();self.disk.history.retain(|h|h.url!=url);self.disk.history.insert(0,Entry{url,title});}}self.save();self.sync();}},
     }}
 }
 fn main(){

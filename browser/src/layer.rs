@@ -36,8 +36,18 @@ pub fn extension_rect(width:i32,height:i32,scale:f64,toolbar:f64,anchor:f64,desi
 #[cfg(windows)]
 mod native {
     use super::*;
-    use wry::{WebView,WebViewExtWindows};
-    use windows::Win32::{Graphics::Gdi::{CreateRectRgn,CombineRgn,DeleteObject,SetWindowRgn,RGN_OR},UI::WindowsAndMessaging::{SetWindowPos,HWND_TOP,SWP_NOMOVE,SWP_NOSIZE,SWP_NOACTIVATE}};
+    use wry::{Rect,WebView,WebViewExtWindows};
+    use windows::Win32::{Foundation::RECT,Graphics::Gdi::{CreateRectRgn,CombineRgn,DeleteObject,SetWindowRgn,RGN_OR},UI::WindowsAndMessaging::{SetWindowPos,HWND_TOP,SWP_NOMOVE,SWP_NOSIZE,SWP_NOACTIVATE,SWP_NOZORDER}};
+    // Wry's regular resize uses an asynchronous HWND position update. Fullscreen
+    // must move the child and controller together in monitor-physical pixels.
+    pub fn fullscreen_bounds(v:&WebView,bounds:Rect){
+        let _=v.set_bounds(bounds);
+        let size=bounds.size.to_physical::<i32>(1.0);
+        unsafe{
+            let _=SetWindowPos(v.hwnd(),None,0,0,size.width,size.height,SWP_NOACTIVATE|SWP_NOZORDER);
+            let _=v.controller().SetBounds(RECT{left:0,top:0,right:size.width,bottom:size.height});
+        }
+    }
     pub fn raise(v:&WebView){unsafe{let _=SetWindowPos(v.hwnd(),Some(HWND_TOP),0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);}}
     pub fn apply(chrome:&WebView, page:Option<&WebView>, boxes:&[BoxPx])->bool{unsafe{
         let hwnd=chrome.hwnd();
@@ -56,7 +66,8 @@ mod native {
         raise(chrome);true
     }}
 }
-#[cfg(windows)] pub use native::{apply,raise};
+#[cfg(windows)] pub use native::{apply,raise,fullscreen_bounds};
+#[cfg(not(windows))] pub fn fullscreen_bounds(v:&wry::WebView,bounds:wry::Rect){let _=v.set_bounds(bounds);}
 #[cfg(not(windows))] pub fn raise(_: &wry::WebView){}
 #[cfg(not(windows))] pub fn apply(_: &wry::WebView,_:Option<&wry::WebView>,_:&[BoxPx])->bool{false}
 #[cfg(test)] mod tests{use super::*;#[test]fn dpi_and_clip(){assert_eq!(physical([4.,40.,304.,500.],1.25,1000,600),Some(BoxPx{left:5,top:50,right:380,bottom:600}));assert_eq!(physical([0.,0.,0.,1.],1.,100,100),None);assert!(physical([0.,0.,f64::NAN,1.],1.,100,100).is_none());assert_eq!(physical([-20.,-5.,120.,200.],1.,100,100),Some(BoxPx{left:0,top:0,right:100,bottom:100}));}}
