@@ -429,7 +429,7 @@ impl App {
         if frame_resizable(w){let edge=(FRAME_GRIP*scale).ceil() as i32;boxes.extend([layer::BoxPx{left:0,top:0,right:edge.min(width),bottom:height},layer::BoxPx{left:(width-edge).max(0),top:0,right:width,bottom:height},layer::BoxPx{left:0,top:(height-edge).max(0),right:width,bottom:height}]);}
         boxes.extend(self.overlay.iter().take(6).filter_map(|r|layer::physical(*r,scale,width,height)));
         if !layer::apply(c,page,&boxes){startup_log(&self.dir,"Native overlay layering failed (page remains usable)");}
-        if let Some(p)=&self.extension_popup{let _=p.view.set_bounds(self.extension_bounds(p.anchor,p.size));layer::raise(&p.view);}
+        if let Some(p)=&self.extension_popup{layer::resize_bounds(&p.view,self.extension_bounds(p.anchor,p.size));layer::raise(&p.view);}
     }
     fn leave_site_fullscreen(&mut self) {
         if let Some((id,generation,was_fullscreen))=self.site_fullscreen.take(){
@@ -472,14 +472,14 @@ impl App {
     fn resize(&self){if let Some(w)=&self.window{self.resize_at(w.inner_size());}}
     fn resize_at(&self,reported:PhysicalSize<u32>){
         if reported.width==0||reported.height==0{return;}
-        if let Some(c)=&self.chrome{let _=c.set_bounds(self.rect_at(false,reported));}
+        if let Some(c)=&self.chrome{layer::resize_bounds(c,self.rect_at(false,reported));}
         let r=self.rect_at(true,reported);
         for t in &self.tabs{
             if !self.detached.contains_key(&t.id){
                 if let Some(v)=&t.view{
                     if self.site_fullscreen.is_some()&&t.id==self.active{
                         layer::fullscreen_bounds(v,r);
-                    }else{let _=v.set_bounds(r);}
+                    }else{layer::resize_bounds(v,r);}
                 }
             }
         }
@@ -505,13 +505,13 @@ impl App {
     }
     fn resize_detached(&self,id:u64){
         if let (Some(d),Some(i))=(self.detached.get(&id),self.index(id)){
-            let _=d.toolbar.set_bounds(Self::detached_rect(&d.window,true));
+            layer::resize_bounds(&d.toolbar,Self::detached_rect(&d.window,true));
             let _=d.toolbar.set_visible(!d.site_fullscreen);
             if let Some(v)=&self.tabs[i].view{
                 if d.site_fullscreen{
                     let size=Self::viewport_size(&d.window,d.window.inner_size(),true);
                     layer::fullscreen_bounds(v,Rect{position:PhysicalPosition::new(0,0).into(),size:PhysicalSize::new(size.width.max(1),size.height.max(1)).into()});
-                }else{let _=v.set_bounds(Self::detached_rect(&d.window,false));}
+                }else{layer::resize_bounds(v,Self::detached_rect(&d.window,false));}
             }
         }
     }
@@ -555,7 +555,7 @@ impl App {
         let v=t.view.as_ref().ok_or("Website renderer is unavailable.")?;
         v.reparent(hwnd.hwnd.get()).map_err(|e|e.to_string())?;
         control::resume(v);control::low(v,false);t.sleeping=false;t.pending=false;t.low=false;t.last_active=Instant::now();t.last_probe=None;
-        let _=v.set_bounds(Self::detached_rect(&window,false));let _=v.set_visible(true);
+        layer::resize_bounds(&v,Self::detached_rect(&window,false));let _=v.set_visible(true);
         self.tabs[i].data.group=None;self.normalize_groups();
         self.detached.insert(id,DetachedWindow{toolbar,window,site_fullscreen:false,fullscreen_restore:None});
         if id==self.active{
@@ -778,9 +778,16 @@ impl App {
         if self.site_fullscreen.is_some_and(|(id,generation,_)|id!=self.active||!self.panel.is_empty()||self.index(id).is_none_or(|i|self.tabs[i].generation!=generation||self.tabs[i].view.is_none())){self.leave_site_fullscreen();}
         let i = self.current();
         if self.panel.is_empty() { self.ensure(i); }
+        let showing_shell=self.site_fullscreen.is_none()&&(!self.panel.is_empty()||self.tabs[i].view.is_none());
+        // Restore the full opaque shell *before* hiding the previous website;
+        // otherwise the uncovered parts of the parent may flash white.
+        if showing_shell{
+            if let Some(c)=&self.chrome{layer::resize_bounds(c,self.rect(false));}
+            self.layer();
+        }
         for t in &mut self.tabs { if self.detached.contains_key(&t.id){continue;} if let Some(v) = &t.view { let visible = t.id == self.active && self.panel.is_empty(); if t.id==self.active {if t.sleeping || t.pending {control::resume(v);t.sleeping=false;}if t.low {control::low(v,false);t.low=false;}} let _ = v.set_visible(visible); if visible && allowed(&t.data.url) {let _=v.evaluate_script(&format!("window.__velocityAds && window.__velocityAds({},{},{},{});window.__velocityMotion && window.__velocityMotion({});",self.disk.settings.control.youtube_ads,self.disk.settings.control.twitch_accel,self.disk.settings.control.twitch_ads,self.disk.settings.control.ads,self.disk.settings.reduce_motion));} if visible && focus { let _ = v.focus(); } } }
         if focus && (!self.panel.is_empty() || self.tabs[i].view.is_none()) { if let Some(c) = &self.chrome { let _ = c.focus(); } }
-        self.layer();
+        if !showing_shell{self.layer();}
         self.sync();
     }
     fn select(&mut self,id:u64) { if id!=self.active && !self.detached.contains_key(&id){self.leave_site_fullscreen();} if let Some(d)=self.detached.get(&id){d.window.focus_window();return;} if self.index(id).is_some() { self.set_main_menu(false);self.set_omnibox(false);self.overlay.clear(); if id!=self.active {let old=self.current();self.tabs[old].last_active=Instant::now();self.active=id;}let i=self.current();self.tabs[i].last_active=Instant::now();self.tabs[i].last_probe=None; self.panel=base_panel(&self.tabs[self.current()].data.url); self.show(false); } }
@@ -1110,7 +1117,7 @@ impl App {
                 if !self.ready||self.presented{return;}
                 self.presented=true;
                 if let Some(w)=&self.window{w.set_visible(true);}
-                self.resize();
+                self.resize();self.refresh_viewport_later();
                 if let Some(c)=&self.chrome{let _=c.focus();}
                 self.sync_wallpaper_focus();
                 startup_log(&self.dir,"Initial interface rendered; window shown");
@@ -1123,7 +1130,7 @@ impl App {
                 return;
             },
             Command::WindowMinimize=>{if let Some(w)=&self.window{if custom_frame(w){w.set_minimized(true);}}return;},
-            Command::WindowMaximize=>{if let Some(w)=&self.window{if custom_frame(w){if w.fullscreen().is_some(){if self.site_fullscreen.is_none(){exit_borderless(w,&mut self.fullscreen_restore);}}else{w.set_maximized(!w.is_maximized());}}}self.resize();return;},
+            Command::WindowMaximize=>{if let Some(w)=&self.window{if custom_frame(w){if w.fullscreen().is_some(){if self.site_fullscreen.is_none(){exit_borderless(w,&mut self.fullscreen_restore);}}else{w.set_maximized(!w.is_maximized());}}}self.resize();self.refresh_viewport_later();return;},
             Command::WindowDrag=>{if let Some(w)=&self.window{if custom_frame(w)&&w.fullscreen().is_none(){let _=w.drag_window();}}return;},
             Command::WindowResize{edge}=>{if let Some(w)=&self.window{if frame_resizable(w){if let Some(direction)=frame_direction(edge){let _=w.drag_resize_window(direction);}}}return;},
             Command::WindowClose=>return,
