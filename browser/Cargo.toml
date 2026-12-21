@@ -25,6 +25,13 @@ sysinfo = "=0.33.1"
 csv = "1.3"
 rusqlite = { version = "0.32", features = ["bundled"] }
 
+# Linux uses Wry's WebKitGTK/X11 backend; GTK must match the version used by Wry.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.19"
+wry = { version = "=0.58.2", features = ["x11"] }
+rfd = "0.15"
+fs2 = "0.4"
+
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39"
 winreg = "0.55"
