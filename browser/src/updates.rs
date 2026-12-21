@@ -28,7 +28,7 @@ fn public_label(name:Option<&str>,build:&str)->String {
 }
 fn valid_repo(s:&str)->bool { let p:Vec<_>=s.split('/').collect();p.len()==2 && p.iter().all(|x|!x.is_empty() && *x!="." && *x!=".." && x.bytes().all(|b|b.is_ascii_alphanumeric() || b"-_.".contains(&b))) }
 pub const fn store_managed()->bool { cfg!(feature="microsoft-store") }
-pub fn repo()->Option<&'static str>{if store_managed(){None}else{option_env!("VELOCITY_RELEASE_REPO").filter(|s|valid_repo(s))}}
+pub fn repo()->Option<&'static str>{if store_managed()||!cfg!(windows){None}else{option_env!("VELOCITY_RELEASE_REPO").filter(|s|valid_repo(s))}}
 fn select(r:ApiRelease,repo:&str,current:&str)->Result<Option<Release>,String>{
     if r.draft || r.prerelease{return Ok(None);}
     let v=r.tag_name.strip_prefix('v').ok_or("Release tag must be vMAJOR.MINOR.PATCH")?;
