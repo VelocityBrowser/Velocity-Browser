@@ -33,7 +33,7 @@ fn validate_gif(bytes:&[u8])->Result<(),String>{
     for frame in decoder.into_frames(){count+=1;if count>600||count*u64::from(w)*u64::from(h)>160_000_000{return Err("GIF is too long or too large to animate efficiently.".into());}frame.map_err(|e|format!("Cannot decode GIF frame: {e}"))?;}
     if count==0{return Err("GIF contains no frames.".into());}Ok(())
 }
-#[cfg(windows)]
+#[cfg(any(windows,target_os="linux"))]
 fn choose_local(dir:&Path,size:u32,allow_gif:bool)->Result<Option<String>,String>{
     let extensions:&[&str]=if allow_gif{&["png","jpg","jpeg","webp","bmp","ico","gif"]}else{&["png","jpg","jpeg","webp","bmp","ico"]};
     let Some(file)=rfd::FileDialog::new().set_title("Choose a local image").add_filter("Images",extensions).pick_file() else{return Ok(None)};
@@ -48,13 +48,13 @@ fn choose_local(dir:&Path,size:u32,allow_gif:bool)->Result<Option<String>,String
     fs::write(target,bytes).map_err(|e|e.to_string())?;
     Ok(Some(if gif{format!("{id}.gif")}else{id}))
 }
-#[cfg(windows)]
+#[cfg(any(windows,target_os="linux"))]
 pub fn choose(dir:&Path,size:u32)->Result<Option<String>,String>{choose_local(dir,size,false)}
-#[cfg(windows)]
+#[cfg(any(windows,target_os="linux"))]
 pub fn choose_wallpaper(dir:&Path)->Result<Option<String>,String>{choose_local(dir,1920,true)}
-#[cfg(not(windows))]
+#[cfg(not(any(windows,target_os="linux")))]
 pub fn choose_wallpaper(_: &Path)->Result<Option<String>,String>{Err("Local wallpaper selection requires Windows.".into())}
-#[cfg(not(windows))]
+#[cfg(not(any(windows,target_os="linux")))]
 pub fn choose(_: &Path,_:u32)->Result<Option<String>,String>{Err("Local artwork selection requires Windows.".into())}
 pub fn read(dir:&Path,uri_path:&str)->Option<Vec<u8>>{
     let name=uri_path.strip_prefix("/artwork/")?;
