@@ -1,6 +1,5 @@
-# Velocity v0.1.34
+# Velocity v0.1.35
 
-- Corrected fullscreen website and video sizing, including detached tabs.
-- Suppressed the initial blank white renderer while Velocity starts.
-- Improved new-tab responsiveness by reusing the start page and batching session saves.
-- Retains live wallpaper playback, existing browser data and Microsoft Store delivery.
+- Corrected Microsoft Store taskbar icon resources to preserve the original transparent Velocity logo instead of a Windows accent-colour backing.
+- Improved native WebView2 resizing and repainting when restoring the start page, switching tabs and maximizing the browser to prevent white rendering gaps.
+- Preserves existing profile data, live wallpapers and fullscreen behaviour.
