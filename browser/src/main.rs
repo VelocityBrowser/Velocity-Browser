@@ -1883,6 +1883,9 @@ mod cad_tests {
         assert!(page.contains("function velocitySolid("));
         assert!(page.contains("function velocityViewport("));
         assert!(!page.contains("/*__VELOCITY_CAD__*/"));
+        #[cfg(target_os="linux")]
+        assert!(data_dir().is_absolute() && data_dir().ends_with("velocity-browser"));
+        #[cfg(not(target_os="linux"))]
         assert!(data_dir().ends_with("VelocityBrowser"));
     }
 }
