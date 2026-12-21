@@ -22,7 +22,16 @@ pub fn init()->Result<(),String>{
     if std::env::var_os("DISPLAY").is_none(){return Err("This Linux preview requires an X11 or XWayland display.".into());}
     // Set only this process's backend, before GTK or winit opens a display.
     std::env::set_var("GDK_BACKEND","x11");
-    gtk::init().map_err(|e|format!("Could not initialise GTK: {e}"))
+    gtk::init().map_err(|e|format!("Could not initialise GTK: {e}"))?;
+    // Wry's winit integration documents an asynchronous GLXBadWindow
+    // (170) from GTK's embedded X11 child renderer. Winit otherwise
+    // attributes it to the next unrelated window request and panics.
+    // Match only the observed GLX error, not ordinary X11 errors.
+    winit::platform::x11::register_xlib_error_hook(Box::new(|_display,error|{
+        let error=error as *const x11_dl::xlib::XErrorEvent;
+        !error.is_null() && unsafe{(*error).error_code==170}
+    }));
+    Ok(())
 }
 pub fn downloads_folder()->Option<PathBuf>{
     // xdg-user-dir respects a user's configured (including translated) Downloads folder.
