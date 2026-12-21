@@ -107,6 +107,32 @@ mod native {
 #[cfg(windows)] pub use native::{apply,raise,fullscreen_bounds,resize_bounds};
 #[cfg(not(windows))] pub fn resize_bounds(v:&wry::WebView,bounds:wry::Rect){let _=v.set_bounds(bounds);}
 #[cfg(not(windows))] pub fn fullscreen_bounds(v:&wry::WebView,bounds:wry::Rect){resize_bounds(v,bounds);}
-#[cfg(not(windows))] pub fn raise(_: &wry::WebView){}
-#[cfg(not(windows))] pub fn apply(_: &wry::WebView,_:Option<&wry::WebView>,_:&[BoxPx])->bool{false}
+#[cfg(not(any(windows,target_os="linux")))] pub fn raise(_: &wry::WebView){}
+#[cfg(target_os="linux")]
+mod linux {
+    use super::BoxPx;
+    use gtk::prelude::*;
+    use wry::WebViewExtUnix;
+    fn surface(view:&wry::WebView)->Option<gtk::gdk::Window>{
+        view.webview().toplevel()?.window()
+    }
+    pub fn raise(v:&wry::WebView){if let Some(w)=surface(v){w.raise();}}
+    pub fn apply(chrome:&wry::WebView,page:Option<&wry::WebView>,boxes:&[BoxPx])->bool{
+        let Some(w)=surface(chrome) else{return false};
+        if page.is_none(){w.shape_combine_region(None,0,0);w.raise();return true;}
+        // GDK uses logical coordinates; the shared geometry is in physical pixels.
+        let scale=w.scale_factor().max(1);
+        let rects:Vec<_>=boxes.iter().filter(|b|b.right>b.left&&b.bottom>b.top).map(|b|{
+            let x=b.left.div_euclid(scale);let y=b.top.div_euclid(scale);
+            let right=(b.right+scale-1).div_euclid(scale);let bottom=(b.bottom+scale-1).div_euclid(scale);
+            gtk::cairo::RectangleInt::new(x,y,right-x,bottom-y)
+        }).collect();
+        let region=gtk::cairo::Region::create_rectangles(&rects);
+        // The bounding shape also clips input, leaving the website interactive
+        // outside toolbar/sidebar/popup rectangles.
+        w.shape_combine_region(Some(&region),0,0);w.raise();true
+    }
+}
+#[cfg(target_os="linux")] pub use linux::{apply,raise};
+#[cfg(not(any(windows,target_os="linux")))] pub fn apply(_: &wry::WebView,_:Option<&wry::WebView>,_:&[BoxPx])->bool{false}
 #[cfg(test)] mod tests{use super::*;#[test]fn dpi_and_clip(){assert_eq!(physical([4.,40.,304.,500.],1.25,1000,600),Some(BoxPx{left:5,top:50,right:380,bottom:600}));assert_eq!(physical([0.,0.,0.,1.],1.,100,100),None);assert!(physical([0.,0.,f64::NAN,1.],1.,100,100).is_none());assert_eq!(physical([-20.,-5.,120.,200.],1.,100,100),Some(BoxPx{left:0,top:0,right:100,bottom:100}));}}
