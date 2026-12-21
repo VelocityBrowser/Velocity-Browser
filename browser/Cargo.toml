@@ -28,6 +28,7 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 # Linux uses Wry's WebKitGTK/X11 backend; GTK must match the version used by Wry.
 [target.'cfg(target_os = "linux")'.dependencies]
 gtk = "0.19"
+x11-dl = "2.21"
 wry = { version = "=0.58.2", features = ["x11"] }
 rfd = "0.15"
 fs2 = "0.4"
