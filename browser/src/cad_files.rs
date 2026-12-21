@@ -127,7 +127,7 @@ fn read_project(path:&Path)->Result<Value,String>{
     if name.trim().is_empty(){name="Imported mesh".into();}
     Ok(json!({"format":"velocity-cad-mesh-1","name":name,"features":[],"mesh":{"source":ext,"color":"#589bfa","data":STANDARD.encode(data)}}))
 }
-#[cfg(windows)]
+#[cfg(any(windows,target_os="linux"))]
 pub fn handle(request:Request,parent:Option<&winit::window::Window>)->Value{
     let result=(||->Result<Value,String>{
         let mut dialog=rfd::FileDialog::new();
@@ -149,7 +149,7 @@ pub fn handle(request:Request,parent:Option<&winit::window::Window>)->Value{
     })();
     result.unwrap_or_else(|message|json!({"status":"error","message":message}))
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows,target_os="linux")))]
 pub fn handle(_:Request,_:Option<&winit::window::Window>)->Value{json!({"status":"error","message":"Native CAD file dialogs are currently Windows-only."})}
 
 #[cfg(test)]

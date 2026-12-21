@@ -17,6 +17,8 @@ mod default_browser;
 mod instance;
 mod cad_files;
 mod cad_import;
+#[cfg(target_os="linux")]
+mod linux;
 use std::time::{Instant, Duration};
 use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, collections::VecDeque, fs, io::Write, path::{Path, PathBuf}};
@@ -264,7 +266,10 @@ fn wallpaper_foreground(window: &Window) -> bool {
 }
 #[cfg(not(windows))]
 fn wallpaper_foreground(window: &Window) -> bool { window.has_focus() }
+#[cfg(not(target_os="linux"))]
 fn data_dir() -> PathBuf { std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("VelocityBrowser") }
+#[cfg(target_os="linux")]
+fn data_dir() -> PathBuf { linux::data_dir().expect("An absolute HOME or XDG_DATA_HOME is required") }
 fn write_profile(dir:&Path,disk:&Disk)->Result<(),String>{
     let bytes=serde_json::to_vec_pretty(disk).map_err(|e|e.to_string())?;
     let temp=dir.join(format!("state-{}.tmp",uuid::Uuid::new_v4()));
@@ -669,7 +674,7 @@ impl App {
         } else { (0,0,Vec::new()) };
         let mut data = serde_json::json!({"wallpaper_window_active":self.wallpaper_is_active(),"sidebar_hidden":self.disk.sidebar_hidden,"sidebar_links":self.disk.sidebar_links,"downloads":self.disk.downloads,"reader_text":if self.panel=="reader"{self.reader_text.as_str()}else{""},"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"dial_favicons":self.disk.favicons,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"profiles_busy":self.profiles_busy,"history_page":history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>()});
         let more = serde_json::json!({"mods_status":self.mods_status,"mods_refreshing":self.mods_refreshing,"mod_download":self.mod_download,"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_popup":self.extension_popup.as_ref().map(|p|p.id.as_str()),"extension_status":self.extension_status,"extension_activity":self.extension_activity,"extension_busy":self.extension_busy,"logins":self.disk.logins});
-        let update = serde_json::json!({"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"store_managed":updates::store_managed(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")} );
+        let update = serde_json::json!({"linux_preview":cfg!(target_os="linux"),"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"store_managed":updates::store_managed(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")} );
         if let (Some(target),Some(extra))=(data.as_object_mut(),more.as_object()){
             target.extend(extra.iter().map(|(key,value)|(key.clone(),value.clone())));
             target.insert("update".to_string(),update);
@@ -741,6 +746,8 @@ impl App {
         let init = format!("{PERF}\n{ADS_JS}\nwindow.__velocityAds && window.__velocityAds({},{},{},{});window.__velocityMotion && window.__velocityMotion({});", self.disk.settings.control.youtube_ads, self.disk.settings.control.twitch_accel, self.disk.settings.control.twitch_ads, self.disk.settings.control.ads, self.disk.settings.reduce_motion);
         let focus_proxy=self.proxy.clone();
         let last_hint=std::sync::Mutex::new(None::<(Instant,String)>);
+        #[cfg(target_os="linux")]
+        let builder=linux::downloads(builder,self.proxy.clone(),self.tabs[i].downloads.clone());
         let result = builder
             .with_initialization_script(init)
             .with_initialization_script(passwords::FOCUS_JS)
@@ -763,7 +770,8 @@ impl App {
             .with_on_page_load_handler(move |e,u| { let _ = p2.send_event(Event::Loaded(id,generation, matches!(e,PageLoadEvent::Finished),u)); })
             .with_new_window_req_handler(move |u,_| { if allowed(&u) { let _ = p3.send_event(Event::Popup(id,generation,u)); } NewWindowResponse::Deny })
             .build_as_child(self.window.as_ref().unwrap());
-        match result { Ok(v) => {if let Err(e)=passwords::configure(&v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){startup_log(&self.dir,&format!("Autofill unavailable: {e}"));}if let Err(e)=control::install(&v,self.filter.clone()){self.filter_errors+=1;startup_log(&self.dir,&format!("Request filter unavailable: {e}"));}let _=v.zoom(f64::from(self.tabs[i].zoom)/100.);let _=control::mute(&v,self.tabs[i].muted);let _=control::watch_zoom(&v,self.proxy.clone(),id,generation);if let Err(e)=control::watch_media(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native media or favicon events unavailable: {e}"));}if let Err(e)=control::watch_downloads(&v,self.proxy.clone(),self.tabs[i].downloads.clone()){startup_log(&self.dir,&format!("Download handler unavailable: {e}"));}if let Err(e)=control::watch_navigation(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native navigation events unavailable: {e}"));}let first=serde_json::to_string(&url).unwrap_or_default();if v.evaluate_script(&format!("location.replace({first});")).is_err(){let _=v.load_url(&url);}if let Err(e)=control::shortcuts(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native shortcuts unavailable: {e}"));}if let Err(e)=control::watch_fullscreen(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native fullscreen unavailable: {e}"));}self.tabs[i].view=Some(v);}, Err(e) => { self.tabs[i].loading=false; self.tabs[i].error=Some(format!("Unable to start website renderer: {e}")); } }
+        match result { Ok(v) => {if let Err(e)=passwords::configure(&v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){startup_log(&self.dir,&format!("Autofill unavailable: {e}"));}if let Err(e)=control::install(&v,self.filter.clone()){self.filter_errors+=1;startup_log(&self.dir,&format!("Request filter unavailable: {e}"));}let _=v.zoom(f64::from(self.tabs[i].zoom)/100.);let _=control::mute(&v,self.tabs[i].muted);let _=control::watch_zoom(&v,self.proxy.clone(),id,generation);if let Err(e)=control::watch_media(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native media or favicon events unavailable: {e}"));}if let Err(e)=control::watch_downloads(&v,self.proxy.clone(),self.tabs[i].downloads.clone()){startup_log(&self.dir,&format!("Download handler unavailable: {e}"));}if let Err(e)=control::watch_navigation(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native navigation events unavailable: {e}"));}#[cfg(not(target_os="linux"))] {let first=serde_json::to_string(&url).unwrap_or_default();if v.evaluate_script(&format!("location.replace({first});")).is_err(){let _=v.load_url(&url);}}
+                    #[cfg(target_os="linux")] {let _=v.load_url(&url);}if let Err(e)=control::shortcuts(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native shortcuts unavailable: {e}"));}if let Err(e)=control::watch_fullscreen(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native fullscreen unavailable: {e}"));}self.tabs[i].view=Some(v);}, Err(e) => { self.tabs[i].loading=false; self.tabs[i].error=Some(format!("Unable to start website renderer: {e}")); } }
     }
     fn refresh_mods(&mut self,force:bool){
         if self.mods_refreshing||self.mod_download.is_some()||(!force&&self.mods_last.is_some_and(|t|t.elapsed()<Duration::from_secs(300))){return;}
@@ -1073,6 +1081,7 @@ impl App {
     fn configure_passwords(&mut self){for t in &self.tabs{if let Some(v)=&t.view{if let Err(e)=passwords::configure(v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){self.notice=format!("Autofill unavailable: {e}");}}}}
     fn check_updates(&mut self) {
         if self.update_busy {return;} self.update_last=Some(Instant::now());
+        if cfg!(target_os="linux"){self.update_status="Linux preview: install newer Linux packages from the project releases when available.".into();self.sync();return;}
         if updates::store_managed(){self.update_status="Updates are managed by Microsoft Store.".into();self.sync();return;}
         if updates::repo().is_none(){self.update_status="No release channel configured for this local build.".into();self.sync();return;}
         self.update_busy=true;self.update_status="Checking for updates…".into();self.sync();let p=self.proxy.clone();
@@ -1247,6 +1256,7 @@ impl App {
                                 if let Err(e)=std::process::Command::new("explorer.exe").arg(format!("/select,{}",path.display())).spawn(){self.notice=format!("Could not show download: {e}");self.sync();}
                             }else{self.notice="This downloaded file has been moved or removed.".into();self.sync();}
                         }
+                        #[cfg(target_os="linux")] if let Some(d)=self.disk.downloads.iter().find(|d|d.id.as_str()==id.as_str()&&matches!(d.status.as_str(),"Completed"|"Saved")){if let Some(parent)=Path::new(&d.path).parent().filter(|p|p.is_absolute()){let _=std::process::Command::new("xdg-open").arg(parent).spawn();}}
                     },
                     "pause"|"resume"|"cancel"=>{if let Err(e)=control::download_action(&id,&action){self.notice=e;self.sync();}control::poll_downloads(&self.proxy);},
                     _=>{}
@@ -1396,7 +1406,7 @@ impl App {
             Command::GroupToggle{group}=>self.toggle_group(&group),
             Command::GroupUngroup{group}=>{for t in &mut self.tabs{if t.data.group.as_ref().is_some_and(|g|g.id==group){t.data.group=None;}}},
             Command::GroupNewTab{group}=>{if self.tabs.len()<TAB_LIMIT{if let Some(g)=self.group(&group){let mut d=SavedTab::home();d.group=Some(g);let id=self.insert(d);self.normalize_groups();self.select(id);}}},
-            Command::DownloadsFolder=>{#[cfg(windows)] {if let Err(e)=std::process::Command::new("explorer.exe").arg("shell:Downloads").spawn(){startup_log(&self.dir,&format!("Downloads folder: {e}"));}}},
+            Command::DownloadsFolder=>{#[cfg(windows)] {if let Err(e)=std::process::Command::new("explorer.exe").arg("shell:Downloads").spawn(){startup_log(&self.dir,&format!("Downloads folder: {e}"));}} #[cfg(target_os="linux")] {if let Some(dir)=linux::downloads_folder(){let _=std::process::Command::new("xdg-open").arg(dir).spawn();}}},
             Command::Downloads=>{self.panel="downloads".into();self.show(false);},
             Command::Print=>{if self.panel.is_empty(){if let Some(v)=&self.tabs[self.current()].view{let _=v.print();}}},
             Command::MakeDefaultBrowser|Command::OpenDefaultApps|Command::RefreshDefaultBrowser|Command::DetachTab{..}|Command::VaultFill{..}|Command::HistoryPage{..}|Command::UpdateCheck|Command::UpdateDownload|Command::UpdatePreference{..}|Command::UpdateInstall|Command::ExtensionDownload{..}|Command::ExtensionCrx|Command::ExtensionRefresh|Command::ExtensionChoose|Command::ExtensionCancel|Command::ExtensionInstall|Command::ExtensionEnable{..}|Command::ExtensionRemove{..}|Command::ExtensionPin{..}|Command::ExtensionOpen{..}|Command::ExtensionClose|Command::ExtensionManager|Command::EasySetup{..}|Command::Overlay{..}|Command::Suggest{..}|Command::Omnibox{..}|Command::MainMenu{..}|Command::Zoom{..}|Command::Find{..}|Command::Fullscreen|Command::Exit|Command::WindowMinimize|Command::WindowMaximize|Command::WindowClose|Command::WindowDrag|Command::WindowResize{..}=>{},
@@ -1407,6 +1417,13 @@ impl App {
     }
 }
 impl ApplicationHandler<Event> for App {
+    #[cfg(target_os="linux")]
+    fn about_to_wait(&mut self,el:&ActiveEventLoop){
+        // Wry embeds GTK child windows. Service GLib without blocking winit, even
+        // while there are no window events (web requests, timers and IPC).
+        for _ in 0..128 {if !gtk::events_pending(){break;} gtk::main_iteration_do(false);}
+        el.set_control_flow(ControlFlow::WaitUntil(Instant::now()+Duration::from_millis(12)));
+    }
     fn resumed(&mut self, el:&ActiveEventLoop) {
         if self.window.is_some(){return;}
         let attrs=Window::default_attributes().with_title("Velocity Browser").with_window_icon(application_icon()).with_inner_size(LogicalSize::new(1400.,900.)).with_min_inner_size(LogicalSize::new(720.,480.)).with_maximized(true).with_visible(false);
@@ -1677,7 +1694,14 @@ fn main(){
         Ok(None)=>return,
         Err(e)=>{startup_log(&data_dir(),&format!("Could not open Velocity profile: {e}"));return;}
     };
-    let el=EventLoop::<Event>::with_user_event().build().expect("event loop");
+    #[cfg(target_os="linux")]
+    let _instance_lock=match linux::prepare_profile(){Ok(lock)=>lock,Err(e)=>{eprintln!("Velocity: {e}");return;}};
+    #[cfg(target_os="linux")]
+    if let Err(e)=linux::init(){eprintln!("Velocity: {e}");std::process::exit(1);}
+    let mut builder=EventLoop::<Event>::with_user_event();
+    #[cfg(target_os="linux")]
+    {use winit::platform::x11::EventLoopBuilderExtX11;builder.with_x11();}
+    let el=builder.build().expect("event loop");
     el.set_control_flow(ControlFlow::Wait);
     let mut app=App::new(el.create_proxy());
     if let Some(url)=url {
@@ -1859,6 +1883,9 @@ mod cad_tests {
         assert!(page.contains("function velocitySolid("));
         assert!(page.contains("function velocityViewport("));
         assert!(!page.contains("/*__VELOCITY_CAD__*/"));
+        #[cfg(target_os="linux")]
+        assert!(data_dir().is_absolute() && data_dir().ends_with("velocity-browser"));
+        #[cfg(not(target_os="linux"))]
         assert!(data_dir().ends_with("VelocityBrowser"));
     }
 }

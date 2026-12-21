@@ -115,12 +115,12 @@ pub fn import(dir:&Path,file:&Path,existing_ids:&[String],room:usize)->Result<Ve
     if result.is_err(){for target in moved{let _=fs::remove_dir_all(target);}}
     result
 }
-#[cfg(windows)]
+#[cfg(any(windows,target_os="linux"))]
 pub fn choose(dir:&Path,existing_ids:&[String],room:usize)->Result<Option<Vec<LocalMod>>,String>{
     let Some(file)=rfd::FileDialog::new().set_title("Import a local VelMods pack").add_filter("VelMods pack",&["velmods"]).pick_file() else{return Ok(None)};
     import(dir,&file,existing_ids,room).map(Some)
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows,target_os="linux")))]
 pub fn choose(_: &Path,_:&[String],_:usize)->Result<Option<Vec<LocalMod>>,String>{Err("Local pack selection requires Windows.".into())}
 fn media_path(dir:&Path,uri:&str)->Option<(PathBuf,bool)>{
     let (id,name)=uri.strip_prefix("/mods-media/")?.split_once('/')?;

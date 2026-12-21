@@ -517,21 +517,59 @@ mod native {
     pub fn low(v:&WebView,on:bool) {let _=v.set_memory_usage_level(if on{MemoryUsageLevel::Low}else{MemoryUsageLevel::Normal});}
 }
 #[cfg(windows)] pub use native::*;
+#[cfg(target_os="linux")]
+mod linux {
+    use super::*;
+    use gtk::{prelude::*,gdk::ModifierType,glib::{Propagation,value::ToValue}};
+    use wry::{WebView,WebViewExtUnix};
+    pub fn mute(v:&WebView,on:bool)->Result<(), &'static str>{v.webview().set_property("is-muted",on);Ok(())}
+    pub fn quiet(v:&WebView)->bool{!v.webview().property::<bool>("is-playing-audio")}
+    pub fn watch_media(v:&WebView,p:EventLoopProxy<Event>,id:u64,generation:u64)->Result<(), &'static str>{
+        v.webview().connect_notify_local(Some("is-playing-audio"),move |view,_|{
+            let _=p.send_event(Event::AudioChanged(id,generation,view.property::<bool>("is-playing-audio")));
+        });Ok(())
+    }
+    pub fn navigation_title(v:&WebView)->Option<String>{v.webview().property::<Option<String>>("title")}
+    pub fn watch_navigation(v:&WebView,p:EventLoopProxy<Event>,id:u64,generation:u64)->Result<(), &'static str>{
+        v.webview().connect_notify_local(Some("uri"),move |_,_|{let _=p.send_event(Event::NavigationChanged(id,generation,true));});Ok(())
+    }
+    pub fn watch_fullscreen(v:&WebView,p:EventLoopProxy<Event>,id:u64,generation:u64)->Result<(), &'static str>{
+        let w=v.webview();let p2=p.clone();
+        w.connect_local("enter-fullscreen",false,move |_|{let _=p.send_event(Event::SiteFullscreen(id,generation,true));Some(true.to_value())});
+        w.connect_local("leave-fullscreen",false,move |_|{let _=p2.send_event(Event::SiteFullscreen(id,generation,false));Some(true.to_value())});Ok(())
+    }
+    pub fn shortcuts(v:&WebView,p:EventLoopProxy<Event>,id:u64,generation:u64)->Result<(), &'static str>{
+        v.webview().connect_key_press_event(move |_,e|{
+            let state=e.state();let ctrl=state.contains(ModifierType::CONTROL_MASK);let alt=state.contains(ModifierType::MOD1_MASK);let shift=state.contains(ModifierType::SHIFT_MASK);
+            let key=e.keyval().name().map(|s|s.to_ascii_lowercase()).unwrap_or_default();
+            let action=match (ctrl,alt,shift,key.as_str()){
+                (true,false,false,"t")=>"new",(true,false,true,"t")=>"reopen",(true,false,false,"w")=>"close",
+                (true,false,false,"l")=>"address",(true,false,false,"r")=>"reload",(true,false,false,"h")=>"history",
+                (true,false,false,"d")=>"bookmark",(true,false,false,"j")=>"downloads",(true,false,false,"f")=>"find",
+                (true,false,false,"space")=>"tabs",(true,false,false,"tab")=>"next",
+                (true,false,true,"tab"|"iso_left_tab")=>"previous",(false,true,false,"f")=>"menu",
+                (false,true,false,"p")=>"settings",(false,false,false,"f11")=>"fullscreen",_=>return Propagation::Proceed};
+            let _=p.send_event(Event::Shortcut(id,generation,action.into()));Propagation::Stop
+        });Ok(())
+    }
+}
+#[cfg(target_os="linux")] pub use linux::{mute,quiet,watch_media,navigation_title,watch_navigation,watch_fullscreen,shortcuts};
+
 #[cfg(not(windows))] pub fn install(_: &wry::WebView,_:Filter)->Result<(), &'static str>{Err("Native blocking is Windows-only")}
-#[cfg(not(windows))] pub fn mute(_: &wry::WebView,_:bool)->Result<(), &'static str>{Err("Windows only")}
+#[cfg(not(any(windows,target_os="linux")))] pub fn mute(_: &wry::WebView,_:bool)->Result<(), &'static str>{Err("Windows only")}
 #[cfg(not(windows))] pub fn watch_zoom(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn watch_downloads(_: &wry::WebView,_:EventLoopProxy<Event>,_:std::rc::Rc<std::cell::Cell<usize>>)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn choose_download(_: &str,_:&str){}
 #[cfg(not(windows))] pub fn download_action(_: &str,_:&str)->Result<(),String>{Err("Windows only".into())}
 #[cfg(not(windows))] pub fn poll_downloads(_: &EventLoopProxy<Event>){}
 #[cfg(not(windows))] pub fn downloads(_: &wry::WebView)->Result<(), &'static str>{Err("Windows only")}
-#[cfg(not(windows))] pub fn watch_media(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
+#[cfg(not(any(windows,target_os="linux")))] pub fn watch_media(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn request_favicon(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
-#[cfg(not(windows))] pub fn watch_navigation(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
-#[cfg(not(windows))] pub fn navigation_title(_: &wry::WebView)->Option<String>{None}
-#[cfg(not(windows))] pub fn watch_fullscreen(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
-#[cfg(not(windows))] pub fn shortcuts(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
-#[cfg(not(windows))] pub fn quiet(_: &wry::WebView)->bool{false}
+#[cfg(not(any(windows,target_os="linux")))] pub fn watch_navigation(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
+#[cfg(not(any(windows,target_os="linux")))] pub fn navigation_title(_: &wry::WebView)->Option<String>{None}
+#[cfg(not(any(windows,target_os="linux")))] pub fn watch_fullscreen(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
+#[cfg(not(any(windows,target_os="linux")))] pub fn shortcuts(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
+#[cfg(not(any(windows,target_os="linux")))] pub fn quiet(_: &wry::WebView)->bool{false}
 #[cfg(not(windows))] pub fn suspended(_: &wry::WebView)->bool{false}
 #[cfg(not(windows))] pub fn suspend(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->bool{false}
 #[cfg(not(windows))] pub fn resume(_: &wry::WebView){}
