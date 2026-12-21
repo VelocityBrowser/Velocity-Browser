@@ -4,7 +4,7 @@
  if((!yt&&!tw)||window.__velocityAds)return;
  let accelerate=false,block=false,timer=null,style=null,saved=null,waiting=false,lastSkip=null;
  const speeds=[15,8,4,2,1];
- const youtubeAds=['ytd-display-ad-renderer','ytd-promoted-sparkles-web-renderer','ytd-promoted-video-renderer','ytd-ad-slot-renderer','ytd-in-feed-ad-layout-renderer','ytd-banner-promo-renderer','ytd-action-companion-ad-renderer','.ytp-ad-overlay-container'];
+ const youtubeAds=['ytd-display-ad-renderer','ytd-promoted-sparkles-web-renderer','ytd-promoted-video-renderer','ytd-ad-slot-renderer','ytd-in-feed-ad-layout-renderer','ytd-banner-promo-renderer','ytd-action-companion-ad-renderer'];
  // Cosmetic blocking only for explicit ad placements, never the player or its ad markers.
  const twitchAds=['[data-a-target="display-ad"]','[data-test-selector="display-ad"]','[data-a-target="stream-display-ad"]','[data-a-target="sponsored-content"]'];
  const twitchMarker='[data-a-target="video-ad-label"],[data-test-selector="ad-banner-default-text"],[data-a-target="ad-countdown"],[data-test-selector="ad-countdown"],.player-ad-notice';
@@ -22,6 +22,8 @@
   if(!accelerate)return;
   const player=yt?document.querySelector('#movie_player'):document.querySelector('[data-a-target="video-player"]');
   const v=player?.querySelector('video');
+  // Do not mask enforcement or change media while the service refuses playback.
+  if(yt&&(v?.error||visible(document.querySelector('ytd-enforcement-message-view-model,yt-enforcement-message-view-model')))){restore();lastSkip=null;return;}
   // Twitch can mount the ad countdown beside the video-player element.
   // Do not infer an ad from a generic banner, chat message, or video URL.
   const ad=yt?player?.classList.contains('ad-showing'):
