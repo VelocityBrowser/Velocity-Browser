@@ -7,15 +7,18 @@ use crate::Event;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Control { pub ultra:bool, pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub twitch_ads:bool, pub twitch_accel:bool, pub trackers: bool, pub background: bool, pub gaming: bool }
-impl Default for Control { fn default() -> Self { Self { ultra:false, youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, twitch_ads:true,twitch_accel:true, trackers: true, background: true, gaming: true } } }
+pub struct Control { pub ultra:bool, pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub youtube_allow_ads: bool, pub twitch_ads:bool, pub twitch_accel:bool, pub trackers: bool, pub background: bool, pub gaming: bool }
+impl Default for Control { fn default() -> Self { Self { ultra:false, youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, youtube_allow_ads:false, twitch_ads:true,twitch_accel:true, trackers: true, background: true, gaming: true } } }
 impl Control {
     pub fn normalize(&mut self) { self.youtube_pause_background=false; self.memory_mb = match self.memory_mb {0|512|1024|2048|4096=>self.memory_mb,_=>512}; self.sleep_minutes = match self.sleep_minutes {0|1|5|15|30=>self.sleep_minutes,_=>5}; }
     // Dedicated YouTube policy: independent of general sleep delay; keep music and calls exempt.
     pub fn youtube_due(&self, idle: Duration, pressure: bool) -> bool {
         self.sleep_minutes>0 && self.youtube_saver && idle >= Duration::from_secs(if self.ultra || pressure {10} else {20})
     }
-    pub fn flags(&self) -> u8 { self.ads as u8 | ((self.trackers as u8)<<1) | ((self.twitch_ads as u8)<<2) }
+    pub fn flags(&self) -> u8 { self.ads as u8 | ((self.trackers as u8)<<1) | ((self.twitch_ads as u8)<<2) | ((self.youtube_allow_ads as u8)<<3) }
+    // These settings remain independent so a YouTube exception is reversible.
+    pub fn youtube_acceleration(&self)->bool { self.youtube_ads && !self.youtube_allow_ads }
+    pub fn youtube_cosmetic(&self)->bool { self.ads && !self.youtube_allow_ads }
     pub fn low(&self, idle: Duration, pressure: bool) -> bool { (self.background || self.gaming || self.ultra || pressure) && idle.as_secs() >= if self.gaming || self.ultra || pressure {0} else {30} }
     pub fn due(&self, idle: Duration) -> bool { self.sleep_minutes > 0 && idle >= Duration::from_secs(u64::from(self.sleep_minutes)*60) }
     pub fn discard_due(&self, idle: Duration, pressure: bool) -> bool { self.sleep_minutes > 0 && ((self.ultra && idle>=Duration::from_secs(20)) || (pressure && idle >= Duration::from_secs(30)) || (self.gaming && self.due(idle))) }
@@ -28,6 +31,15 @@ const ADS: &[&str] = &["doubleclick.net","googlesyndication.com","googleadservic
 const TRACKERS: &[&str] = &["google-analytics.com","analytics.google.com","googletagmanager.com","scorecardresearch.com","quantserve.com","hotjar.com","hotjar.io","clarity.ms","mouseflow.com","fullstory.com","segment.io","segment.com","mixpanel.com","amplitude.com","demdex.net","bluekai.com","mathtag.com"];
 fn domain_match(host:&str, rule:&str)->bool {host==rule || host.strip_suffix(rule).is_some_and(|p|p.ends_with('.'))}
 fn classify(uri:&str, flags:u8)->u8 { let Ok(u)=url::Url::parse(uri) else{return 0}; if !matches!(u.scheme(),"http"|"https"){return 0;} let Some(h)=u.host_str() else{return 0}; let h=h.trim_end_matches('.'); if flags&4!=0 && ["amazon-adsystem.com","ads.twitch.tv","twitchads.com"].iter().any(|r|domain_match(h,r)){1}else if flags&1!=0 && ADS.iter().any(|r|domain_match(h,r)){1}else if flags&2!=0 && TRACKERS.iter().any(|r|domain_match(h,r)){2}else{0} }
+// Match the actual top-level web origin, not arbitrary URL text or ad request host.
+pub fn youtube_filter_site(uri:&str)->bool {
+    url::Url::parse(uri).ok().filter(|u|matches!(u.scheme(),"http"|"https"))
+        .and_then(|u|u.host_str().map(|h|h.trim_end_matches('.').to_owned()))
+        .is_some_and(|h|domain_match(&h,"youtube.com") || domain_match(&h,"youtu.be") || domain_match(&h,"youtube-nocookie.com"))
+}
+fn request_flags(flags:u8, page:&str)->u8 {
+    if flags&8!=0 && youtube_filter_site(page) {0} else {flags&7}
+}
 pub fn youtube_video_site(uri:&str)->bool {
     url::Url::parse(uri).ok().and_then(|u|u.host_str().map(|s|s.to_owned())).is_some_and(|h|matches!(h.as_str(),"youtube.com"|"www.youtube.com"|"m.youtube.com"))
 }
@@ -109,8 +121,21 @@ mod native {
         let modern=web.cast::<ICoreWebView2_22>().and_then(|w|w.AddWebResourceRequestedFilterWithRequestSourceKinds(
             w!("*"),COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL,COREWEBVIEW2_WEB_RESOURCE_REQUEST_SOURCE_KINDS_ALL));
         if modern.is_err(){web.AddWebResourceRequestedFilter(w!("*"),COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;}
-        let handler=WebResourceRequestedEventHandler::create(Box::new(move |_,args| {
-            let Some(args)=args else{return Ok(())}; let flags=filter.flags.load(Ordering::Relaxed); if flags==0{return Ok(())};
+        let handler=WebResourceRequestedEventHandler::create(Box::new(move |sender,args| {
+            let Some(args)=args else{return Ok(())};
+            let configured=filter.flags.load(Ordering::Relaxed);
+            if configured&7==0{return Ok(())}
+            // A compatibility exception is scoped to the requesting tab's top-level
+            // YouTube page, so third-party resources on it also load normally.
+            let page=if configured&8!=0 {
+                sender.and_then(|core| {
+                    let mut source=PWSTR::null();
+                    core.Source(&mut source).ok()?;
+                    Some(take_pwstr(source))
+                }).unwrap_or_default()
+            } else {String::new()};
+            let flags=request_flags(configured,&page);
+            if flags==0{return Ok(())}
             // Check parsed hostname as wildcard matching alone is not a security boundary.
             let request=args.Request()?;let mut raw=PWSTR::null();request.Uri(&mut raw)?;let uri=take_pwstr(raw);let kind=filter.classify(&uri,flags);if kind==0{return Ok(())};
             let response=env.CreateWebResourceResponse(None::<&IStream>,403,w!("Blocked by Velocity"),w!("Cache-Control: no-store\r\nContent-Type: text/plain\r\n"))?;
@@ -577,3 +602,31 @@ mod youtube_saver_tests {
 pub fn capture_page(_: &wry::WebView,done:impl FnOnce(Result<Vec<u8>,String>)+'static)->Result<(), &'static str>{done(Err("Page capture is available on Windows.".into()));Ok(())}
 
 
+
+#[cfg(test)]
+mod youtube_filter_tests {
+    use super::*;
+    #[test]
+    fn exception_is_opt_in_and_site_scoped() {
+        let mut c:Control=serde_json::from_str("{}").unwrap();
+        assert!(!c.youtube_allow_ads);
+        assert!(c.youtube_acceleration() && c.youtube_cosmetic());
+        let yt="https://www.youtube.com/watch?v=x";
+        assert_eq!(request_flags(c.flags(),yt),7);
+        c.youtube_allow_ads=true;
+        assert!(!c.youtube_acceleration() && !c.youtube_cosmetic());
+        assert!(c.ads && c.trackers && c.twitch_ads && c.youtube_ads);
+        for page in [yt,"https://music.youtube.com/","https://youtu.be/x","https://www.youtube-nocookie.com/embed/x"] {
+            let flags=request_flags(c.flags(),page);
+            assert_eq!(flags,0);
+            assert_eq!(classify("https://ads.doubleclick.net/ad",flags),0);
+        }
+        for page in ["https://youtube.com.evil.test/","https://evil.test/?youtube.com","https://twitch.tv/","about:blank","file:///youtube.com"] {
+            assert_eq!(request_flags(c.flags(),page),7);
+            assert_eq!(classify("https://ads.doubleclick.net/ad",request_flags(c.flags(),page)),1);
+        }
+        c.youtube_allow_ads=false;
+        assert!(c.youtube_acceleration() && c.youtube_cosmetic());
+        assert_eq!(classify("https://ads.doubleclick.net/ad",request_flags(c.flags(),yt)),1);
+    }
+}
