@@ -29,6 +29,7 @@ jobs:
         with:
           workspaces: browser -> target
           prefix-key: velocity-linux-preview-v1
+          cache-on-failure: true
       - name: Compile native Linux browser
         run: cargo build --release --locked --bin velocity-browser
       - name: Unit tests
