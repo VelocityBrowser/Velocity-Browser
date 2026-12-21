@@ -23,7 +23,7 @@ console.log('Media guard checks passed.');
 // Fast ad controller: no document-wide observer; one timer; stall recovery.
 const adsScript=fs.readFileSync(path.join(__dirname,'../ui/adblock.js'),'utf8');
 function adsHarness(host){
- const events={},winEvents={};let timerCount=0,tick=null,now=0,clicks=0,marker=false,skip=false,limit=16,styles=[];
+ const events={},winEvents={};let timerCount=0,tick=null,now=0,clicks=0,marker=false,skip=false,enforcement=false,limit=16,styles=[];
  const video={muted:false,playbackRate:1,paused:false,seeking:false,readyState:4,currentTime:0};
  let playback=1;
  Object.defineProperty(video,'playbackRate',{get:()=>playback,set:v=>{if(v>limit)throw Error('unsupported playback rate');playback=v;}});
@@ -31,10 +31,10 @@ function adsHarness(host){
  const skipButton={disabled:false,getClientRects:()=>[1],click(){clicks++;}};
  const classes=new Set(['ad-showing']);
  const player={querySelector:s=>s==='video'?video:s.includes('ytp-skip')&&skip?skipButton:s.includes('video-ad-label')&&marker?adLabel:null,classList:{contains:s=>classes.has(s)}};
- const document={documentElement:null,head:null,addEventListener(n,f){events[n]=f;},createElement(){return {isConnected:false,remove(){this.isConnected=false;}};},querySelector(s){return s==='#movie_player'||s==='[data-a-target="video-player"]'?player:s.includes('video-ad-label')&&marker?adLabel:null;}};
+ const document={documentElement:null,head:null,addEventListener(n,f){events[n]=f;},createElement(){return {isConnected:false,remove(){this.isConnected=false;}};},querySelector(s){return s.includes('enforcement-message')&&enforcement?adLabel:s==='#movie_player'||s==='[data-a-target="video-player"]'?player:s.includes('video-ad-label')&&marker?adLabel:null;}};
  const window={addEventListener(n,f){winEvents[n]=f;}};window.top=window;
  vm.runInNewContext(adsScript,{window,document,location:{hostname:host},Date:{now:()=>now},setInterval(f){timerCount++;tick=f;return 1;},clearInterval(){timerCount--;tick=null;}});
- return {window,document,events,winEvents,video,classes,player,adLabel,styles,mark(v){marker=v;},limit(v){limit=v;},root(){document.documentElement={append(s){s.isConnected=true;styles.push(s);}};},timers(){return timerCount;},advance(ms){now+=ms;tick?.();},enableSkip(){skip=true;},clicks:()=>clicks};
+ return {window,document,events,winEvents,video,classes,player,adLabel,styles,mark(v){marker=v;},enforce(v){enforcement=v;},limit(v){limit=v;},root(){document.documentElement={append(s){s.isConnected=true;styles.push(s);}};},timers(){return timerCount;},advance(ms){now+=ms;tick?.();},enableSkip(){skip=true;},clicks:()=>clicks};
 }
 let a=adsHarness('www.youtube.com');
 a.window.__velocityAds(true,false);assert.equal(a.timers(),0);
@@ -49,6 +49,14 @@ a.classes.clear();a.advance(150);assert.equal(a.video.muted,false);
 a.classes.add('ad-showing');a.video.playbackRate=1.25;a.events['yt-navigate-finish']();assert.equal(a.video.playbackRate,15);
 a.enableSkip();a.advance(150);a.advance(150);assert.equal(a.clicks(),1);
 a.window.__velocityAds(false,false);assert.equal(a.timers(),0);assert.equal(a.video.playbackRate,1.25);
+a=adsHarness('www.youtube.com');a.root();a.window.__velocityAds(true,false,false,true);
+assert(!a.styles[0].textContent.includes('ytp-ad-overlay-container'));
+assert.equal(a.video.playbackRate,15);
+a.enforce(true);a.advance(150);assert.equal(a.video.playbackRate,1);assert.equal(a.video.muted,false);
+a.enableSkip();a.advance(150);assert.equal(a.clicks(),0);
+a.window.__velocityAds(false,false,false,false);assert.equal(a.timers(),0);assert(!a.styles[0].isConnected);
+a.enforce(false);a.window.__velocityAds(true,false,false,true);assert.equal(a.timers(),1);assert.equal(a.clicks(),1);
+a.window.__velocityAds(false,false,false,false);
 a=adsHarness('www.twitch.tv');a.root();a.window.__velocityAds(false,true,true);assert.equal(a.video.playbackRate,1);
 a.mark(true);a.advance(150);assert.equal(a.video.playbackRate,15);
 a.adLabel.hidden=true;a.advance(150);assert.equal(a.video.playbackRate,1);assert.equal(a.video.muted,false);
