@@ -55,10 +55,19 @@ try {
     $manifest.Package.Applications.Application.VisualElements.DisplayName = $DisplayName
     $manifest.Save((Join-Path $staging 'AppxManifest.xml'))
     # Generate Store logos from the existing Velocity artwork, not placeholder art.
+    # Target-size unplated assets let Windows use the logo's own alpha on taskbar,
+    # Start search, Alt+Tab and other shell surfaces rather than an accent tile.
     Add-Type -AssemblyName System.Drawing
     $source = [System.Drawing.Image]::FromFile((Resolve-Path 'assets/velocity.png').Path)
+    $logos = @(@{Name='StoreLogo.png';Size=50},@{Name='Square44x44Logo.png';Size=44},@{Name='Square150x150Logo.png';Size=150})
+    $targetSizes = @(16,20,24,30,32,36,40,44,48,60,64,72,80,96,256)
+    foreach ($n in $targetSizes) {
+        $logos += @{Name="Square44x44Logo.targetsize-${n}_altform-unplated.png";Size=$n}
+        $logos += @{Name="Square44x44Logo.targetsize-${n}_altform-lightunplated.png";Size=$n}
+        $logos += @{Name="Square44x44Logo.targetsize-${n}.png";Size=$n}
+    }
     try {
-        foreach ($logo in @(@{Name='StoreLogo.png';Size=50},@{Name='Square44x44Logo.png';Size=44},@{Name='Square150x150Logo.png';Size=150})) {
+        foreach ($logo in $logos) {
             $n = [int]$logo.Size
             $bitmap = [System.Drawing.Bitmap]::new($n,$n,[System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
             $g = [System.Drawing.Graphics]::FromImage($bitmap)
@@ -67,6 +76,7 @@ try {
                 $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
                 $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
                 $g.DrawImage($source,0,0,$n,$n)
+                if ($bitmap.GetPixel(0,0).A -ne 0) { throw "Expected transparent logo corner: $($logo.Name)" }
                 $bitmap.Save((Join-Path $assets $logo.Name),[System.Drawing.Imaging.ImageFormat]::Png)
             } finally { $g.Dispose(); $bitmap.Dispose() }
         }
@@ -74,6 +84,16 @@ try {
     $makeappx = Get-ChildItem -Path (Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin') -Filter 'makeappx.exe' -Recurse -File |
         Where-Object { $_.Directory.Name -eq 'x64' } | Sort-Object { try { [version]$_.Directory.Parent.Name } catch { [version]'0.0' } } -Descending | Select-Object -First 1
     if (!$makeappx) { throw 'Windows SDK MakeAppx.exe not found.' }
+    # MakeAppx alone does not index target-size candidates. Generate a PRI so
+    # Windows actually resolves the unplated icon variants from the manifest.
+    $makepri = Join-Path $makeappx.Directory.FullName 'makepri.exe'
+    if (!(Test-Path -LiteralPath $makepri)) { throw 'Windows SDK MakePri.exe not found.' }
+    $priConfig = Join-Path $work 'priconfig.xml'
+    $priFile = Join-Path $staging 'resources.pri'
+    & $makepri createconfig /cf $priConfig /dq en-GB
+    if ($LASTEXITCODE -ne 0) { throw 'PRI configuration generation failed.' }
+    & $makepri new /pr $staging /cf $priConfig /of $priFile
+    if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $priFile)) { throw 'Store icon resource indexing failed.' }
     $label = if ($ValidationOnly) { 'Validation-Only' } else { 'Submission' }
     $out = Join-Path $dest "Velocity-$label-$msixVersion-x64.msix"
     & $makeappx.FullName pack /d $staging /p $out /o
@@ -84,6 +104,16 @@ try {
     if ((Get-FileHash (Join-Path $unpacked 'Velocity.exe') -Algorithm SHA256).Hash -ne $expected) { throw 'Packaged executable hash mismatch.' }
     [xml]$packed = Get-Content (Join-Path $unpacked 'AppxManifest.xml') -Raw
     if ($packed.Package.Identity.Name -cne $PackageName -or $packed.Package.Identity.Publisher -cne $Publisher -or $packed.Package.Identity.Version -cne $msixVersion) { throw 'Packaged identity mismatch.' }
+    if ($packed.Package.Applications.Application.VisualElements.BackgroundColor -ne 'transparent') { throw 'Store icon background must remain transparent.' }
+    if (!(Test-Path -LiteralPath (Join-Path $unpacked 'resources.pri'))) { throw 'Packaged icon resource index missing.' }
+    foreach ($logo in $logos) {
+        $iconPath = Join-Path (Join-Path $unpacked 'Assets') $logo.Name
+        if (!(Test-Path -LiteralPath $iconPath)) { throw "Packaged icon missing: $($logo.Name)" }
+        $icon = [System.Drawing.Bitmap]::new($iconPath)
+        try {
+            if ($icon.Width -ne $logo.Size -or $icon.Height -ne $logo.Size -or $icon.GetPixel(0,0).A -ne 0) { throw "Packaged icon dimensions/alpha invalid: $($logo.Name)" }
+        } finally { $icon.Dispose() }
+    }
     Get-FileHash $out -Algorithm SHA256 | Format-List
     Write-Host "Created unsigned MSIX: $out"
     if ($ValidationOnly) { Write-Host 'Validation only: not a Store submission package and not intended for public installation.' }
