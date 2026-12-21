@@ -1,0 +1,10 @@
+[Desktop Entry]
+Name=Velocity Browser
+Comment=Browse the web with Velocity
+Exec=velocity-browser %u
+Icon=velocity-browser
+Terminal=false
+Type=Application
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+StartupNotify=true
