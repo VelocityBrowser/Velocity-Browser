@@ -11,6 +11,7 @@ cleanup() {
   if [[ -n "$app_pid" ]]; then kill "$app_pid" 2>/dev/null || true; fi
   if [[ -n "$server_pid" ]]; then kill "$server_pid" 2>/dev/null || true; fi
   if [[ -n "$wm_pid" ]]; then kill "$wm_pid" 2>/dev/null || true; fi
+  if [[ "$code" != 0 ]]; then cat dist/linux-smoke/app.log 2>/dev/null || true; cat "$XDG_DATA_HOME/velocity-browser/startup.log" 2>/dev/null || true; fi
   if [[ -d "$XDG_DATA_HOME/velocity-browser" ]]; then
     cp "$XDG_DATA_HOME/velocity-browser/"{startup.log,state.json} dist/linux-smoke/ 2>/dev/null || true
   fi
