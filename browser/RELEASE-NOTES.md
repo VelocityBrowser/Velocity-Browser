@@ -1,5 +1,5 @@
-# Velocity v0.1.35
+# Velocity v0.1.36
 
-- Corrected Microsoft Store taskbar icon resources to preserve the original transparent Velocity logo instead of a Windows accent-colour backing.
-- Improved native WebView2 resizing and repainting when restoring the start page, switching tabs and maximizing the browser to prevent white rendering gaps.
-- Preserves existing profile data, live wallpapers and fullscreen behaviour.
+- Added an optional Allow ads on YouTube setting in Privacy and Video settings, so YouTube can use normal playback while ad and tracker protections remain enabled on other websites.
+- Improved YouTube ad controller compatibility by preserving in-player controls and restoring normal playback speed and audio if an enforcement message appears.
+- Existing ad-blocking preferences are preserved. YouTube may still detect ad blocking when the exception is disabled; ad-free playback is not guaranteed. Reload YouTube after changing the setting.
