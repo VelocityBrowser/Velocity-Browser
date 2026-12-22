@@ -12,6 +12,7 @@ mod store;
 mod passwords;
 mod bean_cat;
 mod updates;
+mod store_updates;
 mod browser_import;
 mod default_browser;
 mod instance;
@@ -235,6 +236,8 @@ impl Drop for ExtensionPopup{
     fn drop(&mut self){self.running.store(false,std::sync::atomic::Ordering::Release);}
 }
 struct App {
+    // Drop Store operations before the native window they are associated with.
+    store_update: store_updates::StoreUpdater,
     // Webviews must be dropped before their contexts and parent window.
     tabs: Vec<Tab>, detached: std::collections::HashMap<u64,DetachedWindow>, chrome: Option<WebView>, extension_host: Option<WebView>, extension_popup:Option<ExtensionPopup>, context: WebContext, chrome_context: WebContext, window: Option<Window>,
     proxy: EventLoopProxy<Event>, dir: PathBuf, disk: Disk, active: u64, next: u64, ready: bool, presented: bool, session_save_pending: bool, wallpaper_focus_sent: std::cell::Cell<Option<bool>>,
@@ -349,7 +352,7 @@ impl App {
         disk.settings.cursor_glow_size=disk.settings.cursor_glow_size.clamp(40,240);
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
         let suggest_tx = suggestion_worker(proxy.clone());
-        let mut app = Self { mods_refreshing:false,mods_last:None,mod_download:None,mods_status:String::new(),source_profiles:Vec::new(),profiles_busy:false,profiles_refresh_notice:false,history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extension_popup:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false,extension_activity:"", context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, presented:false, session_save_pending:false, wallpaper_focus_sent: std::cell::Cell::new(None), panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, fullscreen_restore:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
+        let mut app = Self { store_update:store_updates::StoreUpdater::default(),mods_refreshing:false,mods_last:None,mod_download:None,mods_status:String::new(),source_profiles:Vec::new(),profiles_busy:false,profiles_refresh_notice:false,history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extension_popup:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false,extension_activity:"", context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, presented:false, session_save_pending:false, wallpaper_focus_sent: std::cell::Cell::new(None), panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, fullscreen_restore:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
         let restore = if app.disk.settings.restore { app.disk.tabs.clone() } else { vec![] };
         for tab in restore.into_iter().take(TAB_LIMIT) { if internal(&tab.url) || allowed(&tab.url) { app.insert(tab); } }
         if app.tabs.is_empty() { app.insert(SavedTab::home()); }
@@ -669,7 +672,7 @@ impl App {
         } else { (0,0,Vec::new()) };
         let mut data = serde_json::json!({"wallpaper_window_active":self.wallpaper_is_active(),"sidebar_hidden":self.disk.sidebar_hidden,"sidebar_links":self.disk.sidebar_links,"downloads":self.disk.downloads,"reader_text":if self.panel=="reader"{self.reader_text.as_str()}else{""},"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"dial_favicons":self.disk.favicons,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"profiles_busy":self.profiles_busy,"history_page":history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>()});
         let more = serde_json::json!({"mods_status":self.mods_status,"mods_refreshing":self.mods_refreshing,"mod_download":self.mod_download,"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_popup":self.extension_popup.as_ref().map(|p|p.id.as_str()),"extension_status":self.extension_status,"extension_activity":self.extension_activity,"extension_busy":self.extension_busy,"logins":self.disk.logins});
-        let update = serde_json::json!({"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"store_managed":updates::store_managed(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")} );
+        let update = serde_json::json!({"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"store_managed":updates::store_managed(),"store_available":self.store_update.available(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")} );
         if let (Some(target),Some(extra))=(data.as_object_mut(),more.as_object()){
             target.extend(extra.iter().map(|(key,value)|(key.clone(),value.clone())));
             target.insert("update".to_string(),update);
@@ -1073,10 +1076,39 @@ impl App {
     fn configure_passwords(&mut self){for t in &self.tabs{if let Some(v)=&t.view{if let Err(e)=passwords::configure(v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){self.notice=format!("Autofill unavailable: {e}");}}}}
     fn check_updates(&mut self) {
         if self.update_busy {return;} self.update_last=Some(Instant::now());
-        if updates::store_managed(){self.update_status="Updates are managed by Microsoft Store.".into();self.sync();return;}
+        if updates::store_managed(){
+            let result=self.window.as_ref().ok_or_else(||"Browser window is not ready.".to_string()).and_then(|w|self.store_update.check(w));
+            self.update_busy=result.is_ok();
+            self.update_status=match result{Ok(())=>"Checking Microsoft Store for updates…".into(),Err(e)=>format!("Could not check Microsoft Store: {e}")};
+            self.sync();return;
+        }
         if updates::repo().is_none(){self.update_status="No release channel configured for this local build.".into();self.sync();return;}
         self.update_busy=true;self.update_status="Checking for updates…".into();self.sync();let p=self.proxy.clone();
         std::thread::spawn(move||{let _=p.send_event(Event::UpdateChecked(updates::check()));});
+    }
+    fn install_store_update(&mut self) {
+        if self.update_busy || !self.store_update.available(){return;}
+        if !self.save_checked(){self.update_status="Update deferred: could not save browser data.".into();self.sync();return;}
+        let result=self.store_update.install();
+        self.update_busy=result.is_ok();
+        self.update_status=match result{Ok(())=>"Microsoft Store is handling the update. Velocity may close to finish installation.".into(),Err(e)=>format!("Could not start Store update: {e}")};
+        self.sync();
+    }
+    fn poll_store_update(&mut self){
+        use store_updates::{Completion,InstallOutcome};
+        if let Some(result)=self.store_update.poll(){
+            self.update_busy=false;
+            self.update_status=match result{
+                Completion::Checked(Ok(true))=>"An update is available from Microsoft Store.".into(),
+                Completion::Checked(Ok(false))=>"You are up to date.".into(),
+                Completion::Checked(Err(e))=>format!("Could not check Microsoft Store: {e}"),
+                Completion::Installed(Ok(InstallOutcome::Completed))=>"Microsoft Store completed the update. Reopen Velocity if needed.".into(),
+                Completion::Installed(Ok(InstallOutcome::Canceled))=>"Update canceled. You can try again when convenient.".into(),
+                Completion::Installed(Ok(InstallOutcome::Deferred(state)))=>format!("Microsoft Store returned {state}. Check again or retry later."),
+                Completion::Installed(Err(e))=>format!("Store update failed: {e}"),
+            };
+            self.sync();
+        }
     }
     fn stage_update(&mut self) {
         if updates::store_managed() || self.update_busy || self.update_staged.is_some(){return;}
@@ -1609,7 +1641,7 @@ impl ApplicationHandler<Event> for App {
         Event::DetachedUi(id,cmd)=>self.detached_action(id,cmd),
         Event::UpdateChecked(result)=>{self.update_busy=false;match result{Ok(r)=>{if self.update_release.as_ref().map(|v|(&v.version,&v.sha256))!=r.as_ref().map(|v|(&v.version,&v.sha256)){self.update_staged=None;}self.update_release=r;self.update_status=if self.update_staged.is_some(){self.ready_update_message()}else if self.update_release.is_some(){"A new version is available.".into()}else{"You are up to date.".into()};},Err(e)=>{self.update_status=e;}}self.sync();if self.disk.settings.auto_updates{self.stage_update();}},
         Event::UpdateDownloaded(result)=>{self.update_busy=false;self.update_status=match result{Ok(path)=>{self.update_staged=Some(path);self.ready_update_message()},Err(e)=>format!("Download failed: {e}")};self.sync();},
-        Event::Ui(Command::UpdateInstall)=>{if !self.update_busy && self.update_staged.is_some() && self.update_release.is_some(){if !self.save_checked(){self.update_status="Update deferred: could not save browser data.".into();self.sync();}else if let (Some(r),Some(path))=(&self.update_release,&self.update_staged){match updates::install_after_exit(r,path,true){Ok(())=>el.exit(),Err(e)=>{self.update_status=format!("Could not start update: {e}");self.sync();}}}}},
+        Event::Ui(Command::UpdateInstall)=>{if updates::store_managed(){self.install_store_update();return;}if !self.update_busy && self.update_staged.is_some() && self.update_release.is_some(){if !self.save_checked(){self.update_status="Update deferred: could not save browser data.".into();self.sync();}else if let (Some(r),Some(path))=(&self.update_release,&self.update_staged){match updates::install_after_exit(r,path,true){Ok(())=>el.exit(),Err(e)=>{self.update_status=format!("Could not start update: {e}");self.sync();}}}}},
         Event::PackageReady(result)=>{self.extension_busy=false;match result{Ok(m)=>{self.extension_pending=Some(m);self.extension_activity="review";self.extension_status.clear();},Err(e)=>{self.extension_activity="error";self.extension_status=e}}self.sync();},
         Event::ExtensionList(result)=>{self.extension_busy=false;match result{Ok(rows)=>{self.extensions=rows.into_iter().filter(|e|!extensions::engine_component(e)||self.disk.extension_manifests.contains_key(&e.id)).collect();self.disk.extension_pins.retain(|id|self.extensions.iter().any(|e|&e.id==id));self.disk.extension_manifests.retain(|id,_|self.extensions.iter().any(|e|&e.id==id));
             for m in self.disk.extension_manifests.values_mut(){if let Ok(current)=extensions::inspect(&m.path){if current.version==m.version&&current.permissions==m.permissions{m.popup=current.popup;m.options=current.options;m.icon=current.icon;}}}
@@ -1636,7 +1668,7 @@ impl ApplicationHandler<Event> for App {
         Event::FindResult(request,found)=>{if let Some(c)=&self.chrome {let _=c.evaluate_script(&format!("window.velocityFindResult && window.velocityFindResult({request},{found});"));}},
         Event::Ui(Command::WindowClose)=>self.close_main(el),
         Event::Ui(Command::Exit)=>self.normal_exit(el),
-        Event::Usage(usage)=>{if self.panel=="mods"{self.refresh_mods(false);}if self.ready&&updates::repo().is_some()&&self.update_last.is_some_and(|t|t.elapsed()>=Duration::from_secs(900)){self.check_updates();}self.usage=usage;if self.zoom_dirty{self.zoom_dirty=false;self.save();}self.apply_policy();let i=self.current();if self.panel.is_empty()&&self.tabs[i].view.is_none()&&self.tabs[i].error.as_ref().is_some_and(|e|e.starts_with("Live tab budget"))&&self.tabs.iter().filter(|t|t.view.is_some()).count()<LIVE_LIMIT{self.show(false);}let (ads,trackers)=self.filter.counts();if self.panel=="performance"||!self.overlay.is_empty(){if let Some(v)=&self.chrome{let d=serde_json::json!({"usage":usage,"ads":ads,"trackers":trackers,"filter_errors":self.filter_errors});let _=v.evaluate_script(&format!("window.velocityUsage && window.velocityUsage({d});"));}}},
+        Event::Usage(usage)=>{if updates::store_managed(){self.poll_store_update();}if self.panel=="mods"{self.refresh_mods(false);}if self.ready&&(updates::store_managed()||updates::repo().is_some())&&self.update_last.is_some_and(|t|t.elapsed()>=Duration::from_secs(900)){self.check_updates();}self.usage=usage;if self.zoom_dirty{self.zoom_dirty=false;self.save();}self.apply_policy();let i=self.current();if self.panel.is_empty()&&self.tabs[i].view.is_none()&&self.tabs[i].error.as_ref().is_some_and(|e|e.starts_with("Live tab budget"))&&self.tabs.iter().filter(|t|t.view.is_some()).count()<LIVE_LIMIT{self.show(false);}let (ads,trackers)=self.filter.counts();if self.panel=="performance"||!self.overlay.is_empty(){if let Some(v)=&self.chrome{let d=serde_json::json!({"usage":usage,"ads":ads,"trackers":trackers,"filter_errors":self.filter_errors});let _=v.evaluate_script(&format!("window.velocityUsage && window.velocityUsage({d});"));}}},
         Event::SleepProbe(id,generation,epoch,url,manual,safe)=>self.finish_probe(id,generation,epoch,url,manual,safe),
         Event::YouTubeProbe(id,generation,epoch,url,safe)=>self.finish_youtube_probe(id,generation,epoch,url,safe),
         Event::SuspendDone(id,generation)=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];if t.generation==generation {t.pending=false;if let Some(v)=&t.view {if t.downloads.get()>0 || id==self.active || self.detached.contains_key(&id) || t.data.pinned || t.audio || recently_audible(t.last_audio) || !control::quiet(v) || self.disk.settings.control.sleep_minutes==0{control::resume(v);t.sleeping=false;}else{t.sleeping=control::suspended(v);}}}}self.sync();},
