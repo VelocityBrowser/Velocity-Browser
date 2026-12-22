@@ -148,3 +148,43 @@ console.log('Video pop-out click checks passed.');
  assert(menu.children.find(n=>n.cls==='extension-flyout-footer').children.every(n=>n.label!=='Manage extensions'));
  console.log('Extension flyout management, anchored popups, pins, in-place install progress and permission review passed.');
 }
+
+
+// Native Store edition exposes update actions without the GitHub release object.
+// The standalone edition must retain its existing controls.
+{
+ const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
+ const start=html.indexOf('function updateDetails('),end=html.indexOf('function about()',start);
+ assert(start>=0&&end>start);
+ class Node{
+  constructor(tag='div',cls='',label=''){this.tag=tag;this.cls=cls;this.label=label;this.children=[];this.attrs={};const classes=new Set(cls.split(' '));this.classList={contains:k=>classes.has(k),add:k=>classes.add(k),remove:k=>classes.delete(k),toggle(k,v){if(v)classes.add(k);else classes.delete(k);}};}
+  append(...nodes){this.children.push(...nodes);}
+  replaceChildren(...nodes){this.children=nodes;}
+  setAttribute(k,v){this.attrs[k]=v;}
+ }
+ const menu=new Node('div','hidden'),easy=new Node('div','hidden'),badge=new Node('button','hidden'),calls=[];
+ const state={update:{store_managed:true,store_available:false,busy:false,version:'0.1.36',status:'You are up to date.'},settings:{auto_updates:true},panel:'settings'};
+ const context=vm.createContext({
+  S:state,quickMode:'',promptedUpdate:'',el:(...args)=>new Node(...args),btn:(label,action,cls)=>Object.assign(new Node('button',cls,label),{action}),
+  $:id=>({'update-button':badge,easy,menu}[id]),
+  send:(cmd,data)=>calls.push({cmd,data}),closeEasy:()=>easy.classList.add('hidden'),closeMainMenu(){},hideBox(){},reportOverlay(){}
+ });
+ vm.runInContext(html.slice(start,end),context);
+ const all=n=>[n,...n.children.flatMap(all)],find=(node,label)=>all(node).find(n=>n.label===label);
+ let pane=new Node();
+ context.updateDetails(pane,true);
+ assert(find(pane,'Check for updates'));
+ assert(!find(pane,'Update now'));
+ find(pane,'Check for updates').action();
+ assert.equal(calls.pop().cmd,'update_check');
+ context.refreshUpdate();assert(badge.classList.contains('hidden'));
+ state.update.store_available=true;state.update.status='An update is available from Microsoft Store.';
+ context.refreshUpdate();assert(!badge.classList.contains('hidden'));assert(!easy.classList.contains('hidden'));
+ const update=find(easy,'Update now');assert(update&&!update.disabled);update.action();assert.equal(calls.pop().cmd,'update_install');
+ state.update.busy=true;context.refreshUpdate();assert(find(easy,'Update now').disabled);assert(find(easy,'Check for updates').disabled);
+ state.update.busy=false;state.update.store_available=false;state.update.status='You are up to date.';
+ context.refreshUpdate();assert(badge.classList.contains('hidden'));assert(!find(easy,'Update now'));assert(find(easy,'Check for updates'));
+ state.update={store_managed:false,version:'0.1.36',repo:'VelocityBrowser/Velocity-Browser',busy:false};
+ pane=new Node();context.updateDetails(pane,true);assert(find(pane,'Automatic updates'));assert(find(pane,'Check for updates'));assert(!find(pane,'Update now'));
+ console.log('Microsoft Store update controls, notification, busy state and standalone separation passed.');
+}

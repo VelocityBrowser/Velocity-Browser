@@ -1,5 +1,6 @@
-# Velocity v0.1.36
+# Velocity v0.1.37
 
-- Added an optional Allow ads on YouTube setting in Privacy and Video settings, so YouTube can use normal playback while ad and tracker protections remain enabled on other websites.
-- Improved YouTube ad controller compatibility by preserving in-player controls and restoring normal playback speed and audio if an enforcement message appears.
-- Existing ad-blocking preferences are preserved. YouTube may still detect ad blocking when the exception is disabled; ad-free playback is not guaranteed. Reload YouTube after changing the setting.
+- Added in-browser Microsoft Store update checks on startup and every 15 minutes.
+- New update notification and Check for updates / Update now controls in Settings → Update and recovery.
+- Store-managed installation uses Microsoft's native package update API and saves browser data before starting. Windows may prompt for permission and close Velocity to install the update.
+- Standalone GitHub updates remain unchanged. Store availability and installation depend on the Microsoft Store delivering a newer eligible package.
