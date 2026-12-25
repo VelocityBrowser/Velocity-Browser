@@ -130,8 +130,8 @@ impl TabGroup {
 impl SavedTab { fn home() -> Self { Self { url: HOME.into(), title: "New tab".into(), pinned: false, group:None } } }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-struct Easy { wallpaper_fit: String, wallpaper_dim:u8, home_brand:bool, home_search:bool, home_bookmarks:bool, home_mods:bool, appearance: String, wallpaper: String, dial_position: String, dial_names: bool, big_tiles: bool, speed_dial: bool, widgets: bool }
-impl Default for Easy { fn default() -> Self { Self { wallpaper_fit:"cover".into(), wallpaper_dim:35, home_brand:true, home_search:true, home_bookmarks:true, home_mods:true, appearance:"dark".into(), wallpaper:"none".into(), dial_position:"auto".into(), dial_names:true, big_tiles:false, speed_dial:true, widgets:false } } }
+struct Easy { compact:bool, wallpaper_fit: String, wallpaper_dim:u8, home_brand:bool, home_search:bool, home_bookmarks:bool, home_mods:bool, appearance: String, wallpaper: String, dial_position: String, dial_names: bool, big_tiles: bool, speed_dial: bool, widgets: bool }
+impl Default for Easy { fn default() -> Self { Self { compact:false, wallpaper_fit:"cover".into(), wallpaper_dim:35, home_brand:true, home_search:true, home_bookmarks:true, home_mods:true, appearance:"dark".into(), wallpaper:"none".into(), dial_position:"auto".into(), dial_names:true, big_tiles:false, speed_dial:true, widgets:false } } }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct Settings { frame_theme: String, ui_animations: bool, mods: VelMods, wallpaper_image:Option<String>, auto_updates: bool, cursor_glow: bool, cursor_glow_size: u16, password_autosave: bool, general_autofill: bool, vault_suggestions: bool, easy: Easy, search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }
@@ -409,6 +409,8 @@ impl App {
         }
         reported
     }
+    fn frame_top(&self)->f64 { if self.disk.settings.easy.compact {72.} else {TOP} }
+    fn frame_side(&self)->f64 { if self.disk.settings.easy.compact {42.} else {SIDE} }
     fn rect(&self,page:bool)->Rect{
         self.rect_at(page,self.window.as_ref().unwrap().inner_size())
     }
@@ -416,8 +418,8 @@ impl App {
         let w=self.window.as_ref().unwrap();let scale=w.scale_factor();
         let full=self.site_fullscreen.is_some();
         let size=Self::viewport_size(w,reported,full||w.fullscreen().is_some());
-        let x = if page && !full && self.disk.settings.sidebar { (SIDE * scale).round() as u32 } else { 0 };
-        let y = if page && !full { (TOP * scale).round() as u32 } else { 0 };
+        let x = if page && !full && self.disk.settings.sidebar { (self.frame_side() * scale).round() as u32 } else { 0 };
+        let y = if page && !full { (self.frame_top() * scale).round() as u32 } else { 0 };
         Rect { position: PhysicalPosition::new(x as i32, y as i32).into(), size: PhysicalSize::new(size.width.saturating_sub(x).max(1), size.height.saturating_sub(y).max(1)).into() }
     }
     // A popup never changes the native website bounds. The shell's native window
@@ -428,7 +430,7 @@ impl App {
         if self.site_fullscreen.is_some(){return;}
         let page=if self.panel.is_empty(){self.tabs[self.current()].view.as_ref()}else{None};
         let size=w.inner_size();let scale=w.scale_factor();let width=size.width as i32;let height=size.height as i32;
-        let top=(TOP*scale).round() as i32;let side=(SIDE*scale).round() as i32;
+        let top=(self.frame_top()*scale).round() as i32;let side=(self.frame_side()*scale).round() as i32;
         let mut boxes=vec![layer::BoxPx{left:0,top:0,right:width,bottom:top.min(height)}];
         if self.disk.settings.sidebar {boxes.push(layer::BoxPx{left:0,top:0,right:side.min(width),bottom:height});}
         if frame_resizable(w){let edge=(FRAME_GRIP*scale).ceil() as i32;boxes.extend([layer::BoxPx{left:0,top:0,right:edge.min(width),bottom:height},layer::BoxPx{left:(width-edge).max(0),top:0,right:width,bottom:height},layer::BoxPx{left:0,top:(height-edge).max(0),right:width,bottom:height}]);}
@@ -995,7 +997,7 @@ impl App {
     }
     fn extension_bounds(&self,anchor:f64,desired:[u32;2])->Rect{
         let w=self.window.as_ref().unwrap();let size=w.inner_size();
-        let r=layer::extension_rect(size.width as i32,size.height as i32,w.scale_factor(),TOP,anchor,desired);
+        let r=layer::extension_rect(size.width as i32,size.height as i32,w.scale_factor(),self.frame_top(),anchor,desired);
         Rect{position:PhysicalPosition::new(r.left,r.top).into(),size:PhysicalSize::new((r.right-r.left) as u32,(r.bottom-r.top) as u32).into()}
     }
     fn close_extension_popup(&mut self){
@@ -1744,7 +1746,7 @@ mod cursor_settings_tests {
     #[test]
     fn legacy_profile_defaults() {
         let settings: Settings = serde_json::from_str(r#"{"accent":"green"}"#).unwrap();
-        assert!(settings.cursor_glow);
+        assert!(!settings.easy.compact);assert!(settings.cursor_glow);
         assert_eq!(settings.cursor_glow_size, 110);
         let settings: Settings = serde_json::from_str(r#"{"cursor_glow":false,"cursor_glow_size":180}"#).unwrap();
         assert!(!settings.cursor_glow);
