@@ -1,11 +1,24 @@
 param([Parameter(Mandatory=$true)][string]$Path)
 $ErrorActionPreference = 'Stop'
-# Check an exact build output without executing it. Do not change Defender settings.
+# Check an exact build output without executing it. Only enable protection on
+# an ephemeral GitHub-hosted runner; never weaken its security configuration.
 $full = (Resolve-Path -LiteralPath $Path).Path
 $beforeHash = (Get-FileHash -LiteralPath $full -Algorithm SHA256).Hash
 $status = Get-MpComputerStatus
-if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled) {
-    throw 'Microsoft Defender is not fully active on this runner. Release verification cannot proceed.'
+if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or !$status.BehaviorMonitorEnabled) {
+    if ($env:GITHUB_ACTIONS -eq 'true' -and $env:RUNNER_ENVIRONMENT -eq 'github-hosted') {
+        Write-Host 'Attempting to enable Microsoft Defender protection on this temporary hosted runner.'
+        # Use supported Defender commands only. If service or policy prevents
+        # activation, stop; do not modify policy, exclusions, or scan results.
+        if ((Get-Service -Name WinDefend).Status -ne 'Running') {
+            Start-Service -Name WinDefend
+        }
+        Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false
+        $status = Get-MpComputerStatus
+    }
+    if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or !$status.BehaviorMonitorEnabled) {
+        throw 'Microsoft Defender is not fully active on this runner. Release verification requires an authorized Windows scan runner.'
+    }
 }
 Update-MpSignature
 $status = Get-MpComputerStatus
