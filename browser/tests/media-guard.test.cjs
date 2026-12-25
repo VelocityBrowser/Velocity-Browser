@@ -185,6 +185,13 @@ console.log('Video pop-out click checks passed.');
  state.update.busy=false;state.update.store_available=false;state.update.status='You are up to date.';
  context.refreshUpdate();assert(badge.classList.contains('hidden'));assert(!find(easy,'Update now'));assert(find(easy,'Check for updates'));
  state.update={store_managed:false,version:'0.1.36',repo:'VelocityBrowser/Velocity-Browser',busy:false};
- pane=new Node();context.updateDetails(pane,true);assert(find(pane,'Automatic updates'));assert(find(pane,'Check for updates'));assert(!find(pane,'Update now'));
+ pane=new Node();context.updateDetails(pane,true);assert(!find(pane,'Automatic updates'));assert(find(pane,'Check for updates'));assert(!find(pane,'Update now'));
+ state.update.release={version:'0.2.66',public_version:'0.1.38',direct:true,notes:'Test'};
+ pane=new Node();context.updateDetails(pane,true);
+ assert(!find(pane,'Automatic updates'));assert(!find(pane,'Restart to update'));assert(!find(pane,'Download update'));
+ const release=find(pane,'View official release');assert(release&&!release.disabled);release.action();
+ const nav=calls.pop();assert.equal(nav.cmd,'navigate');assert.equal(nav.data.text,'https://github.com/VelocityBrowser/Velocity-Browser/releases/tag/v0.2.66');
+ state.update.signed=true;state.update.staged=true;
+ pane=new Node();context.updateDetails(pane,true);assert(find(pane,'Automatic updates'));assert(find(pane,'Restart to update'));assert(!find(pane,'View official release'));
  console.log('Microsoft Store update controls, notification, busy state and standalone separation passed.');
 }

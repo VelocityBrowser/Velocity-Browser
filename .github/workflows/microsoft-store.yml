@@ -104,6 +104,11 @@ jobs:
           VELOCITY_STORE_DISPLAY_NAME: 'Velocity Browser'
           VELOCITY_STORE_PUBLISHER_DISPLAY_NAME: 'Velocity Browser'
         run: ./store-package/BUILD-MSIX.ps1
+      - name: Verify Store executable with Microsoft Defender
+        if: steps.version.outputs.build == 'true'
+        shell: pwsh
+        working-directory: browser
+        run: ./VERIFY-RELEASE.ps1 -Path target/x86_64-pc-windows-msvc/release/velocity-browser.exe
       - uses: actions/upload-artifact@v4
         if: steps.version.outputs.build == 'true'
         with:

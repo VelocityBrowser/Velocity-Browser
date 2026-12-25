@@ -636,7 +636,7 @@ impl App {
     }
     fn normal_exit(&mut self,el:&ActiveEventLoop) {
         let saved=self.save_checked();
-        if saved && self.disk.settings.auto_updates && !self.update_busy {
+        if saved && updates::signed_updates_configured() && self.disk.settings.auto_updates && !self.update_busy {
             if let (Some(r),Some(path))=(&self.update_release,&self.update_staged) {
                 if r.direct {
                     if let Err(e)=updates::install_after_exit(r,path,false) {
@@ -1115,7 +1115,7 @@ impl App {
         }
     }
     fn stage_update(&mut self) {
-        if updates::store_managed() || self.update_busy || self.update_staged.is_some(){return;}
+        if updates::store_managed() || !updates::signed_updates_configured() || self.update_busy || self.update_staged.is_some(){return;}
         if let Some(r)=self.update_release.clone(){self.update_busy=true;self.update_status="Downloading verified update in the background…".into();self.sync();let p=self.proxy.clone();let dir=self.dir.clone();
             std::thread::spawn(move||{let _=p.send_event(Event::UpdateDownloaded(updates::stage(&r,&dir)));});
         }
@@ -1644,7 +1644,7 @@ impl ApplicationHandler<Event> for App {
         },
         Event::Ui(Command::DetachTab{id,drag})=>{if let Err(e)=self.detach_tab(el,id,drag){self.notice=e;self.sync();}},
         Event::DetachedUi(id,cmd)=>self.detached_action(id,cmd),
-        Event::UpdateChecked(result)=>{self.update_busy=false;match result{Ok(r)=>{if self.update_release.as_ref().map(|v|(&v.version,&v.sha256))!=r.as_ref().map(|v|(&v.version,&v.sha256)){self.update_staged=None;}self.update_release=r;self.update_status=if self.update_staged.is_some(){self.ready_update_message()}else if self.update_release.is_some(){"A new version is available.".into()}else{"You are up to date.".into()};},Err(e)=>{self.update_status=e;}}self.sync();if self.disk.settings.auto_updates{self.stage_update();}},
+        Event::UpdateChecked(result)=>{self.update_busy=false;match result{Ok(r)=>{if self.update_release.as_ref().map(|v|(&v.version,&v.sha256))!=r.as_ref().map(|v|(&v.version,&v.sha256)){self.update_staged=None;}self.update_release=r;self.update_status=if self.update_staged.is_some(){self.ready_update_message()}else if self.update_release.is_some(){if updates::signed_updates_configured(){"A new version is available.".into()}else{"A new version is available. In-app installation requires a trusted publisher certificate.".into()}}else{"You are up to date.".into()};},Err(e)=>{self.update_status=e;}}self.sync();if self.disk.settings.auto_updates{self.stage_update();}},
         Event::UpdateDownloaded(result)=>{self.update_busy=false;self.update_status=match result{Ok(path)=>{self.update_staged=Some(path);self.ready_update_message()},Err(e)=>format!("Download failed: {e}")};self.sync();},
         Event::Ui(Command::UpdateInstall)=>{if updates::store_managed(){self.install_store_update();return;}if !self.update_busy && self.update_staged.is_some() && self.update_release.is_some(){if !self.save_checked(){self.update_status="Update deferred: could not save browser data.".into();self.sync();}else if let (Some(r),Some(path))=(&self.update_release,&self.update_staged){match updates::install_after_exit(r,path,true){Ok(())=>el.exit(),Err(e)=>{self.update_status=format!("Could not start update: {e}");self.sync();}}}}},
         Event::PackageReady(result)=>{self.extension_busy=false;match result{Ok(m)=>{self.extension_pending=Some(m);self.extension_activity="review";self.extension_status.clear();},Err(e)=>{self.extension_activity="error";self.extension_status=e}}self.sync();},
