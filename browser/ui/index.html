@@ -255,6 +255,45 @@ select option,select optgroup{background:var(--panel);color:var(--text)}
  :root[data-ui-motion="on"] .tab.active.tab-arrival::before{animation:velocity-tab-indicator 160ms ease-out both!important}
 }
 @keyframes velocity-tab-indicator{from{opacity:.45;transform:scaleX(.7)}to{opacity:1;transform:scaleX(1)}}
+/* Frost Glass: continuous colour beneath individually lit controls. */
+:root[data-frame-style="frost"]{
+ --water:radial-gradient(ellipse 40% 23% at 65% 0%,#22777d,transparent),linear-gradient(156deg,#153054 2%,#235888 17%,#143c88 26%,#13294d 40%,#13616d 85%,#173352);
+ --lens:linear-gradient(155deg,#ffffff2b,transparent 52%,#98edff18),#081e423d;
+ --rim:inset 0 1px 1px #ffffff73,inset 1px 0 1px #e2ffff33,inset 0 -1px 2px #b2ffff40,0 2px 5px #041b3833;
+ --frame-muted:#ebf8ff;--frame-ink:white;--frame-hover:#ffffff29;--frame-edge:#ffffff38;
+}
+:root.light[data-frame-style="frost"]{
+ --water:radial-gradient(ellipse 40% 23% at 65% 0%,#94e4d6,transparent),linear-gradient(156deg,#dceefe,#8cc8f5 17%,#a3bff3 26%,#d1eafa 40%,#a0dbdc 85%,#acd3ff);
+ --lens:linear-gradient(155deg,#ffffff85,transparent 55%,#edfeff47),#ffffff42;
+ --frame-muted:#173756;--frame-ink:#081e39;--frame-hover:#ffffff65;--frame-edge:#ffffff85;
+}
+:root[data-frame-style="frost"] body{background:var(--water)}
+:root[data-frame-style="frost"] body :is(.tabsbar,.toolbar,.body .sidebar){background:transparent;border-color:transparent;box-shadow:none}
+:root[data-frame-style="frost"] body :is(.tabsbar .tab.active,.toolbar .address,.sidebar .sidebtn,.toolbar .tool:not(:disabled):hover,.tabsbar .add:hover){
+ background:var(--lens);border-radius:999px;box-shadow:var(--rim);color:var(--frame-ink)
+}
+:root[data-frame-style="frost"] .tabsbar .tab{border-radius:999px}
+:root[data-frame-style="frost"] .tabsbar .tab.active:before{left:19%;right:19%;top:auto;bottom:2px;border-radius:5px}
+:root[data-frame-style="frost"] .toolbar .tool{border-radius:50%}
+:root[data-frame-style="frost"] .toolbar .address{padding-inline:14px}
+:root[data-frame-style="frost"] :is(.toolbar .address,.tabsbar .tab.active){backdrop-filter:blur(13px) saturate(145%)}
+:root[data-frame-style="frost"] .sidebar .sidebtn:is(:hover,.on){background:var(--frame-hover);outline:1px solid var(--frame-edge);outline-offset:-1px}
+:root[data-frame-style="frost"] .toolbar .address:focus-within{outline:2px solid var(--accent);outline-offset:1px}
+:root[data-frame-style="frost"] .home-scene :is(.search,.dial,.velmods-launch){
+ background:linear-gradient(150deg,#ffffff29,transparent 55%,#a2edff14),#071a35a8;
+ color:white;border:1px solid #ffffff40;box-shadow:var(--rim);backdrop-filter:blur(18px) saturate(140%);border-radius:22px
+}
+:root[data-frame-style="frost"] .home-scene .search{border-radius:32px}
+:root[data-frame-style="frost"] .home-scene .search button{border-radius:50%}
+:root[data-frame-style="frost"] .home-scene :is(.dialname,.search input){color:white}
+:root[data-frame-style="frost"] .home-scene .search input::placeholder{color:#e2edf9}
+:root[data-frame-style="frost"] .home-scene :is(.dial:hover,.search:focus-within,.velmods-launch:hover){border-color:var(--accent)}
+.frame-sample[data-frame-style="frost"]{background:linear-gradient(135deg,#16599d,#399ca7,#29479c)}
+.frame-sample[data-frame-style="frost"] :is(.frame-sample-top,.frame-sample-bar){background:transparent;border:0}
+.frame-sample[data-frame-style="frost"] :is(.frame-sample-input,.frame-sample-tab){background:#ffffff42;border:1px solid #ffffff80;border-radius:12px}
+@media(forced-colors:active){
+ :root[data-frame-style="frost"] :is(.tab,.address,.sidebtn,.dial,.search){backdrop-filter:none;outline:1px solid ButtonText}
+}
 </style></head><body><div class="tabsbar"><button class="brand" id="brand" type="button" title="Velocity menu (Alt+F)" aria-label="Velocity menu" aria-expanded="false" aria-controls="mainmenu">V<span class="brand-caret">▾</span></button><div class="tabs" id="tabs"><button class="add" id="new" title="New tab (Ctrl+T)" aria-label="New tab">+</button></div><div class="tab-fill" id="window-drag"></div><span class="version" id="window-brand-drag">VELOCITY</span><div class="window-controls" role="group" aria-label="Window controls"><button id="window-min" class="window-control" type="button" title="Minimise" aria-label="Minimise"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button><button id="window-max" class="window-control" type="button" title="Maximise" aria-label="Maximise"><svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10"/></svg></button><button id="window-close" class="window-control window-close" type="button" title="Close window" aria-label="Close window"><svg viewBox="0 0 16 16"><path d="m3 3 10 10M13 3 3 13"/></svg></button></div></div><div class="toolbar"><button class="tool" id="sidebar-toggle" title="Toggle sidebar" aria-label="Toggle sidebar">☰</button><button class="tool" id="back" title="Back"></button><button class="tool" id="forward" title="Forward"></button><button class="tool" id="reload" title="Reload"></button><button class="tool" id="home" title="Start page"></button><form class="address" id="addressform"><span id="security"></span><input id="address" role="combobox" aria-autocomplete="both" aria-controls="omnibox" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder="Search or enter address" aria-label="Address"><span id="load" class="status"></span></form><button class="tool" id="reader-toggle" title="Reading mode">▤</button><button class="tool" id="pin" title="Pin current tab"></button><button class="tool" id="privacy" title="Privacy protection"></button><button class="tool" id="star" title="Toggle bookmark"></button><button class="tool" id="saved" title="Saved bookmarks"></button><button class="tool" id="vault" type="button" title="Saved logins and autofill" aria-label="Saved logins and autofill"></button><button class="tool" id="chatgpt" type="button" title="Open ChatGPT" aria-label="Open ChatGPT"></button><button class="tool" id="performance" title="Performance"></button><button class="tool update-badge hidden" id="update-button" title="Velocity update available" aria-label="Velocity update available">↑</button><button class="tool download-tool hidden" id="download-status" type="button" title="Downloads" aria-label="Downloads" aria-controls="mini-downloads" aria-expanded="false"></button><span id="pinned-extensions" style="display:flex;gap:2px;align-items:center"></span><button class="tool" id="extension" title="Extensions" aria-label="Extensions" aria-expanded="false" aria-controls="extension-menu"></button><button class="tool" id="settings" title="Settings"></button></div><div class="body"><aside class="sidebar" id="sidebar"></aside><main class="surface" id="surface"><div class="home hero" id="boot"><img class="velocity-mark" src="data:image/png;base64,__VELOCITY_LOGO_DATA__" alt=""><div class="eyebrow">VELOCITY / v__VELOCITY_PUBLIC_VERSION__</div><h1><em>V</em>elocity.</h1><p id="bootmsg">Starting browser interface…</p><p>If startup fails, check the Velocity startup log in your local app data.</p></div></main></div><div class="menu hidden" id="menu"></div><aside id="extension-menu" class="extension-flyout hidden" role="dialog" aria-label="Extensions"></aside><aside id="easy" class="easy hidden" aria-label="Velocity Easy Setup"></aside><nav class="mainmenu hidden" id="mainmenu" aria-label="Velocity menu"></nav><div class="omnibox hidden" id="omnibox" role="listbox" aria-label="Address suggestions"></div><aside class="mini-pop hidden" id="mini-reader" aria-label="Read selected text"></aside><aside class="mini-pop hidden" id="mini-downloads" role="dialog" aria-label="Downloads"></aside><div class="zoom-toast hidden" id="zoom-toast"></div><aside class="bean-player hidden" id="bean-player" aria-label="BeanCat video"></aside><aside class="login-popup hidden" id="login-popup" aria-label="Saved login suggestions"></aside><div id="cursor-glow" class="cursor-glow" aria-hidden="true"></div><div class="window-resize" data-edge="n" aria-hidden="true"></div><div class="window-resize" data-edge="ne" aria-hidden="true"></div><div class="window-resize" data-edge="e" aria-hidden="true"></div><div class="window-resize" data-edge="se" aria-hidden="true"></div><div class="window-resize" data-edge="s" aria-hidden="true"></div><div class="window-resize" data-edge="sw" aria-hidden="true"></div><div class="window-resize" data-edge="w" aria-hidden="true"></div><div class="window-resize" data-edge="nw" aria-hidden="true"></div><script>
 window.addEventListener('error', e=>{const msg=String(e.message||'Unknown UI error');const b=document.getElementById('bootmsg');if(b)b.textContent=msg;try{window.ipc?.postMessage(JSON.stringify({cmd:'ui_error',message:msg}));}catch{}});
 </script><script>
