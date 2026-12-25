@@ -35,3 +35,21 @@ assert(html.includes(':root[data-ui-motion="on"] .tab.active.tab-arrival::before
 assert(html.includes('animation:none!important;transition:none!important'));
 assert(html.includes('data-frame-control='));
 console.log('Browser frame theme previews, immediate application, preference fallback, motion toggle and OS reduced-motion CSS checks passed.');
+
+// All local pages use the same static material tokens as the selected frame.
+const material=html.slice(html.indexOf('/* Shared material palette'),html.indexOf('</style>'));
+for(const theme of ['frost','midnight','aurora','satin']){
+ const declaration=material.match(new RegExp(':root\\[data-frame-style="'+theme+'"\\]\\{([^}]+)\\}'))?.[1];
+ assert(declaration,theme+' material missing');
+ for(const mode of ['light','dark'])for(const token of ['bg','panel','raised','line','text','muted'])
+  assert(declaration.includes('--material-'+mode+'-'+token+':'),theme+' '+mode+' '+token+' missing');
+}
+for(const selector of ['.surface','.settings-nav','.mod-card','.mods-detail','.mini-pop','.extension-flyout','.home-suggestions','.metric','.welcome-card'])
+ assert(material.includes(selector),selector+' material missing');
+assert(material.includes(':not([data-frame-style="classic"])'));
+assert(material.includes(':not(.mod-wallpaper):not(.custom-wallpaper)'));
+assert(!/backdrop-filter|animation:|transition:/.test(material));
+const cad=fs.readFileSync(path.join(__dirname,'../ui/cad.js'),'utf8');
+assert(cad.includes('var(--material-light-panel,#fff)'));
+assert(cad.includes('var(--material-dark-panel,#232a36)'));
+console.log('Shared local page palettes, wallpaper isolation and CAD material inheritance passed.');

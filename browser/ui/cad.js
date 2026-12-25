@@ -39,6 +39,10 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
     #studio{height:100%;display:flex;flex-direction:column;font:13px/1.4 "Segoe UI",system-ui,sans-serif;color-scheme:light;background:var(--base);color:var(--ink);
       --base:#f9fafc;--panel:#ffffff;--input:#ffffff;--line:#dce1eb;--ink:#263448;--dim:#677488;--blue:#1962d5;--solid-blue:#1962d5;--hover:#e8edf5;--soft:#edf1f7;--active:#e2edff;--active-ink:#155bc1;--danger:#b82440;--float:#fffffffa;--float-line:#cbd4e3;--shadow:#213b6015}
     #studio[data-theme="dark"]{color-scheme:dark;--base:#1c212b;--panel:#232a36;--input:#191f29;--line:#3a4557;--ink:#e6edf7;--dim:#a7b3c5;--blue:#8eb8ff;--solid-blue:#245db4;--hover:#344052;--soft:#1a202b;--active:#324c74;--active-ink:#c3dcff;--danger:#ff9ba8;--float:#232a36fa;--float-line:#46536a;--shadow:#0005}
+    /* Inherited browser materials; Classic keeps CAD's independent original palette.
+       The CAD light/dark toggle and model viewport remain independent. */
+    #studio{--base:var(--material-light-bg,#f9fafc);--panel:var(--material-light-panel,#fff);--input:var(--material-light-panel,#fff);--line:var(--material-light-line,#dce1eb);--ink:var(--material-light-text,#263448);--dim:var(--material-light-muted,#677488);--hover:var(--material-light-raised,#e8edf5);--soft:var(--material-light-bg,#edf1f7);--float:var(--material-light-panel,#fffffffa);--float-line:var(--material-light-line,#cbd4e3)}
+    #studio[data-theme="dark"]{--base:var(--material-dark-bg,#1c212b);--panel:var(--material-dark-panel,#232a36);--input:var(--material-dark-bg,#191f29);--line:var(--material-dark-line,#3a4557);--ink:var(--material-dark-text,#e6edf7);--dim:var(--material-dark-muted,#a7b3c5);--hover:var(--material-dark-raised,#344052);--soft:var(--material-dark-bg,#1a202b);--float:var(--material-dark-panel,#232a36fa);--float-line:var(--material-dark-line,#46536a)}
     h2,h3,p{margin:0}h2{font-size:15px;letter-spacing:-.2px}h3{font-size:12px;font-weight:600}p{color:var(--dim);line-height:1.55}
     svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
     button,input,select{font:inherit;color:inherit;min-width:0}button{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:0;white-space:nowrap;background:none;padding:0 9px;border-radius:6px;cursor:pointer;height:32px;font-weight:500;flex-shrink:0}
@@ -47,7 +51,7 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
     input:focus-visible,button:focus-visible,select:focus-visible{outline:2px solid #578ef1;outline-offset:1px}
     header,nav,footer,.row,.tools,.section,.dock,.brand,.field,.group{display:flex;align-items:center}
     .flex{flex:1;min-width:0}.row{gap:6px}.sep{width:1px;height:20px;background:var(--line);flex:none;margin:0 6px}
-    header{background:#1b2230;color:#f9fbff;gap:5px;padding:0 14px;height:54px;flex:none}
+    header{background:var(--material-sheen,none),var(--material-dark-panel,#1b2230);color:var(--material-dark-text,#f9fbff);gap:5px;padding:0 14px;height:54px;flex:none}
     .brand{font-size:16px;font-weight:650;gap:8px;letter-spacing:-.45px;white-space:nowrap}
     .brand img{width:27px;height:27px;object-fit:contain;flex:none;filter:var(--logo-filter,none)}
     header .sep{background:#ffffff30;margin:0 10px}
@@ -57,10 +61,10 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
     #project:hover,#project:focus{border-color:#64738b}
     #saved{display:inline-flex;align-items:center;gap:4px;color:#adb9ce;font-size:11px;white-space:nowrap}
     #saved svg{width:14px;color:#6ddcb7}
-    nav{height:49px;gap:2px;background:var(--panel);padding:0 11px;border-bottom:1px solid var(--line);flex:none;overflow-x:auto;scrollbar-width:thin}
+    nav{height:49px;gap:2px;background:var(--material-sheen,none),var(--panel);padding:0 11px;border-bottom:1px solid var(--line);flex:none;overflow-x:auto;scrollbar-width:thin}
     nav button{height:33px}nav .shape svg{color:var(--blue)}#select span{font-weight:600;font-size:11px;text-transform:uppercase;letter-spacing:.7px}
     main{display:flex;min-height:0;flex:1;position:relative;overflow:hidden}
-    aside{width:clamp(200px,17cqw,260px);background:var(--panel);overflow:auto;scrollbar-width:thin;flex:none;z-index:2;display:flex;flex-direction:column}
+    aside{width:clamp(200px,17cqw,260px);background:var(--material-sheen,none),var(--panel);overflow:auto;scrollbar-width:thin;flex:none;z-index:2;display:flex;flex-direction:column}
     #tree{border-right:1px solid var(--line)}#inspector{border-left:1px solid var(--line);width:clamp(234px,19cqw,285px)}
     aside .section{padding:15px 16px;justify-content:space-between;gap:6px;border-bottom:1px solid var(--line);min-height:50px}
     .count{display:inline-flex;padding:1px 7px;font-size:11px;color:var(--dim);border-radius:5px;background:var(--soft)}
@@ -98,7 +102,7 @@ function velocityCad(openOnshape, logoSource, fileBridge) {
     footer{gap:14px;flex:none;height:32px;background:var(--base);border-top:1px solid var(--line);color:var(--dim);font-size:11px;padding:0 15px;white-space:nowrap}
     footer input{width:13px;height:13px;accent-color:var(--solid-blue)}footer label{display:flex;align-items:center;gap:4px}
     footer #coord{font-variant-numeric:tabular-nums}footer #status{overflow:hidden;text-overflow:ellipsis}
-    dialog{padding:22px;border:1px solid var(--line);border-radius:12px;width:min(420px,90%);color:var(--ink);box-shadow:0 8px 36px var(--shadow);background:var(--panel)}
+    dialog{padding:22px;border:1px solid var(--line);border-radius:var(--material-radius,12px);width:min(420px,90%);color:var(--ink);box-shadow:0 8px 36px var(--shadow);background:var(--panel)}
     dialog::backdrop{background:#101d344f}dialog p{margin:12px 0 18px;white-space:pre-line}dialog .row{justify-content:flex-end;flex-wrap:wrap}
     #treeToggle,#propsToggle,.dismiss{display:none}
     @container (max-width:1150px){#saved{display:none}header{gap:2px}nav button{padding:0 7px}}

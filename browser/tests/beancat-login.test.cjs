@@ -52,7 +52,7 @@ const titles=rows=>rows.map(r=>r.children[0].children[0].textContent);
 assert(titles(query('cursor light size')).includes('Cursor light size'));
 assert(titles(query('COLOR MODE')).includes('Colour mode'));
 assert(titles(query('background dimming')).includes('Background dimming'));
-assert(titles(query('frost glass')).includes('Browser frame theme'));
+assert(titles(query('frost glass')).includes('Browser theme'));
 assert(titles(query('interface animations')).includes('Interface animations'));
 assert(titles(query('password autosave')).includes('Offer to save passwords'));
 assert(titles(query('automatic updates')).includes('Automatic updates'));
