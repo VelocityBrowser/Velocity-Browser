@@ -85,3 +85,6 @@ assert(main.includes('Event::SaveSession=>'));
 console.log('Startup presentation and home-tab reuse regression checks passed.');
 
 })();
+
+// Frame appearance preferences are part of the shell regression suite.
+require('./frame-appearance.test.cjs');
