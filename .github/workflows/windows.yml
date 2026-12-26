@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-2022
     defaults:
       run:
         working-directory: browser
@@ -91,7 +91,7 @@ jobs:
   prepare-release:
     needs: build
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: windows-latest
+    runs-on: windows-2022
     permissions:
       contents: read
       actions: read
@@ -155,7 +155,7 @@ jobs:
       group: velocity-stable-release
       cancel-in-progress: false
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: windows-latest
+    runs-on: windows-2022
     permissions:
       contents: write
     steps:
