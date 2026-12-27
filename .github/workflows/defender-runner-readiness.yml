@@ -56,12 +56,22 @@ jobs:
           $prefs = Get-MpPreference
           $prefs | Select-Object ExclusionPath,ExclusionExtension,ExclusionProcess | Format-List
           if (@($prefs.ExclusionPath | Where-Object { $_ }).Count -gt 0 -or @($prefs.ExclusionExtension | Where-Object { $_ }).Count -gt 0 -or @($prefs.ExclusionProcess | Where-Object { $_ }).Count -gt 0) { throw 'Scan exclusions remain; do not proceed' }
-          # Scan a known signed Microsoft executable, not the Velocity browser.
+          # Scan a newly compiled harmless console program, never run it.
           $scanDir = Join-Path $env:ProgramData ('VelocityDefenderReadiness-' + [guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $scanDir | Out-Null
           try {
-            $sample = Join-Path $scanDir 'microsoft-update.exe'
-            Copy-Item -LiteralPath $updateFile -Destination $sample
+            $sample = Join-Path $scanDir 'harmless-readiness.exe'
+            $source = Join-Path $scanDir 'Readiness.cs'
+            $nonce = [guid]::NewGuid().ToString('N')
+            Set-Content -LiteralPath $source -Value ('class Readiness { public static void Main() { System.Console.WriteLine("' + $nonce + '"); } }')
+            $csc = Get-ChildItem -Path (Join-Path $env:WINDIR 'Microsoft.NET\Framework*\v4.0.30319\csc.exe') -File | Select-Object -First 1
+            if (!$csc) { throw 'The trusted .NET Framework compiler is unavailable' }
+            & $csc.FullName /nologo /target:exe "/out:$sample" $source
+            if ($LASTEXITCODE -ne 0 -or !(Test-Path -LiteralPath $sample)) { throw 'Harmless sample compilation failed' }
+            # Ask the Defender command-line tool to report coverage of this path.
+            & $scanner -CheckExclusion -Path $sample
+            # Allow the local Defender engine time to apply the increased protection.
+            Start-Sleep -Seconds 15
             $hash = (Get-FileHash -LiteralPath $sample -Algorithm SHA256).Hash
             $output = & $scanner -Scan -ScanType 3 -File $sample 2>&1
             $code = $LASTEXITCODE
