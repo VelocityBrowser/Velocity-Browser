@@ -1,0 +1,45 @@
+name: Defender runner readiness (no release)
+on:
+  push:
+    branches: [ci/defender-runner-readiness]
+    paths: ['.github/workflows/defender-runner-readiness.yml']
+permissions:
+  contents: read
+jobs:
+  readiness:
+    name: Defender readiness (${{ matrix.image }})
+    runs-on: ${{ matrix.image }}
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        image: [windows-2025-vs2026, windows-11-arm, windows-11-vs2026-arm]
+    steps:
+      - name: Check and enable supported Defender protection
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $status = Get-MpComputerStatus
+          $status | Select-Object AMServiceEnabled,AntivirusEnabled,RealTimeProtectionEnabled,BehaviorMonitorEnabled,AntivirusSignatureLastUpdated | Format-List
+          if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or !$status.BehaviorMonitorEnabled) {
+            if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted') { throw 'Not an ephemeral GitHub-hosted runner' }
+            if ((Get-Service -Name WinDefend).Status -ne 'Running') { Start-Service -Name WinDefend }
+            Set-MpPreference -DisableRealtimeMonitoring $false -DisableBehaviorMonitoring $false
+          }
+          $status = Get-MpComputerStatus
+          $status | Select-Object AMServiceEnabled,AntivirusEnabled,RealTimeProtectionEnabled,BehaviorMonitorEnabled,AntivirusSignatureLastUpdated | Format-List
+          if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or !$status.BehaviorMonitorEnabled) { throw 'Defender not fully active' }
+          Update-MpSignature
+          $status = Get-MpComputerStatus
+          if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or !$status.BehaviorMonitorEnabled -or !$status.AntivirusSignatureLastUpdated -or $status.AntivirusSignatureLastUpdated -lt (Get-Date).AddDays(-2)) { throw 'Defender not ready with current security intelligence' }
+          $platform = Join-Path $env:ProgramData 'Microsoft\Windows Defender\Platform'
+          $scanner = Get-ChildItem -LiteralPath $platform -Directory -ErrorAction SilentlyContinue |
+            Sort-Object Name -Descending | ForEach-Object { Join-Path $_.FullName 'MpCmdRun.exe' } |
+            Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+          if (!$scanner) { $scanner = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe' }
+          if (!(Test-Path -LiteralPath $scanner -PathType Leaf)) { throw 'Defender command-line scanner unavailable' }
+          $sample = Join-Path $env:RUNNER_TEMP 'defender-readiness.txt'
+          Set-Content -LiteralPath $sample -Value 'Benign text file for scanner readiness only.'
+          & $scanner -Scan -ScanType 3 -File $sample
+          if ($LASTEXITCODE -ne 0) { throw 'Benign readiness scan did not succeed' }
+          Write-Host 'Defender readiness passed on this temporary runner; not a release or malware verdict.'
