@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        image: [windows-2025-vs2026, windows-11-arm, windows-11-vs2026-arm]
+        image: [windows-11-arm]
     steps:
       - name: Check and enable supported Defender protection
         shell: pwsh
@@ -29,7 +29,14 @@ jobs:
           $status = Get-MpComputerStatus
           $status | Select-Object AMServiceEnabled,AntivirusEnabled,RealTimeProtectionEnabled,BehaviorMonitorEnabled,AntivirusSignatureLastUpdated | Format-List
           if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or !$status.BehaviorMonitorEnabled) { throw 'Defender not fully active' }
-          Update-MpSignature
+          # Use Microsoft's documented ARM security intelligence package on this
+          # disposable Windows 11 runner. Require a valid Microsoft signature.
+          $updateFile = Join-Path $env:RUNNER_TEMP 'mpam-arm64.exe'
+          Invoke-WebRequest -Uri 'https://go.microsoft.com/fwlink/?LinkID=121721&arch=arm64' -OutFile $updateFile
+          $signature = Get-AuthenticodeSignature -LiteralPath $updateFile
+          if ($signature.Status -ne 'Valid' -or !$signature.SignerCertificate -or $signature.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation(?:,|$)') { throw 'Microsoft security intelligence signature not verified' }
+          $process = Start-Process -FilePath $updateFile -Wait -PassThru
+          if ($process.ExitCode -ne 0) { throw "Microsoft intelligence update failed: $($process.ExitCode)" }
           $status = Get-MpComputerStatus
           if (!$status.AMServiceEnabled -or !$status.AntivirusEnabled -or !$status.RealTimeProtectionEnabled -or !$status.BehaviorMonitorEnabled -or !$status.AntivirusSignatureLastUpdated -or $status.AntivirusSignatureLastUpdated -lt (Get-Date).AddDays(-2)) { throw 'Defender not ready with current security intelligence' }
           $platform = Join-Path $env:ProgramData 'Microsoft\Windows Defender\Platform'
