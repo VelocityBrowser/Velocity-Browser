@@ -9,12 +9,13 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: windows-latest
+    runs-on: windows-11-arm
     defaults:
       run:
         working-directory: browser
     env:
       VELOCITY_RELEASE_REPO: ${{ github.repository }}
+      VELOCITY_UPDATE_SIGNER_SHA256: ${{ vars.VELOCITY_SIGNPATH_ENABLED == 'true' && vars.VELOCITY_UPDATE_SIGNER_SHA256 || '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -31,7 +32,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: browser -> target
-          prefix-key: velocity-windows-v1
+          prefix-key: velocity-windows-arm-runner-v1
           shared-key: x64-release
           cache-bin: false
           cache-on-failure: false
@@ -74,6 +75,9 @@ jobs:
       - name: Build standalone executable
         shell: pwsh
         run: ./BUILD-RELEASE.ps1
+      - name: Verify executable with Microsoft Defender (no execution)
+        shell: pwsh
+        run: ./VERIFY-RELEASE.ps1 -Path dist/Velocity.exe
       - name: Compile-check experimental native shell
         shell: pwsh
         run: |
@@ -87,7 +91,7 @@ jobs:
   prepare-release:
     needs: build
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: windows-latest
+    runs-on: windows-11-arm
     permissions:
       contents: read
       actions: read
@@ -123,15 +127,23 @@ jobs:
       - name: Verify publication signatures
         if: vars.VELOCITY_SIGNPATH_ENABLED == 'true'
         shell: pwsh
+        env:
+          VELOCITY_UPDATE_SIGNER_SHA256: ${{ vars.VELOCITY_UPDATE_SIGNER_SHA256 }}
         run: |
+          if ($env:VELOCITY_UPDATE_SIGNER_SHA256 -notmatch '^[a-fA-F0-9]{64}$') { throw 'Configure the approved signer certificate SHA-256 before signing releases.' }
           Copy-Item -LiteralPath signed-browser/Velocity.exe -Destination dist/Velocity.exe -Force
           foreach ($path in @('dist/Velocity.exe')) {
             $sig = Get-AuthenticodeSignature -LiteralPath $path
             if ($sig.Status -ne 'Valid' -or !$sig.SignerCertificate -or !$sig.TimeStamperCertificate -or $sig.SignerCertificate.Subject -notmatch 'SignPath Foundation') { throw "Invalid signature: $path" }
+            $pin = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($sig.SignerCertificate.RawData))
+            if ($pin -ne $env:VELOCITY_UPDATE_SIGNER_SHA256) { throw "Publisher certificate fingerprint mismatch: $path" }
           }
       - name: Report unsigned release
         if: vars.VELOCITY_SIGNPATH_ENABLED != 'true'
         run: Write-Host 'SignPath is not configured. Release assets remain unsigned.'
+      - name: Verify exact publication executable with Microsoft Defender
+        shell: pwsh
+        run: ./browser/VERIFY-RELEASE.ps1 -Path dist/Velocity.exe
       - uses: actions/upload-artifact@v4
         with:
           name: Velocity-Publication-Assets
@@ -143,7 +155,7 @@ jobs:
       group: velocity-stable-release
       cancel-in-progress: false
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: windows-latest
+    runs-on: windows-2022
     permissions:
       contents: write
     steps:

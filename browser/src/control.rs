@@ -19,9 +19,9 @@ impl Control {
     // These settings remain independent so a YouTube exception is reversible.
     pub fn youtube_acceleration(&self)->bool { self.youtube_ads && !self.youtube_allow_ads }
     pub fn youtube_cosmetic(&self)->bool { self.ads && !self.youtube_allow_ads }
-    pub fn low(&self, idle: Duration, pressure: bool) -> bool { (self.background || self.gaming || self.ultra || pressure) && idle.as_secs() >= if self.gaming || self.ultra || pressure {0} else {30} }
+    pub fn low(&self, idle: Duration, pressure: bool) -> bool { (self.background || self.gaming || self.ultra || pressure) && idle.as_secs() >= if self.gaming || self.ultra || pressure {0} else {10} }
     pub fn due(&self, idle: Duration) -> bool { self.sleep_minutes > 0 && idle >= Duration::from_secs(u64::from(self.sleep_minutes)*60) }
-    pub fn discard_due(&self, idle: Duration, pressure: bool) -> bool { self.sleep_minutes > 0 && ((self.ultra && idle>=Duration::from_secs(20)) || (pressure && idle >= Duration::from_secs(30)) || (self.gaming && self.due(idle))) }
+    pub fn discard_due(&self, idle: Duration, pressure: bool) -> bool { self.sleep_minutes > 0 && ((self.ultra && idle>=Duration::from_secs(20)) || (pressure && idle >= Duration::from_secs(15)) || (self.gaming && self.due(idle))) }
 }
 #[derive(Clone, Default)]
 pub struct Filter { pub flags: Arc<AtomicU8>, pub ads: Arc<AtomicU64>, pub trackers: Arc<AtomicU64>, lists: Arc<std::sync::RwLock<(std::collections::HashSet<String>,std::collections::HashSet<String>)>> }
@@ -568,7 +568,7 @@ assert_eq!(classify("https://ads.twitch.tv/ads",0),0);
 assert_eq!(classify("https://ads.twitch.tv.example.org/x",4),0);
 assert_eq!(classify("https://usher.ttvnw.net/api/channel/hls/example.m3u8",7),0);
 assert_eq!(classify("https://video-edge.example.hls.ttvnw.net/v1/segment.ts",7),0);
-assert_eq!(classify("https://gql.twitch.tv/gql",7),0);}#[test]fn policy(){let c=Control::default();assert!(!c.due(Duration::from_secs(59)));assert!(c.due(Duration::from_secs(60)));assert!(c.discard_due(Duration::from_secs(30),true));assert!(!c.discard_due(Duration::from_secs(29),true));let mut disabled=c.clone();disabled.sleep_minutes=0;assert!(!disabled.discard_due(Duration::from_secs(300),true));assert!(c.low(Duration::ZERO,false));assert!(protected_site("https://discord.com/channels/1"));assert!(!protected_site("https://discord.com.example.org"));}}
+assert_eq!(classify("https://gql.twitch.tv/gql",7),0);}#[test]fn policy(){let c=Control::default();assert!(!c.due(Duration::from_secs(59)));assert!(c.due(Duration::from_secs(60)));assert!(c.discard_due(Duration::from_secs(15),true));assert!(!c.discard_due(Duration::from_secs(14),true));let mut disabled=c.clone();disabled.sleep_minutes=0;assert!(!disabled.discard_due(Duration::from_secs(300),true));assert!(c.low(Duration::ZERO,false));assert!(protected_site("https://discord.com/channels/1"));assert!(!protected_site("https://discord.com.example.org"));}}
 
 // Import only unconditional hostname rules; unsupported ABP syntax is ignored.
 fn parse_domains(body:&str)->std::collections::HashSet<String>{body.lines().filter_map(|line|{let d=line.trim().strip_prefix("||")?.strip_suffix('^')?;if d.contains('.') && d.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'.'||b==b'-'){Some(d.to_ascii_lowercase())}else{None}}).collect()}
