@@ -46,8 +46,16 @@ jobs:
           if (!$scanner) { $scanner = Join-Path $env:ProgramFiles 'Windows Defender\MpCmdRun.exe' }
           if (!(Test-Path -LiteralPath $scanner -PathType Leaf)) { throw 'Defender command-line scanner unavailable' }
           $status | Select-Object AMServiceEnabled,AntivirusEnabled,RealTimeProtectionEnabled,BehaviorMonitorEnabled,AntivirusSignatureVersion,AntivirusSignatureLastUpdated | Format-List
-          # Inspect exclusions on the disposable hosted test machine; never change them.
-          Get-MpPreference | Select-Object ExclusionPath,ExclusionExtension,ExclusionProcess | Format-List
+          # Strengthen protection on this ephemeral GitHub runner only: remove
+          # documented whole-drive scan exclusions, never add exclusions.
+          if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:GITHUB_ACTIONS -ne 'true') { throw 'Not a disposable hosted runner' }
+          $prefs = Get-MpPreference
+          foreach ($path in @($prefs.ExclusionPath)) {
+            if ($path -in @('C:\','D:\')) { Remove-MpPreference -ExclusionPath $path }
+          }
+          $prefs = Get-MpPreference
+          $prefs | Select-Object ExclusionPath,ExclusionExtension,ExclusionProcess | Format-List
+          if (@($prefs.ExclusionPath | Where-Object { $_ }).Count -gt 0 -or @($prefs.ExclusionExtension | Where-Object { $_ }).Count -gt 0 -or @($prefs.ExclusionProcess | Where-Object { $_ }).Count -gt 0) { throw 'Scan exclusions remain; do not proceed' }
           # Scan a known signed Microsoft executable, not the Velocity browser.
           $scanDir = Join-Path $env:ProgramData ('VelocityDefenderReadiness-' + [guid]::NewGuid().ToString('N'))
           New-Item -ItemType Directory -Path $scanDir | Out-Null
