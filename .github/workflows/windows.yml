@@ -9,7 +9,7 @@ permissions:
   contents: read
 jobs:
   build:
-    runs-on: windows-2022
+    runs-on: windows-11-arm
     defaults:
       run:
         working-directory: browser
@@ -32,7 +32,7 @@ jobs:
         uses: Swatinem/rust-cache@v2
         with:
           workspaces: browser -> target
-          prefix-key: velocity-windows-v1
+          prefix-key: velocity-windows-arm-runner-v1
           shared-key: x64-release
           cache-bin: false
           cache-on-failure: false
@@ -91,7 +91,7 @@ jobs:
   prepare-release:
     needs: build
     if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    runs-on: windows-2022
+    runs-on: windows-11-arm
     permissions:
       contents: read
       actions: read
