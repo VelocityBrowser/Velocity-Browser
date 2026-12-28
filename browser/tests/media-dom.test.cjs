@@ -27,6 +27,7 @@ try{
  <video class="stale"></video><video width="100" height="70" id="clip"></video>
  <div class="ytp-ad-module" aria-hidden="true">
  <span class="ytp-ad-simple-ad-badge">Ad</span>
+ <button class="ytp-skip-ad-button" disabled><span>Skip</span></button>
  </div></div>
  <script>
  try{
@@ -56,11 +57,23 @@ try{
   (function(location,Date){${read('ui/adblock.js')}\n})({hostname:'www.youtube.com'},{now:()=>now});
   window.__velocityAds(true,false,false,false,true);
   check(clicks===0&&v.playbackRate===15,'15x initial playback');
+  const skip=document.querySelector('.ytp-skip-ad-button');
+  const verify=()=>{return (function(location,document){return ${read('ui/youtube-skip-target.js').trim().replace(/^\/\/[^\n]*\n/gm,'')}
+   })({hostname:'www.youtube.com',protocol:'https:'},{
+    hidden:false,hasFocus:()=>true,querySelector:s=>document.querySelector(s),querySelectorAll:s=>document.querySelectorAll(s),
+    elementFromPoint:(x,y)=>document.elementFromPoint(x,y)});};
   now=150;v.currentTime=6.25;window.__velocityAdsCheck();
-  check(v.currentTime===29.95&&v.playbackRate===1&&!v.muted&&clicks===0,'direct ad seek without a control');
-  v.currentSrc='blob:content';v.currentTime=1;now=300;window.__velocityAdsCheck();
-  v.currentTime=1.2;now=500;window.__velocityAdsCheck();
-  check(v.currentTime===1.2&&v.playbackRate===1,'protect video under stale ad overlay');
+  check(!verify()&&v.currentTime===6.25&&clicks===0,'disabled control');
+  skip.disabled=false;
+  const cover=document.createElement('div');cover.style.cssText='position:fixed;inset:0;z-index:99';document.body.append(cover);
+  now=300;window.__velocityAdsCheck();check(!verify()&&clicks===0,'obscured control');
+  cover.remove();check(verify()?.length===2,'isolated button hit test');
+  let rateAtClick=0;
+  skip.onclick=()=>{rateAtClick=v.playbackRate;skip.remove();el('movie_player').classList.remove('ad-showing');};
+  now=450;window.__velocityAdsCheck();
+  check(clicks===1&&rateAtClick===15&&v.currentTime===6.25,'button pressed during acceleration');
+  check(v.playbackRate===1&&!v.muted&&!verify(),'restore content');
+  now=1000;window.__velocityAdsCheck();check(clicks===1,'single press');
   window.__velocityAds(false,false,false,false,false);
   delete window.__velocityAds;
   el('movie_player').remove();
@@ -89,12 +102,12 @@ try{
  if(result.error)throw result.error;
  assert.equal(result.status,0,result.stderr.slice(-500));
  assert.equal(result.stdout.match(/<body[^>]*data-result="([^"]+)"/)?.[1],'passed');
- console.log('Offline DOM passed: Edge/Chromium buttonless ad seek, content protection, Netflix intro and four theme palettes.');
+ console.log('Offline DOM passed: Edge/Chromium 15x Skip press and overlay checks, Netflix intro and four theme palettes.');
 }finally{
  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
 }
 
-// Exercise native currentTime, duration, seekable and ended with a real clip.
+// Exercise a countdown and enabled button during real accelerated playback.
 // Generated silent colour sample (ffmpeg color=c=teal:s=32x32:r=2 -t 12 -g 4 -c:v libvpx).
 // The page and its load barrier exist only on a temporary loopback port.
 async function testPlayback(){
@@ -103,20 +116,30 @@ async function testPlayback(){
  const page=`<!doctype html><meta charset="utf-8">
  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src data:; img-src 'self'; connect-src 'self'; script-src 'unsafe-inline'">
  <body><div id="movie_player" class="html5-video-player ad-showing">
- <span class="ytp-ad-simple-ad-badge">Ad</span><video muted playsinline src="data:video/webm;base64,${clip}"></video>
+ <button class="ytp-skip-ad-button" disabled>Skip</button><video muted playsinline src="data:video/webm;base64,${clip}"></video>
  </div><img src="/hold" alt="">
  <script>
  (function(location){${read('ui/adblock.js')}\n})({hostname:'www.youtube.com'});
  const v=document.querySelector('video');
- let seek=false,done=false;
+ let done=false,presses=0;
+ const skip=document.querySelector('button');
  function finish(result){
   if(done)return;done=true;document.body.dataset.playback=result;
   fetch('/finish').catch(()=>{});
  }
- v.addEventListener('seeking',()=>{seek=v.currentTime>11.7;});
- v.addEventListener('ended',()=>finish(seek?'passed':'natural end'));
+ v.addEventListener('seeking',()=>finish('unexpected seek'));
+ v.addEventListener('ended',()=>finish('missed button'));
  v.addEventListener('error',()=>finish('media error'));
- v.addEventListener('playing',()=>window.__velocityAds(false,false,false,false,true),{once:true});
+ skip.onclick=()=>{
+  if(skip.disabled||v.playbackRate!==15||v.currentTime>=v.duration||++presses!==1)return finish('wrong press');
+  skip.remove();document.getElementById('movie_player').classList.remove('ad-showing');
+  setTimeout(()=>finish(v.playbackRate===1&&presses===1?'passed':'restore failed'),200);
+ };
+ v.addEventListener('playing',()=>{
+  window.__velocityAds(true,false,false,false,true);
+  if(v.playbackRate!==15||presses)return finish('no acceleration');
+  setTimeout(()=>{skip.disabled=false;},120);
+ },{once:true});
  v.play().catch(()=>finish('playback unavailable'));
  setTimeout(()=>finish('no seek or end'),7000);
  </script>`;
@@ -137,7 +160,7 @@ async function testPlayback(){
   let output='';proc.stdout.setEncoding('utf8').on('data',part=>output+=part);
   const [code]=await once(proc,'close');assert.equal(code,0);
   assert.equal(output.match(/<body[^>]*data-playback="([^"]+)"/)?.[1],'passed');
-  console.log('Real video passed: Edge sought and ended the silent WebM ad with no Skip button or acceleration.');
+  console.log('Real video passed: Edge clicked the newly enabled Skip button once at 15x, without seeking, then restored normal speed.');
  }finally{
   release();server.close();server.closeAllConnections();
   fs.rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});
