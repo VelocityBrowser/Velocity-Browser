@@ -61,6 +61,23 @@ try{
   now=500;v.currentTime=4.5;window.__velocityAdsCheck();
   check(v.currentTime===29.95,'ignored click');
   window.__velocityAds(false,false,false,false,false);
+  delete window.__velocityAds;
+  el('movie_player').remove();
+  const watch=document.createElement('div');watch.className='watch-video';document.body.append(watch);
+  watch.append(v);
+  const control=key=>{
+   const b=document.createElement('button');b.dataset.uia=key;b.textContent=key;
+   watch.append(b);b.onclick=()=>{pressed.push(key)};return b;
+  };
+  const pressed=[];
+  control('player-skip-recap');control('player-next-episode');
+  const intro=control('player-skip-intro');intro.disabled=true;
+  (function(location){${read('ui/adblock.js')}\n})({hostname:'www.netflix.com',pathname:'/watch/123'});
+  const setIntro=on=>window.__velocityAds(false,false,false,false,false,on);
+  setIntro(true);check(!pressed.length,'netflix only enabled intro');
+  intro.disabled=false;setIntro(false);check(!pressed.length,'netflix off');
+  setIntro(true);setIntro(true);setIntro(false);
+  check(pressed.join() === 'player-skip-intro','netflix skip exactly once');
   document.body.dataset.result='passed';
  }catch(e){document.body.dataset.result='failed '+e.message}
  </script></body></html>`;
@@ -71,7 +88,7 @@ try{
  if(result.error)throw result.error;
  assert.equal(result.status,0,result.stderr.slice(-500));
  assert.equal(result.stdout.match(/<body[^>]*data-result="([^"]+)"/)?.[1],'passed');
- console.log('Offline DOM passed: Edge/Chromium hit testing, ignored click and four theme palettes.');
+ console.log('Offline DOM passed: Edge/Chromium hit testing, ignored click, Netflix intro and four theme palettes.');
 }finally{
  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
 }

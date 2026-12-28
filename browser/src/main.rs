@@ -308,12 +308,12 @@ fn allowed(s: &str) -> bool { Url::parse(s).map(|u| matches!(u.scheme(), "http" 
 // Repair the idempotent native media controller when a website navigation
 // finishes or an existing tab receives updated preferences.
 fn ad_control_site(url:&str)->bool {
-    Url::parse(url).ok().filter(|u|matches!(u.scheme(),"http"|"https")).and_then(|u|u.host_str().map(str::to_owned)).is_some_and(|h|h=="youtube.com"||h.ends_with(".youtube.com")||h=="twitch.tv"||h.ends_with(".twitch.tv"))
+    Url::parse(url).ok().filter(|u|matches!(u.scheme(),"http"|"https")).and_then(|u|u.host_str().map(str::to_owned)).is_some_and(|h|h=="youtube.com"||h.ends_with(".youtube.com")||h=="netflix.com"||h=="www.netflix.com"||h=="www.youtube-nocookie.com"||h=="youtube-nocookie.com"||h=="twitch.tv"||h.ends_with(".twitch.tv"))
 }
 fn media_controls(settings:&Settings,url:&str)->String {
     let repair=if ad_control_site(url){ADS_JS}else{""};
     let c=&settings.control;
-    format!("{repair}\nwindow.__velocityAds && window.__velocityAds({},{},{},{},{});window.__velocityMotion && window.__velocityMotion({});",c.youtube_acceleration(),c.twitch_accel,c.twitch_ads,c.youtube_cosmetic(),c.youtube_skip,settings.reduce_motion)
+    format!("{repair}\nwindow.__velocityAds && window.__velocityAds({},{},{},{},{},{});window.__velocityMotion && window.__velocityMotion({});",c.youtube_acceleration(),c.twitch_accel,c.twitch_ads,c.youtube_cosmetic(),c.youtube_skip,c.netflix_intro_skip,settings.reduce_motion)
 }
 fn target(s: &str, search: &str) -> Option<String> {
     let s = s.trim(); if s.is_empty() { return None; }
@@ -759,7 +759,7 @@ impl App {
             }
             return;
         }
-        let init = format!("{PERF}\n{ADS_JS}\nwindow.__velocityAds && window.__velocityAds({},{},{},{},{});window.__velocityMotion && window.__velocityMotion({});", self.disk.settings.control.youtube_acceleration(), self.disk.settings.control.twitch_accel, self.disk.settings.control.twitch_ads, self.disk.settings.control.youtube_cosmetic(), self.disk.settings.control.youtube_skip, self.disk.settings.reduce_motion);
+        let init = format!("{PERF}\n{ADS_JS}\nwindow.__velocityAds && window.__velocityAds({},{},{},{},{},{});window.__velocityMotion && window.__velocityMotion({});", self.disk.settings.control.youtube_acceleration(), self.disk.settings.control.twitch_accel, self.disk.settings.control.twitch_ads, self.disk.settings.control.youtube_cosmetic(), self.disk.settings.control.youtube_skip, self.disk.settings.control.netflix_intro_skip, self.disk.settings.reduce_motion);
         let focus_proxy=self.proxy.clone();
         let last_hint=std::sync::Mutex::new(None::<(Instant,String)>);
         let result = builder

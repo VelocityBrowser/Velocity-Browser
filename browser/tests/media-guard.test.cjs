@@ -22,7 +22,7 @@ console.log('Media guard checks passed.');
 
 // Fast ad controller: no document-wide observer; one timer; stall recovery.
 const adsScript=fs.readFileSync(path.join(__dirname,'../ui/adblock.js'),'utf8');
-function adsHarness(host){
+function adsHarness(host,pathname='/watch',frame=false){
  const events={},winEvents={};let timerCount=0,tick=null,now=0,clicks=0,marker=false,skip=false,enforcement=false,limit=16,styles=[],skipNodes=null,hasVideo=true,externalNodes=[],namedNodes=[];
  const video={muted:false,playbackRate:1,paused:false,seeking:false,readyState:4,currentTime:0};
  let playback=1;
@@ -32,8 +32,8 @@ function adsHarness(host){
  const classes=new Set(['ad-showing']);
  const player={querySelectorAll:s=>s.includes('ytp-skip')?(skipNodes??(skip?[skipButton]:[])):s.startsWith('button,')?namedNodes:[],querySelector:s=>s==='video'?(hasVideo?video:null):s.includes('ytp-skip')&&skip?skipButton:s.includes('video-ad-label')&&marker?adLabel:null,classList:{contains:s=>classes.has(s)}};
  const document={documentElement:null,head:null,querySelectorAll:s=>s.includes('ytp-skip')?externalNodes:[],addEventListener(n,f){events[n]=f;},createElement(){return {isConnected:false,remove(){this.isConnected=false;}};},querySelector(s){return s.includes('enforcement-message')&&enforcement?adLabel:s==='#movie_player'||s==='[data-a-target="video-player"]'?player:s.includes('video-ad-label')&&marker?adLabel:null;}};
- const window={addEventListener(n,f){winEvents[n]=f;}};window.top=window;
- vm.runInNewContext(adsScript,{window,document,location:{hostname:host},Date:{now:()=>now},setInterval(f){timerCount++;tick=f;return 1;},clearInterval(){timerCount--;tick=null;}});
+ const window={addEventListener(n,f){winEvents[n]=f;}};window.top=frame?{}:window;
+ vm.runInNewContext(adsScript,{window,document,location:{hostname:host,pathname},Date:{now:()=>now},setInterval(f){timerCount++;tick=f;return 1;},clearInterval(){timerCount--;tick=null;}});
  return {window,document,events,winEvents,video,classes,player,adLabel,styles,mark(v){marker=v;},enforce(v){enforcement=v;},limit(v){limit=v;},root(){document.documentElement={append(s){s.isConnected=true;styles.push(s);}};},timers(){return timerCount;},advance(ms){now+=ms;tick?.();},enableSkip(){skip=true;},setSkipNodes(nodes){skipNodes=nodes;},setExternalNodes(nodes){externalNodes=nodes;},setNamedNodes(nodes){namedNodes=nodes;},hasVideo(v){hasVideo=v;},skipButton,clicks:()=>clicks};
 }
 let a=adsHarness('www.youtube.com');
@@ -373,5 +373,32 @@ console.log('Ignored clicks, acceleration fallback and content transition guards
   }else assert.equal(document.adoptedStyleSheets.length,0);
  }
  console.log('ChatGPT theme scoping passed.');
+}
+for(const host of ['www.youtube.com','www.youtube-nocookie.com']){
+ const embed=adsHarness(host,'/embed/example',true);
+ embed.root();embed.enableSkip();embed.window.__velocityAds(false,false,false,false,true,false);
+ assert.equal(embed.clicks(),1);assert.equal(embed.timers(),1);
+ embed.window.__velocityAds(false,false,false,false,false,true);assert.equal(embed.timers(),0);
+ assert.equal(adsHarness(host,'/watch',true).window.__velocityAds,undefined);
+}
+{
+ const n=adsHarness('www.netflix.com','/watch/123');
+ const toggle=on=>n.window.__velocityAds(true,false,false,false,true,on);
+ n.video.getClientRects=()=>[1];
+ n.document.querySelector=()=>n.video;
+ let kind='player-skip-recap';
+ n.document.querySelectorAll=s=>s.includes('[data-uia="'+kind+'"]')?[n.skipButton]:[];
+ toggle(false);assert.equal(n.timers(),0);toggle(true);toggle(true);assert.equal(n.timers(),1);
+ n.advance(1300);kind='player-next-episode';n.advance(1300);assert.equal(n.clicks(),0);
+ kind='player-skip-intro';n.skipButton.disabled=true;n.advance(650);assert.equal(n.clicks(),0);
+ n.skipButton.disabled=false;n.video.paused=true;n.advance(650);assert.equal(n.clicks(),0);
+ n.video.paused=false;n.advance(650);n.advance(650);assert.equal(n.clicks(),1);
+ for(let i=0;i<6;i++)n.advance(1300);
+ assert.equal(n.clicks(),3);assert.equal(n.video.playbackRate,1);assert.equal(n.video.muted,false);
+ toggle(false);assert.equal(n.timers(),0);
+ assert.equal(adsHarness('www.netflix.com.example.org','/watch/123').window.__velocityAds,undefined);
+ const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
+ assert.equal(html.split("'netflix_intro_skip'").length-1,5);
+ console.log('Netflix intro-only controls, separate preferences and YouTube embeds passed.');
 }
 if(process.platform==='win32'||process.env.CHROME_BIN)require('./media-dom.test.cjs');

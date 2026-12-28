@@ -1,7 +1,9 @@
 (()=>{
- if(window.top!==window)return;
- const yt=/(^|\.)youtube\.com$/.test(location.hostname),tw=/(^|\.)twitch\.tv$/.test(location.hostname);
- if((!yt&&!tw)||window.__velocityAds)return;
+ const host=location.hostname,embedded=window.top!==window;
+ const yt=/(^|\.)youtube\.com$/.test(host)||/^(www\.)?youtube-nocookie\.com$/.test(host);
+ const tw=/(^|\.)twitch\.tv$/.test(host),netflix=host==='www.netflix.com'||host==='netflix.com';
+ if(embedded&&!(yt&&location.pathname?.startsWith('/embed/')))return;
+ if((!yt&&!tw&&!netflix)||window.__velocityAds)return;
  let accelerate=false,autoSkip=false,block=false,timer=null,interval=0,style=null,saved=null,waiting=false,lastSkip=null,skipState='waiting',skipHoldUntil=0,playerObserver=null,observedPlayer=null,observerPending=false;
  const speeds=[15,8,4,2,1];
  let contentSrc='',finishedSrc='';
@@ -56,7 +58,41 @@
   });
  }
  function selectAll(root,selector){try{return Array.from(root?.querySelectorAll?.(selector)||[]);}catch{return [];}}
+ // Netflix exposes a dedicated, language-independent intro control.
+ // Never use a generic Skip, Next Episode, recap or credits button.
+ if(netflix){
+  const intro='[data-uia="player-skip-intro"],[data-uia="skip-intro"],.skip-credits.skip-credits-intro,.watch-video button[aria-label="Skip Intro" i]';
+  let last=null,enabled=false;
+  function checkIntro(){
+   if(!enabled||document.hidden||!/(^|\/)watch\/\d+/.test(location.pathname)){last=null;return;}
+   const video=document.querySelector('.watch-video video')||document.querySelector('video');
+   if(!video||video.paused||video.ended||video.error||!visible(video))return;
+   for(const item of selectAll(document,intro)){
+    const button=item.matches(actionable)?item:item.querySelector(actionable)||item.closest(actionable);
+    if(!button||!enabledSkip(button))continue;
+    const now=Date.now(),same=last?.button===button&&last.path===location.pathname&&last.video===video;
+    if(same&&(last.tries>=3||now-last.at<1100))return;
+    last={button,video,path:location.pathname,at:now,tries:same?last.tries+1:1};
+    clickSkip(button,same);return;
+   }
+   last=null;
+  }
+  window.__velocityAds=(_yt,_tw,_twBlock,_ytBlock,_ytSkip,skipIntro=false)=>{
+   enabled=!!skipIntro;
+   if(!enabled){if(timer!==null)clearInterval(timer);timer=null;last=null;return;}
+   if(timer===null)timer=setInterval(checkIntro,650);
+   checkIntro();
+  };
+  document.addEventListener('visibilitychange',checkIntro);
+  return;
+ }
  function findSkip(player,ad){
+  // Prefer a real button over nested decorative overlays, even if the
+  // player has not added its ad class yet. Avoid scanning unrelated controls.
+  const direct='button.ytp-skip-ad-button,button.ytp-ad-skip-button,button.ytp-ad-skip-button-modern,.ytp-skip-ad-button button,.ytp-ad-skip-button-container button,.ytp-ad-skip-button-slot button,button[data-testid="skip-ad-button"]';
+  for(const b of selectAll(player,direct)){
+   if((b.matches?.(skipClass)||skipName(b,true))&&enabledSkip(b))return {node:b,seen:true};
+  }
   let seen=false;
   const known=new Set([...selectAll(player,candidates),...selectAll(document,candidates)]);
   const labelled=new Set();
@@ -146,10 +182,13 @@
   // Observe only the current player, not the document. Coalesce bursts and
   // keep the existing timer for controls mounted outside the player.
   playerObserver=new MutationObserver(records=>{
-   if(observerPending||!autoSkip||!records.some(r=>r.type==='childList'||r.target?.matches?.(candidates+','+actionable)))return;
+   if(observerPending||!autoSkip)return;
+   const relevant=records.some(r=>r.target===player||r.target?.matches?.(candidates+','+namedSelector)||
+    (r.type==='childList'&&Array.from(r.addedNodes).some(n=>n.matches?.(candidates+','+namedSelector)||n.querySelector?.(candidates+','+namedSelector))));
+   if(!relevant)return;
    observerPending=true;setTimeout(()=>{observerPending=false;if(autoSkip)tick();},60);
   });
-  playerObserver.observe(player,{subtree:true,childList:true,attributes:true,attributeFilter:['class','hidden','aria-disabled','disabled','style']});
+  playerObserver.observe(player,{subtree:true,childList:true,attributes:true,attributeFilter:['class','hidden','aria-disabled','aria-label','disabled']});
  }
  function restore(){if(!saved)return;const s=saved;saved=null;try{if(s.video.muted===true)s.video.muted=s.muted;if(s.forced!==null&&s.video.playbackRate===s.forced)s.video.playbackRate=s.rate;}catch{}}
  function rate(s,n){
@@ -162,6 +201,7 @@
  }
  function tick(){
   if(!accelerate&&!autoSkip)return;
+  if(embedded&&(document.hidden||window.innerWidth<2||window.innerHeight<2)){restore();lastSkip=null;watchPlayer(null);poll(750);return;}
   const player=yt?(document.querySelector('#movie_player')||document.querySelector('.html5-video-player')||document.querySelector('ytm-player')):document.querySelector('[data-a-target="video-player"]');
   const v=playingVideo(player);
   // Do not mask enforcement or change media while the service refuses playback.
@@ -171,7 +211,7 @@
   const ad=yt?(player?.classList.contains('ad-showing')||player?.classList.contains('ad-interrupting')):
    visible(player?.querySelector(twitchMarker))||visible(document.querySelector(twitchMarker))||
    Array.from(document.querySelectorAll?.(twitchMarker)||[]).some(visible);
-  watchPlayer(ad?player:null);
+  watchPlayer(player);
   const now=Date.now();
   if(yt&&!autoSkip)skipState='off';
   if(yt&&autoSkip){
@@ -204,7 +244,7 @@
      lastSkip.retryAt=now;
      skipState=clickSkip(skip,true)?'clicked':'error';
      // Click handlers can synchronously switch back to ordinary playback.
-     if(!skip.isConnected||!player?.classList.contains('ad-showing')&&!player?.classList.contains('ad-interrupting'))restore();
+     if(skip.isConnected===false||!player?.classList.contains('ad-showing')&&!player?.classList.contains('ad-interrupting'))restore();
      return;
     }
     // If seeking isn't safe (e.g. a live stream), keep the user's chosen
