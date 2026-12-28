@@ -23,18 +23,18 @@ console.log('Media guard checks passed.');
 // Fast ad controller: no document-wide observer; one timer; stall recovery.
 const adsScript=fs.readFileSync(path.join(__dirname,'../ui/adblock.js'),'utf8');
 function adsHarness(host){
- const events={},winEvents={};let timerCount=0,tick=null,now=0,clicks=0,marker=false,skip=false,enforcement=false,limit=16,styles=[];
+ const events={},winEvents={};let timerCount=0,tick=null,now=0,clicks=0,marker=false,skip=false,enforcement=false,limit=16,styles=[],skipNodes=null,hasVideo=true;
  const video={muted:false,playbackRate:1,paused:false,seeking:false,readyState:4,currentTime:0};
  let playback=1;
  Object.defineProperty(video,'playbackRate',{get:()=>playback,set:v=>{if(v>limit)throw Error('unsupported playback rate');playback=v;}});
  const adLabel={hidden:false,getAttribute:()=>null,getClientRects:()=>[1]};
  const skipButton={disabled:false,getClientRects:()=>[1],click(){clicks++;}};
  const classes=new Set(['ad-showing']);
- const player={querySelector:s=>s==='video'?video:s.includes('ytp-skip')&&skip?skipButton:s.includes('video-ad-label')&&marker?adLabel:null,classList:{contains:s=>classes.has(s)}};
+ const player={querySelectorAll:s=>s.includes('ytp-skip')?(skipNodes??(skip?[skipButton]:[])):[],querySelector:s=>s==='video'?(hasVideo?video:null):s.includes('ytp-skip')&&skip?skipButton:s.includes('video-ad-label')&&marker?adLabel:null,classList:{contains:s=>classes.has(s)}};
  const document={documentElement:null,head:null,addEventListener(n,f){events[n]=f;},createElement(){return {isConnected:false,remove(){this.isConnected=false;}};},querySelector(s){return s.includes('enforcement-message')&&enforcement?adLabel:s==='#movie_player'||s==='[data-a-target="video-player"]'?player:s.includes('video-ad-label')&&marker?adLabel:null;}};
  const window={addEventListener(n,f){winEvents[n]=f;}};window.top=window;
  vm.runInNewContext(adsScript,{window,document,location:{hostname:host},Date:{now:()=>now},setInterval(f){timerCount++;tick=f;return 1;},clearInterval(){timerCount--;tick=null;}});
- return {window,document,events,winEvents,video,classes,player,adLabel,styles,mark(v){marker=v;},enforce(v){enforcement=v;},limit(v){limit=v;},root(){document.documentElement={append(s){s.isConnected=true;styles.push(s);}};},timers(){return timerCount;},advance(ms){now+=ms;tick?.();},enableSkip(){skip=true;},clicks:()=>clicks};
+ return {window,document,events,winEvents,video,classes,player,adLabel,styles,mark(v){marker=v;},enforce(v){enforcement=v;},limit(v){limit=v;},root(){document.documentElement={append(s){s.isConnected=true;styles.push(s);}};},timers(){return timerCount;},advance(ms){now+=ms;tick?.();},enableSkip(){skip=true;},setSkipNodes(nodes){skipNodes=nodes;},hasVideo(v){hasVideo=v;},skipButton,clicks:()=>clicks};
 }
 let a=adsHarness('www.youtube.com');
 a.window.__velocityAds(true,false);assert.equal(a.timers(),0);
@@ -73,6 +73,28 @@ a.window.__velocityAds(false,false,false,false,false);assert.equal(a.timers(),0)
 a=adsHarness('www.youtube.com');a.root();a.enableSkip();a.window.__velocityAds(true,false,false,false,false);
 assert.equal(a.clicks(),0);assert.equal(a.video.playbackRate,15);
 a.classes.clear();a.advance(150);assert.equal(a.video.playbackRate,1);
+// Skip buttons can be present before ad-showing or while the video is being replaced.
+a=adsHarness('www.youtube.com');a.root();a.classes.clear();a.hasVideo(false);a.enableSkip();
+a.window.__velocityAds(false,false,false,false,true);
+assert.equal(a.clicks(),1);assert.equal(a.video.playbackRate,1);
+a.advance(150);assert.equal(a.clicks(),1);a.advance(900);assert.equal(a.clicks(),2);
+a.setSkipNodes([]);a.advance(150);a.setSkipNodes([a.skipButton]);a.advance(150);
+assert.equal(a.clicks(),3); // a reused button is eligible as soon as it returns
+// Ignore a hidden/disabled stale control and wait for the real enabled control.
+a=adsHarness('www.youtube.com');a.root();a.classes.clear();
+let wrong=0;const hidden={hidden:true,getClientRects:()=>[1],click(){wrong++;}};
+const disabled={...a.skipButton,disabled:true,click(){wrong++;}};
+const disabledAncestor={...a.skipButton,closest:()=>({}),click(){wrong++;}};
+a.setSkipNodes([hidden,disabled,disabledAncestor]);
+a.window.__velocityAds(false,false,false,false,true);assert.equal(a.clicks(),0);assert.equal(wrong,0);
+a.setSkipNodes([hidden,disabled,a.skipButton]);a.advance(500);assert.equal(a.clicks(),1);assert.equal(wrong,0);
+// Do not click an available control during a playback enforcement message.
+a.enforce(true);a.advance(1000);assert.equal(a.clicks(),1);
+a.enforce(false);a.window.__velocityAds(false,false,false,false,false);assert.equal(a.timers(),0);
+// An acceleration session restores normal speed before pressing Skip.
+a=adsHarness('www.youtube.com');a.root();a.window.__velocityAds(true,false,false,false,true);
+assert.equal(a.video.playbackRate,15);a.enableSkip();a.advance(150);
+assert.equal(a.clicks(),1);assert.equal(a.video.playbackRate,1);assert.equal(a.video.muted,false);
 console.log('15x video ad detection, skip, stall recovery, independent blocking and ordinary playback restoration passed.');
 
 {
