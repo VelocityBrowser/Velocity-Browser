@@ -23,18 +23,18 @@ console.log('Media guard checks passed.');
 // Fast ad controller: no document-wide observer; one timer; stall recovery.
 const adsScript=fs.readFileSync(path.join(__dirname,'../ui/adblock.js'),'utf8');
 function adsHarness(host){
- const events={},winEvents={};let timerCount=0,tick=null,now=0,clicks=0,marker=false,skip=false,enforcement=false,limit=16,styles=[],skipNodes=null,hasVideo=true;
+ const events={},winEvents={};let timerCount=0,tick=null,now=0,clicks=0,marker=false,skip=false,enforcement=false,limit=16,styles=[],skipNodes=null,hasVideo=true,externalNodes=[],namedNodes=[];
  const video={muted:false,playbackRate:1,paused:false,seeking:false,readyState:4,currentTime:0};
  let playback=1;
  Object.defineProperty(video,'playbackRate',{get:()=>playback,set:v=>{if(v>limit)throw Error('unsupported playback rate');playback=v;}});
  const adLabel={hidden:false,getAttribute:()=>null,getClientRects:()=>[1]};
- const skipButton={disabled:false,getClientRects:()=>[1],click(){clicks++;}};
+ const skipButton={disabled:false,getClientRects:()=>[1],matches:s=>s.includes('ytp-skip-ad-button')||s.startsWith('button,'),click(){clicks++;}};
  const classes=new Set(['ad-showing']);
- const player={querySelectorAll:s=>s.includes('ytp-skip')?(skipNodes??(skip?[skipButton]:[])):[],querySelector:s=>s==='video'?(hasVideo?video:null):s.includes('ytp-skip')&&skip?skipButton:s.includes('video-ad-label')&&marker?adLabel:null,classList:{contains:s=>classes.has(s)}};
- const document={documentElement:null,head:null,addEventListener(n,f){events[n]=f;},createElement(){return {isConnected:false,remove(){this.isConnected=false;}};},querySelector(s){return s.includes('enforcement-message')&&enforcement?adLabel:s==='#movie_player'||s==='[data-a-target="video-player"]'?player:s.includes('video-ad-label')&&marker?adLabel:null;}};
+ const player={querySelectorAll:s=>s.includes('ytp-skip')?(skipNodes??(skip?[skipButton]:[])):s.startsWith('button,')?namedNodes:[],querySelector:s=>s==='video'?(hasVideo?video:null):s.includes('ytp-skip')&&skip?skipButton:s.includes('video-ad-label')&&marker?adLabel:null,classList:{contains:s=>classes.has(s)}};
+ const document={documentElement:null,head:null,querySelectorAll:s=>s.includes('ytp-skip')?externalNodes:[],addEventListener(n,f){events[n]=f;},createElement(){return {isConnected:false,remove(){this.isConnected=false;}};},querySelector(s){return s.includes('enforcement-message')&&enforcement?adLabel:s==='#movie_player'||s==='[data-a-target="video-player"]'?player:s.includes('video-ad-label')&&marker?adLabel:null;}};
  const window={addEventListener(n,f){winEvents[n]=f;}};window.top=window;
  vm.runInNewContext(adsScript,{window,document,location:{hostname:host},Date:{now:()=>now},setInterval(f){timerCount++;tick=f;return 1;},clearInterval(){timerCount--;tick=null;}});
- return {window,document,events,winEvents,video,classes,player,adLabel,styles,mark(v){marker=v;},enforce(v){enforcement=v;},limit(v){limit=v;},root(){document.documentElement={append(s){s.isConnected=true;styles.push(s);}};},timers(){return timerCount;},advance(ms){now+=ms;tick?.();},enableSkip(){skip=true;},setSkipNodes(nodes){skipNodes=nodes;},hasVideo(v){hasVideo=v;},skipButton,clicks:()=>clicks};
+ return {window,document,events,winEvents,video,classes,player,adLabel,styles,mark(v){marker=v;},enforce(v){enforcement=v;},limit(v){limit=v;},root(){document.documentElement={append(s){s.isConnected=true;styles.push(s);}};},timers(){return timerCount;},advance(ms){now+=ms;tick?.();},enableSkip(){skip=true;},setSkipNodes(nodes){skipNodes=nodes;},setExternalNodes(nodes){externalNodes=nodes;},setNamedNodes(nodes){namedNodes=nodes;},hasVideo(v){hasVideo=v;},skipButton,clicks:()=>clicks};
 }
 let a=adsHarness('www.youtube.com');
 a.window.__velocityAds(true,false);assert.equal(a.timers(),0);
@@ -82,7 +82,7 @@ a.setSkipNodes([]);a.advance(150);a.setSkipNodes([a.skipButton]);a.advance(150);
 assert.equal(a.clicks(),3); // a reused button is eligible as soon as it returns
 // Ignore a hidden/disabled stale control and wait for the real enabled control.
 a=adsHarness('www.youtube.com');a.root();a.classes.clear();
-let wrong=0;const hidden={hidden:true,getClientRects:()=>[1],click(){wrong++;}};
+let wrong=0;const hidden={...a.skipButton,hidden:true,click(){wrong++;}};
 const disabled={...a.skipButton,disabled:true,click(){wrong++;}};
 const disabledAncestor={...a.skipButton,closest:()=>({}),click(){wrong++;}};
 a.setSkipNodes([hidden,disabled,disabledAncestor]);
@@ -91,11 +91,53 @@ a.setSkipNodes([hidden,disabled,a.skipButton]);a.advance(500);assert.equal(a.cli
 // Do not click an available control during a playback enforcement message.
 a.enforce(true);a.advance(1000);assert.equal(a.clicks(),1);
 a.enforce(false);a.window.__velocityAds(false,false,false,false,false);assert.equal(a.timers(),0);
-// An acceleration session restores normal speed before pressing Skip.
+// An acceleration session restores normal speed immediately after pressing Skip.
 a=adsHarness('www.youtube.com');a.root();a.window.__velocityAds(true,false,false,false,true);
 assert.equal(a.video.playbackRate,15);a.enableSkip();a.advance(150);
 assert.equal(a.clicks(),1);assert.equal(a.video.playbackRate,1);assert.equal(a.video.muted,false);
+// A visible real Skip control beside the player works during acceleration.
+a=adsHarness('www.youtube.com');a.root();a.window.__velocityAds(true,false,false,false,true);
+assert.equal(a.video.playbackRate,15);
+const outer={matches:s=>s.includes('ytp-skip-ad-button'),getClientRects:()=>[1],querySelectorAll:()=>[a.skipButton]};
+a.setExternalNodes([outer]);a.advance(150);
+assert.equal(a.clicks(),1);assert.equal(a.video.playbackRate,1);assert.equal(a.window.__velocityAdsCheck(),'clicked');
+a.setExternalNodes([]);a.classes.clear();a.advance(150);
+assert.equal(a.window.__velocityAdsCheck(),'waiting');
+// Recognize a new player-local accessible-name variant even without a known class.
+a=adsHarness('www.youtube.com');a.root();a.classes.clear();
+let other=0;
+const named={...a.skipButton,matches:s=>s.startsWith('button,'),getAttribute:k=>k==='aria-label'?'Skip ad':null};
+const navigation={...named,getAttribute:k=>k==='aria-label'?'Skip navigation':null,click(){other++;}};
+a.setNamedNodes([navigation,named]);a.window.__velocityAds(true,false,false,false,true);
+assert.equal(a.clicks(),1);assert.equal(other,0);assert.equal(a.window.__velocityAdsCheck(),'clicked');
+// A disabled nested button must not be bypassed by clicking its wrapper.
+a=adsHarness('www.youtube.com');a.root();a.classes.clear();
+const disabledChild={...a.skipButton,disabled:true};
+a.setExternalNodes([{matches:s=>s.includes('ytp-skip-ad-button'),getClientRects:()=>[1],querySelectorAll:()=>[disabledChild],click(){other++;}}]);
+a.window.__velocityAds(true,false,false,false,true);assert.equal(a.clicks(),0);assert.equal(other,0);
+assert.equal(a.window.__velocityAdsCheck(),'not_ready');
+a.window.__velocityAds(false,false,false,false,false);assert.equal(a.window.__velocityAdsCheck(),'off');
 console.log('15x video ad detection, skip, stall recovery, independent blocking and ordinary playback restoration passed.');
+{
+ const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
+ const rust=fs.readFileSync(path.join(__dirname,'../src/main.rs'),'utf8');
+ assert(html.includes("toggle('Auto-skip YouTube ads',st.control,'youtube_skip');adSkipCheckRow(g)"));
+ assert(html.includes("row(g,'Auto-skip YouTube ads',st.control,'youtube_skip');adSkipCheckRow(g)"));
+ assert(rust.includes('media_controls(&self.disk.settings,&url)'));
+ assert(rust.includes('window.__velocityAdsCheck ? window.__velocityAdsCheck()'));
+ // Check the native privacy button sends only a request ID, never site data.
+ // Isolate the two small diagnostic functions (the next declaration may be a const).
+ const end=html.indexOf(';};',html.indexOf('window.velocityAdSkipResult='))+3;
+ const source=html.slice(html.indexOf('let adSkipRequest=0;'),end);
+ const nodes=[],calls=[],window={},panel={append(...items){nodes.push(...items);}};
+ const context=vm.createContext({window,URL,active:()=>({url:'https://www.youtube.com/watch?v=test'}),el:()=>({setAttribute(){},textContent:''}),btn:(label,action)=>({label,action}),send:(cmd,data)=>calls.push({cmd,...data}),$:()=>nodes[1]});
+ vm.runInContext(source,context);
+ vm.runInContext('adSkipCheckRow(this.panel)',Object.assign(context,{panel}));
+ assert.equal(nodes[0].label,'Check auto-skip');nodes[0].action();
+ assert.equal(calls[0].cmd,'ad_skip_check');assert.equal(calls[0].request,1);
+ window.velocityAdSkipResult(1,'clicked');assert(nodes[1].textContent.includes('click attempted'));
+}
+
 
 {
 const pip=fs.readFileSync(path.join(__dirname,'../ui/picture-in-picture.js'),'utf8');
