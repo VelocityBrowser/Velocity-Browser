@@ -1335,7 +1335,7 @@ impl App {
                             // Website-controlled values are diagnostic only, never executed or displayed verbatim.
                             let decoded=serde_json::from_str::<String>(&result).ok();
                             let status=match decoded.as_deref().or(Some(result.trim())){
-                                Some("off")=>"off",Some("waiting")=>"waiting",Some("not_ready")=>"not_ready",Some("clicked")=>"clicked",Some("blocked")=>"blocked",Some("error")=>"error",_=>"missing"
+                                Some("off")=>"off",Some("waiting")=>"waiting",Some("not_ready")=>"not_ready",Some("checking")=>"checking",Some("seeking")=>"seeking",Some("advanced")=>"advanced",Some("blocked")=>"blocked",Some("error")=>"error",_=>"missing"
                             };
                             let _=callback.send_event(Event::AdSkipResult(request,id,generation,status));
                         }).is_ok();

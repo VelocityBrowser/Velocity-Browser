@@ -26,7 +26,7 @@ try{
  <div id="movie_player" class="ad-showing">
  <video class="stale"></video><video width="100" height="70" id="clip"></video>
  <div class="ytp-ad-module" aria-hidden="true">
- <button class="ytp-skip-ad-button" disabled><span>Skip</span></button>
+ <span class="ytp-ad-simple-ad-badge">Ad</span>
  </div></div>
  <script>
  try{
@@ -49,17 +49,18 @@ try{
   delete root.dataset.velocityWebTheme;
   check(color('page-header')==='rgb(0, 0, 0)','site opt-out');
   let now=0,clicks=0;
-  const v=el('clip'),button=document.querySelector('button');
+  const v=el('clip');
   for(const [k,value] of Object.entries({currentSrc:'blob:ad',currentTime:4,duration:30,paused:false,readyState:4,
    seekable:{length:1,start:()=>0,end:()=>30}}))Object.defineProperty(v,k,{value,writable:true});
-  button.addEventListener('click',()=>++clicks);
+  document.addEventListener('click',()=>++clicks);
   (function(location,Date){${read('ui/adblock.js')}\n})({hostname:'www.youtube.com'},{now:()=>now});
   window.__velocityAds(true,false,false,false,true);
-  check(clicks===0&&v.playbackRate===15,'disabled button and 15x');
-  button.disabled=false;window.__velocityAdsCheck();
-  check(clicks===1&&v.playbackRate===1,'enabled control hit test');
-  now=500;v.currentTime=4.5;window.__velocityAdsCheck();
-  check(v.currentTime===29.95,'ignored click');
+  check(clicks===0&&v.playbackRate===15,'15x initial playback');
+  now=150;v.currentTime=6.25;window.__velocityAdsCheck();
+  check(v.currentTime===29.95&&v.playbackRate===1&&!v.muted&&clicks===0,'direct ad seek without a control');
+  v.currentSrc='blob:content';v.currentTime=1;now=300;window.__velocityAdsCheck();
+  v.currentTime=1.2;now=500;window.__velocityAdsCheck();
+  check(v.currentTime===1.2&&v.playbackRate===1,'protect video under stale ad overlay');
   window.__velocityAds(false,false,false,false,false);
   delete window.__velocityAds;
   el('movie_player').remove();
@@ -88,7 +89,58 @@ try{
  if(result.error)throw result.error;
  assert.equal(result.status,0,result.stderr.slice(-500));
  assert.equal(result.stdout.match(/<body[^>]*data-result="([^"]+)"/)?.[1],'passed');
- console.log('Offline DOM passed: Edge/Chromium hit testing, ignored click, Netflix intro and four theme palettes.');
+ console.log('Offline DOM passed: Edge/Chromium buttonless ad seek, content protection, Netflix intro and four theme palettes.');
 }finally{
  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
 }
+
+// Exercise native currentTime, duration, seekable and ended with a real clip.
+// Generated silent colour sample (ffmpeg color=c=teal:s=32x32:r=2 -t 12 -g 4 -c:v libvpx).
+// The page and its load barrier exist only on a temporary loopback port.
+async function testPlayback(){
+ const {spawn}=require('node:child_process'),{once}=require('node:events');
+ const clip='GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAVDEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggTR7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAx3AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIlPcy7gIj0XicgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QdzWUA4JCwgSC6gSCagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIlPcy7gIj0XhnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjEyLjAwMDAwMDAwMAAfQ7Z1QXXngQCjvIEAAIDQAgCdASogACAAAEcIhYWIhYSIAgICdaoD+AIIISmecP77aJf/PTNeYP8nP/25H+3I/25H/7bCAKOVgQH0ALEBAAUQrAAYABhYL/QACHAAo5WBA+gAsQEABRCsABgAGFgv9AAIcACjlYEF3ACxAQAFEKwAGAAYWC/0AAhwAKO8gQfQgNACAJ0BKiAAIAAARwiFhYiFhIgCAgJ1qgP4AgghKZ5w/vtol/89M15g/yc//bkf7cj/bkf/tsIAo5WBCcQAsQEABRCsABgAGFgv9AAIcACjlYELuACxAQAFEKwAGAAYWC/0AAhwAKOVgQ2sALEBAAUQrAAYABhYL/QACHAAo7yBD6CA0AIAnQEqIAAgAABHCIWFiIWEiAICAnWqA/gCCCEpnnD++2iX/z0zXmD/Jz/9uR/tyP9uR/+2wgCjlYERlACxAQAFEKwAGAAYWC/0AAhwAKOVgROIALEBAAUQrAAYABhYL/QACHAAH0O2dUF254IVfKOVgQAAALEBAAUQrAAYABhYL/QACHAAo7yBAfSA0AIAnQEqIAAgAABHCIWFiIWEiAICAnWqA/gCCCEpnnD++2iX/z0zXmD/Jz/9uR/tyP9uR/+2wgCjlYED6ACxAQAFEKwAGAAYWC/0AAhwAKOVgQXcALEBAAUQrAAYABhYL/QACHAAo5WBB9AAsQEABRCsABgAGFgv9AAIcACjvIEJxIDQAgCdASogACAAAEcIhYWIhYSIAgICdaoD+AIIISmecP77aJf/PTNeYP8nP/25H+3I/25H/7bCAKOVgQu4ALEBAAUQrAAYABhYL/QACHAAo5WBDawAsQEABRCsABgAGFgv9AAIcACjlYEPoACxAQAFEKwAGAAYWC/0AAhwAKO8gRGUgNACAJ0BKiAAIAAARwiFhYiFhIgCAgJ1qgP4AgghKZ5w/vtol/89M15g/yc//bkf7cj/bkf/tsIAo5WBE4gAsQEABRCsABgAGFgv9AAIcAAfQ7Z1sueCKvijlYEAAACxAQAFEKwAGAAYWC/0AAhwAKOVgQH0ALEBAAUQrAAYABhYL/QACHAAHFO7a+27j7OBALeK94EB8YIBo/CBA7uQs4IH0LeK94EB8YIBo/CBhruRs4IPoLeL94EB8YIBo/CCAQm7kLOCF3C3iveBAfGCAx7wgRu7kLOCH0C3iveBAfGCAx7wgZ67kbOCJxC3i/eBAfGCAx7wggEh';
+ const page=`<!doctype html><meta charset="utf-8">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src data:; img-src 'self'; connect-src 'self'; script-src 'unsafe-inline'">
+ <body><div id="movie_player" class="html5-video-player ad-showing">
+ <span class="ytp-ad-simple-ad-badge">Ad</span><video muted playsinline src="data:video/webm;base64,${clip}"></video>
+ </div><img src="/hold" alt="">
+ <script>
+ (function(location){${read('ui/adblock.js')}\n})({hostname:'www.youtube.com'});
+ const v=document.querySelector('video');
+ let seek=false,done=false;
+ function finish(result){
+  if(done)return;done=true;document.body.dataset.playback=result;
+  fetch('/finish').catch(()=>{});
+ }
+ v.addEventListener('seeking',()=>{seek=v.currentTime>11.7;});
+ v.addEventListener('ended',()=>finish(seek?'passed':'natural end'));
+ v.addEventListener('error',()=>finish('media error'));
+ v.addEventListener('playing',()=>window.__velocityAds(false,false,false,false,true),{once:true});
+ v.play().catch(()=>finish('playback unavailable'));
+ setTimeout(()=>finish('no seek or end'),7000);
+ </script>`;
+ let barrier,done=false;
+ const release=()=>{done=true;if(barrier&&!barrier.writableEnded)barrier.writeHead(204).end();};
+ const server=require('node:http').createServer((req,res)=>{
+  if(req.url==='/')return res.writeHead(200,{'Content-Type':'text/html'}).end(page);
+  if(req.url==='/hold'&&!barrier){barrier=res;if(done)release();return;}
+  if(req.url==='/finish')release();
+  res.writeHead(204).end();
+ });
+ const profile=fs.mkdtempSync(path.join(os.tmpdir(),'velocity-playback-'));
+ try{
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const proc=spawn(browser,['--headless','--no-first-run','--no-default-browser-check',
+   '--user-data-dir='+profile,'--dump-dom','http://127.0.0.1:'+server.address().port+'/'],
+   {windowsHide:true,timeout:30000,stdio:['ignore','pipe','ignore']});
+  let output='';proc.stdout.setEncoding('utf8').on('data',part=>output+=part);
+  const [code]=await once(proc,'close');assert.equal(code,0);
+  assert.equal(output.match(/<body[^>]*data-playback="([^"]+)"/)?.[1],'passed');
+  console.log('Real video passed: Edge sought and ended the silent WebM ad with no Skip button or acceleration.');
+ }finally{
+  release();server.close();server.closeAllConnections();
+  fs.rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+ }
+}
+testPlayback().catch(e=>{console.error(e);process.exitCode=1;});

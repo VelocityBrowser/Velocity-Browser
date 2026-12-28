@@ -47,7 +47,7 @@ a.video.playbackRate=1;a.advance(150);assert.equal(a.video.playbackRate,15);
 for(const n of [8,4,2,1]){a.advance(1500);assert.equal(a.video.playbackRate,n);}
 a.classes.clear();a.advance(150);assert.equal(a.video.muted,false);
 a.classes.add('ad-showing');a.video.playbackRate=1.25;a.events['yt-navigate-finish']();assert.equal(a.video.playbackRate,15);
-a.enableSkip();a.advance(150);a.advance(150);assert.equal(a.clicks(),1);
+a.enableSkip();a.advance(150);a.advance(150);assert.equal(a.clicks(),0);
 a.window.__velocityAds(false,false);assert.equal(a.timers(),0);assert.equal(a.video.playbackRate,1.25);
 a=adsHarness('www.youtube.com');a.root();a.window.__velocityAds(true,false,false,true);
 assert(!a.styles[0].textContent.includes('ytp-ad-overlay-container'));
@@ -55,7 +55,7 @@ assert.equal(a.video.playbackRate,15);
 a.enforce(true);a.advance(150);assert.equal(a.video.playbackRate,1);assert.equal(a.video.muted,false);
 a.enableSkip();a.advance(150);assert.equal(a.clicks(),0);
 a.window.__velocityAds(false,false,false,false);assert.equal(a.timers(),0);assert(!a.styles[0].isConnected);
-a.enforce(false);a.window.__velocityAds(true,false,false,true);assert.equal(a.timers(),1);assert.equal(a.clicks(),1);
+a.enforce(false);a.window.__velocityAds(true,false,false,true);assert.equal(a.timers(),1);assert.equal(a.clicks(),0);
 a.window.__velocityAds(false,false,false,false);
 a=adsHarness('www.twitch.tv');a.root();a.window.__velocityAds(false,true,true);assert.equal(a.video.playbackRate,1);
 a.mark(true);a.advance(150);assert.equal(a.video.playbackRate,15);
@@ -66,82 +66,71 @@ a.window.__velocityAds(false,false,true);assert.equal(a.timers(),0);assert(a.sty
 a.window.__velocityAds(false,false,false);assert(!a.styles[0].isConnected);
 a=adsHarness('www.twitch.tv');a.root();a.limit(8);a.mark(true);a.window.__velocityAds(false,true,false);assert.equal(a.video.playbackRate,8);
 a.mark(false);a.advance(150);assert.equal(a.video.playbackRate,1);
-a=adsHarness('www.youtube.com');a.root();a.enableSkip();
-a.window.__velocityAds(false,false,false,false,true);
-assert.equal(a.clicks(),1);assert.equal(a.video.playbackRate,1);assert.equal(a.video.muted,false);
-a.window.__velocityAds(false,false,false,false,false);assert.equal(a.timers(),0);
-a=adsHarness('www.youtube.com');a.root();a.enableSkip();a.window.__velocityAds(true,false,false,false,false);
-assert.equal(a.clicks(),0);assert.equal(a.video.playbackRate,15);
-a.classes.clear();a.advance(150);assert.equal(a.video.playbackRate,1);
-// Skip buttons can be present before ad-showing or while the video is being replaced.
-a=adsHarness('www.youtube.com');a.root();a.classes.clear();a.hasVideo(false);a.enableSkip();
-a.window.__velocityAds(false,false,false,false,true);
-assert.equal(a.clicks(),1);assert.equal(a.video.playbackRate,1);
-a.advance(150);assert.equal(a.clicks(),1);a.advance(900);assert.equal(a.clicks(),2);
-a.setSkipNodes([]);a.advance(150);a.setSkipNodes([a.skipButton]);a.advance(150);
-assert.equal(a.clicks(),3); // a reused button is eligible as soon as it returns
-// Ignore a hidden/disabled stale control and wait for the real enabled control.
-a=adsHarness('www.youtube.com');a.root();a.classes.clear();
-let wrong=0;const hidden={...a.skipButton,hidden:true,click(){wrong++;}};
-const disabled={...a.skipButton,disabled:true,click(){wrong++;}};
-const disabledAncestor={...a.skipButton,closest:()=>({}),click(){wrong++;}};
-a.setSkipNodes([hidden,disabled,disabledAncestor]);
-a.window.__velocityAds(false,false,false,false,true);assert.equal(a.clicks(),0);assert.equal(wrong,0);
-a.setSkipNodes([hidden,disabled,a.skipButton]);a.advance(500);assert.equal(a.clicks(),1);assert.equal(wrong,0);
-// Do not click an available control during a playback enforcement message.
-a.enforce(true);a.advance(1000);assert.equal(a.clicks(),1);
-a.enforce(false);a.window.__velocityAds(false,false,false,false,false);assert.equal(a.timers(),0);
-// An acceleration session restores normal speed immediately after pressing Skip.
-a=adsHarness('www.youtube.com');a.root();a.window.__velocityAds(true,false,false,false,true);
-assert.equal(a.video.playbackRate,15);a.enableSkip();a.advance(150);
-assert.equal(a.clicks(),1);assert.equal(a.video.playbackRate,1);assert.equal(a.video.muted,false);
-// A visible real Skip control beside the player works during acceleration.
-a=adsHarness('www.youtube.com');a.root();a.window.__velocityAds(true,false,false,false,true);
-assert.equal(a.video.playbackRate,15);
-const outer={matches:s=>s.includes('ytp-skip-ad-button'),getClientRects:()=>[1],querySelectorAll:()=>[a.skipButton]};
-a.setExternalNodes([outer]);a.advance(150);
-assert.equal(a.clicks(),1);assert.equal(a.video.playbackRate,1);assert.equal(a.window.__velocityAdsCheck(),'clicked');
-a.setExternalNodes([]);a.classes.clear();a.advance(150);
-assert.equal(a.window.__velocityAdsCheck(),'waiting');
-// Recognize a new player-local accessible-name variant even without a known class.
-a=adsHarness('www.youtube.com');a.root();a.classes.clear();
-let other=0;
-const named={...a.skipButton,matches:s=>s.startsWith('button,'),getAttribute:k=>k==='aria-label'?'Skip ad':null};
-const navigation={...named,getAttribute:k=>k==='aria-label'?'Skip navigation':null,click(){other++;}};
-a.setNamedNodes([navigation,named]);a.window.__velocityAds(true,false,false,false,true);
-assert.equal(a.clicks(),1);assert.equal(other,0);assert.equal(a.window.__velocityAdsCheck(),'clicked');
-// A disabled nested button must not be bypassed by clicking its wrapper.
-a=adsHarness('www.youtube.com');a.root();a.classes.clear();
-const disabledChild={...a.skipButton,disabled:true};
-a.setExternalNodes([{matches:s=>s.includes('ytp-skip-ad-button'),getClientRects:()=>[1],querySelectorAll:()=>[disabledChild],click(){other++;}}]);
-a.window.__velocityAds(true,false,false,false,true);assert.equal(a.clicks(),0);assert.equal(other,0);
-assert.equal(a.window.__velocityAdsCheck(),'not_ready');
-a.window.__velocityAds(false,false,false,false,false);assert.equal(a.window.__velocityAdsCheck(),'off');
-// Unsuitable hit targets, retained hidden controls, and stale media errors must
-// not cause a false click or disable a legitimate enabled Skip button.
-a=adsHarness('www.youtube.com');a.root();
-a.window.innerWidth=1000;a.window.innerHeight=700;
-a.skipButton.getBoundingClientRect=()=>({left:700,top:450,width:110,height:40});
-let hit={};a.document.elementFromPoint=()=>hit;
-a.enableSkip();a.window.__velocityAds(true,false,false,false,true);
-assert.equal(a.clicks(),0);assert.equal(a.window.__velocityAdsCheck(),'not_ready');
-hit=a.skipButton;a.video.error={code:3};a.advance(500);
-assert.equal(a.clicks(),1);assert.equal(a.video.playbackRate,1);
-const sequence=[];
-a.window.MouseEvent=class{constructor(type){this.type=type;}};
-a.window.PointerEvent=a.window.MouseEvent;
-a.skipButton.dispatchEvent=e=>{sequence.push(e.type);};
-a.advance(700);
-assert.deepEqual(sequence,['pointerdown','mousedown','pointerup','mouseup']);
-assert.equal(a.clicks(),2);
-a.enforce(true);a.advance(1000);assert.equal(a.clicks(),2);
-a.window.__velocityAds(false,false,false,false,false);
-a=adsHarness('www.youtube.com');a.root();
-a.window.getComputedStyle=()=>({display:'block',visibility:'hidden',opacity:'1',pointerEvents:'auto'});
-a.enforce(true);a.enableSkip();a.window.__velocityAds(false,false,false,false,true);
-assert.equal(a.clicks(),0); // both hidden
-a.window.getComputedStyle=node=>({display:'block',visibility:node===a.adLabel?'hidden':'visible',opacity:'1',pointerEvents:'auto'});
-a.advance(500);assert.equal(a.clicks(),1); // retained hidden enforcement element
+// Simulate a playing ad with no button at all. No controller may click a
+// decoy button even if YouTube also displays one.
+function adClip(host='www.youtube.com',frame=false){
+ const h=adsHarness(host,frame?'/embed/example':'/watch',frame);
+ h.root();
+ Object.assign(h.video,{currentSrc:'blob:ad',duration:30,currentTime:4,getClientRects:()=>[1],
+  seekable:{length:1,start:()=>0,end:()=>30}});
+ h.player.contains=n=>n===h.video;
+ const orig=h.player.querySelectorAll;
+ h.player.querySelectorAll=selector=>selector.includes('ytp-ad-simple-ad-badge')?[h.adLabel]:
+  selector==='video'?[h.video]:orig(selector);
+ return h;
+}
+for(const accel of [false,true]){
+ const h=adClip();h.video.playbackRate=1.25;
+ if(accel)h.enableSkip();
+ h.window.__velocityAds(accel,false,false,false,true);
+ assert.equal(h.video.currentTime,4);assert.equal(h.video.playbackRate,accel?15:1.25);
+ h.video.currentTime=accel?6.25:4.15;h.advance(150);
+ assert.equal(h.video.currentTime,29.95);assert.equal(h.clicks(),0);
+ assert.equal(h.video.playbackRate,1.25);assert.equal(h.video.muted,false);
+ assert.equal(h.window.__velocityAdsCheck(),'advanced');
+ h.video.currentTime=7;h.advance(1500);assert.equal(h.video.currentTime,7); // never loop
+ h.video.currentSrc='blob:content';h.video.currentTime=1;h.advance(150);
+ h.video.currentTime=1.3;h.advance(300);
+ assert.equal(h.video.currentTime,1.3);assert.equal(h.video.playbackRate,1.25);assert.equal(h.video.muted,false);
+ h.classes.clear();h.advance(150);assert.equal(h.window.__velocityAdsCheck(),'waiting');
+ h.window.__velocityAds(false,false,false,false,false);assert.equal(h.timers(),0);
+}
+for(const change of [
+ h=>h.classes.clear(),h=>h.enforce(true),h=>h.adLabel.hidden=true,
+ h=>h.video.currentSrc='blob:content',h=>h.video.error={code:3},h=>h.video.paused=true,
+ h=>h.video.seeking=true,h=>h.video.duration=Infinity,h=>h.video.duration=900,h=>h.video.seekable.end=()=>7,
+ h=>h.document.hidden=true,h=>h.player.contains=()=>false,h=>h.video.getClientRects=()=>[],
+ h=>h.video.srcObject={},h=>h.hasVideo(false),h=>h.video.ended=true,
+ h=>Object.assign(h.adLabel,{textContent:'0:04',classList:{contains:()=>true}}),
+ h=>h.window.__velocityAds(false,false,false,false,false),
+ h=>h.player.querySelectorAll=(orig=>s=>s==='video'?[h.video,{...h.video}]:orig(s))(h.player.querySelectorAll)
+]){
+ const h=adClip();h.enableSkip();h.window.__velocityAds(true,false,false,false,true);
+ change(h);h.video.currentTime=5.5;h.advance(500);h.video.currentTime=6;h.advance(300);
+ assert.equal(h.video.currentTime,6,String(change));assert.equal(h.clicks(),0);
+}
+{
+ const h=adClip();h.classes.clear();h.window.__velocityAds(true,false,false,false,true);
+ h.classes.add('ad-showing');h.advance(150);
+ h.video.currentTime=5.5;h.advance(500);assert.equal(h.video.currentTime,5.5);
+ assert.equal(h.video.playbackRate,1); // same timeline as ordinary content
+ h.video.currentSrc='blob:midroll';h.video.currentTime=0;h.advance(150);
+ h.video.currentTime=2;h.advance(150);assert.equal(h.video.currentTime,29.95);
+ h.video.currentSrc='blob:ad';h.video.currentTime=6;h.advance(150);assert.equal(h.video.playbackRate,1);
+}
+{
+ const h=adClip();h.enableSkip();h.window.__velocityAds(true,false,false,false,false);
+ h.video.currentTime=5;h.advance(150);assert.equal(h.video.currentTime,5);assert.equal(h.video.playbackRate,15);
+ assert.equal(h.window.__velocityAdsCheck(),'off');assert.equal(h.clicks(),0);
+}
+{
+ const h=adClip();let writes=0,time=3;
+ Object.defineProperty(h.video,'currentTime',{get:()=>time,set(){writes++;throw Error('not seekable');}});
+ h.window.__velocityAds(true,false,false,false,true);
+ time=4;h.advance(150);time=5;h.advance(150);
+ assert.equal(writes,1);assert.equal(h.video.playbackRate,15);assert.equal(h.window.__velocityAdsCheck(),'error');
+}
+console.log('Direct ad seeking with no button, independent acceleration and ordinary content guards passed.');
 console.log('15x video ad detection, skip, stall recovery, independent blocking and ordinary playback restoration passed.');
 {
  const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
@@ -160,7 +149,8 @@ console.log('15x video ad detection, skip, stall recovery, independent blocking 
  vm.runInContext('adSkipCheckRow(this.panel)',Object.assign(context,{panel}));
  assert.equal(nodes[0].label,'Check auto-skip');nodes[0].action();
  assert.equal(calls[0].cmd,'ad_skip_check');assert.equal(calls[0].request,1);
- window.velocityAdSkipResult(1,'clicked');assert(nodes[1].textContent.includes('click attempted'));
+ window.velocityAdSkipResult(1,'checking');assert(nodes[1].textContent.includes('Checking the ad video'));
+ window.velocityAdSkipResult(1,'advanced');assert(nodes[1].textContent.includes('reached the end'));
 }
 
 
@@ -311,56 +301,6 @@ console.log('Video pop-out click checks passed.');
  console.log('Bundled web themes package and profile installation wiring passed.');
 }
 
-// A dispatch is not evidence the ad ended. Simulate a player that ignores it.
-function shortAd(){
- const h=adsHarness('www.youtube.com');h.root();
- Object.assign(h.video,{currentSrc:'blob:ad',duration:30,currentTime:5,getClientRects:()=>[1],
-  seekable:{length:1,start:()=>0,end:()=>30}});
- h.player.contains=n=>n===h.video||n===h.skipButton;
- return h;
-}
-{
- const h=shortAd();h.video.playbackRate=1.25;
- h.window.__velocityAds(true,false,false,false,true);
- assert.equal(h.video.playbackRate,15);
- h.enableSkip();h.advance(150);
- assert.equal(h.clicks(),1);assert.equal(h.video.playbackRate,1.25);
- h.video.currentTime=5.3;h.advance(300);assert.equal(h.video.currentTime,5.3);
- h.video.currentTime=5.5;h.advance(150);assert.equal(h.video.currentTime,29.95);
- h.video.currentTime=6;h.advance(500);assert.equal(h.video.currentTime,6);
- h.classes.clear();h.setSkipNodes([]);h.video.currentSrc='blob:content';h.advance(150);
- assert.equal(h.video.playbackRate,1.25);assert.equal(h.video.muted,false);
-}
-for(const change of [
- h=>h.classes.clear(),h=>h.enforce(true),h=>h.setSkipNodes([]),h=>h.skipButton.disabled=true,
- h=>h.video.currentSrc='blob:content',h=>h.video.error={code:3},h=>h.video.paused=true,
- h=>h.video.seeking=true,h=>h.video.duration=90,h=>h.video.seekable.end=()=>7,
- h=>h.document.hidden=true,h=>h.player.contains=()=>false,h=>h.video.getClientRects=()=>[],
- h=>h.window.__velocityAds(false,false,false,false,false),
- h=>h.player.querySelectorAll=(orig=>s=>s==='video'?[h.video,{...h.video}]:orig(s))(h.player.querySelectorAll)
-]){
- const h=shortAd();h.enableSkip();h.window.__velocityAds(true,false,false,false,true);
- change(h);h.video.currentTime=5.5;h.advance(500);assert.equal(h.video.currentTime,5.5,String(change));
-}
-{
- const h=shortAd();h.classes.clear();h.window.__velocityAds(true,false,false,false,true);
- h.classes.add('ad-showing');h.enableSkip();h.advance(150);
- h.video.currentTime=5.5;h.advance(500);assert.equal(h.video.currentTime,5.5);
- assert.equal(h.video.playbackRate,1); // same source as ordinary content
-}
-for(const accel of [true,false]){
- const h=shortAd();h.video.duration=Infinity;h.enableSkip();h.window.__velocityAds(accel,false,false,false,true);
- h.video.currentTime=5.5;h.advance(500);assert.equal(h.video.currentTime,5.5);
- assert.equal(h.video.playbackRate,accel?15:1);h.classes.clear();h.advance(150);
- assert.equal(h.video.playbackRate,1);assert.equal(h.video.muted,false);
-}
-{
- const h=shortAd();h.enableSkip();
- h.skipButton.click=()=>{h.setSkipNodes([]);h.classes.clear();h.video.currentSrc='blob:content';};
- h.window.__velocityAds(true,false,false,false,true);h.video.currentTime=2;h.advance(500);
- assert.equal(h.video.currentTime,2);assert.equal(h.video.playbackRate,1);
-}
-console.log('Ignored clicks, acceleration fallback and content transition guards passed.');
 {
  const js=fs.readFileSync(path.join(__dirname,'../ui/chatgpt-theme.js'),'utf8');
  assert(fs.readFileSync(path.join(__dirname,'../src/main.rs'),'utf8').includes('include_str!("../ui/chatgpt-theme.js")'));
@@ -375,9 +315,9 @@ console.log('Ignored clicks, acceleration fallback and content transition guards
  console.log('ChatGPT theme scoping passed.');
 }
 for(const host of ['www.youtube.com','www.youtube-nocookie.com']){
- const embed=adsHarness(host,'/embed/example',true);
+ const embed=adClip(host,true);
  embed.root();embed.enableSkip();embed.window.__velocityAds(false,false,false,false,true,false);
- assert.equal(embed.clicks(),1);assert.equal(embed.timers(),1);
+ embed.video.currentTime=4.3;embed.advance(300);assert.equal(embed.video.currentTime,29.95);assert.equal(embed.clicks(),0);assert.equal(embed.timers(),1);
  embed.window.__velocityAds(false,false,false,false,false,true);assert.equal(embed.timers(),0);
  assert.equal(adsHarness(host,'/watch',true).window.__velocityAds,undefined);
 }
