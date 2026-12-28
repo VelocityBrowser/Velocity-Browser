@@ -66,6 +66,13 @@ a.window.__velocityAds(false,false,true);assert.equal(a.timers(),0);assert(a.sty
 a.window.__velocityAds(false,false,false);assert(!a.styles[0].isConnected);
 a=adsHarness('www.twitch.tv');a.root();a.limit(8);a.mark(true);a.window.__velocityAds(false,true,false);assert.equal(a.video.playbackRate,8);
 a.mark(false);a.advance(150);assert.equal(a.video.playbackRate,1);
+a=adsHarness('www.youtube.com');a.root();a.enableSkip();
+a.window.__velocityAds(false,false,false,false,true);
+assert.equal(a.clicks(),1);assert.equal(a.video.playbackRate,1);assert.equal(a.video.muted,false);
+a.window.__velocityAds(false,false,false,false,false);assert.equal(a.timers(),0);
+a=adsHarness('www.youtube.com');a.root();a.enableSkip();a.window.__velocityAds(true,false,false,false,false);
+assert.equal(a.clicks(),0);assert.equal(a.video.playbackRate,15);
+a.classes.clear();a.advance(150);assert.equal(a.video.playbackRate,1);
 console.log('15x video ad detection, skip, stall recovery, independent blocking and ordinary playback restoration passed.');
 
 {

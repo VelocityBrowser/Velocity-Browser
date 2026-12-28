@@ -15,17 +15,18 @@ vm.runInContext(js,context);
 const apply=vm.runInContext('applyAppearance',context),choices=vm.runInContext('frameChoices',context),save=vm.runInContext('saveFrameAppearance',context);
 apply();assert.equal(root.dataset.frameStyle,'classic');assert.equal(root.dataset.uiMotion,'on');
 const st={frame_theme:'classic',ui_animations:true,accent:'blue',reduce_motion:true};
-const grid=choices(st,()=>save(st));assert.equal(grid.children.length,5);
+const grid=choices(st,()=>save(st));assert.equal(grid.children.length,6);
 for(const button of grid.children){
  button.click();
  assert.equal(button.attrs['aria-pressed'],'true');
  assert.equal(grid.children.filter(b=>b.attrs['aria-pressed']==='true').length,1);
  const theme=button.children[0].dataset.frameStyle;
  assert.equal(root.dataset.frameStyle,theme);
- assert.deepEqual(sent.at(-1),{cmd:'frame_appearance',theme,animations:true});
+ assert.deepEqual(sent.at(-1),{cmd:'frame_appearance',theme,animations:true,colour:null,radius:null});
  assert(html.includes('[data-frame-style="'+theme+'"]'),theme+' dark palette missing');
  assert(html.includes(':root.light[data-frame-style="'+theme+'"]'),theme+' light palette missing');
 }
+st.frame_colour='#dd4578';st.frame_radius=12;save(st);assert.equal(root.dataset.frameCustom,'yes');assert.equal(root.dataset.frameCorners,'yes');assert.equal(sent.at(-1).colour,'#dd4578');assert.equal(sent.at(-1).radius,12);
 st.ui_animations=false;save(st);assert.equal(root.dataset.uiMotion,'off');assert.equal(sent.at(-1).animations,false);
 assert.equal(st.accent,'blue');assert.equal(st.reduce_motion,true);
 state.settings.frame_theme='invalid';state.settings.ui_animations=false;state.settings.easy.appearance='light';apply();
@@ -38,7 +39,7 @@ console.log('Browser frame theme previews, immediate application, preference fal
 
 // All local pages use the same static material tokens as the selected frame.
 const material=html.slice(html.indexOf('/* Shared material palette'),html.indexOf('</style>'));
-for(const theme of ['frost','midnight','aurora','satin']){
+for(const theme of ['frost','midnight','aurora','satin','clean']){
  const declaration=material.match(new RegExp(':root\\[data-frame-style="'+theme+'"\\]\\{([^}]+)\\}'))?.[1];
  assert(declaration,theme+' material missing');
  for(const mode of ['light','dark'])for(const token of ['bg','panel','raised','line','text','muted'])

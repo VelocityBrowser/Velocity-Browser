@@ -7,21 +7,21 @@ use crate::Event;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Control { pub ultra:bool, pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub youtube_allow_ads: bool, pub twitch_ads:bool, pub twitch_accel:bool, pub trackers: bool, pub background: bool, pub gaming: bool }
-impl Default for Control { fn default() -> Self { Self { ultra:false, youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, youtube_allow_ads:false, twitch_ads:true,twitch_accel:true, trackers: true, background: true, gaming: true } } }
+pub struct Control { pub ultra:bool, pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub youtube_skip: bool, pub youtube_allow_ads: bool, pub twitch_ads:bool, pub twitch_accel:bool, pub trackers: bool, pub background: bool, pub gaming: bool }
+impl Default for Control { fn default() -> Self { Self { ultra:false, youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, youtube_skip:true, youtube_allow_ads:true, twitch_ads:true,twitch_accel:true, trackers: true, background: true, gaming: true } } }
 impl Control {
-    pub fn normalize(&mut self) { self.youtube_pause_background=false; self.memory_mb = match self.memory_mb {0|512|1024|2048|4096=>self.memory_mb,_=>512}; self.sleep_minutes = match self.sleep_minutes {0|1|5|15|30=>self.sleep_minutes,_=>5}; }
+    pub fn normalize(&mut self) { self.youtube_pause_background=false; self.youtube_allow_ads=true; self.memory_mb = match self.memory_mb {0|512|1024|2048|4096=>self.memory_mb,_=>512}; self.sleep_minutes = match self.sleep_minutes {0|1|5|15|30=>self.sleep_minutes,_=>5}; }
     // Dedicated YouTube policy: independent of general sleep delay; keep music and calls exempt.
     pub fn youtube_due(&self, idle: Duration, pressure: bool) -> bool {
         self.sleep_minutes>0 && self.youtube_saver && idle >= Duration::from_secs(if self.ultra || pressure {10} else {20})
     }
-    pub fn flags(&self) -> u8 { self.ads as u8 | ((self.trackers as u8)<<1) | ((self.twitch_ads as u8)<<2) | ((self.youtube_allow_ads as u8)<<3) }
-    // These settings remain independent so a YouTube exception is reversible.
-    pub fn youtube_acceleration(&self)->bool { self.youtube_ads && !self.youtube_allow_ads }
-    pub fn youtube_cosmetic(&self)->bool { self.ads && !self.youtube_allow_ads }
+    pub fn flags(&self) -> u8 { self.ads as u8 | ((self.trackers as u8)<<1) | ((self.twitch_ads as u8)<<2) | 8 }
+    // YouTube requests are allowed for playback compatibility; media controls are independent.
+    pub fn youtube_acceleration(&self)->bool { self.youtube_ads }
+    pub fn youtube_cosmetic(&self)->bool { false }
     pub fn low(&self, idle: Duration, pressure: bool) -> bool { (self.background || self.gaming || self.ultra || pressure) && idle.as_secs() >= if self.gaming || self.ultra || pressure {0} else {10} }
     pub fn due(&self, idle: Duration) -> bool { self.sleep_minutes > 0 && idle >= Duration::from_secs(u64::from(self.sleep_minutes)*60) }
-    pub fn discard_due(&self, idle: Duration, pressure: bool) -> bool { self.sleep_minutes > 0 && ((self.ultra && idle>=Duration::from_secs(20)) || (pressure && idle >= Duration::from_secs(15)) || (self.gaming && self.due(idle))) }
+    pub fn discard_due(&self, idle: Duration, pressure: bool) -> bool { self.sleep_minutes > 0 && ((self.ultra && idle>=Duration::from_secs(20)) || (pressure && idle >= Duration::from_secs(10)) || (self.gaming && self.due(idle))) }
 }
 #[derive(Clone, Default)]
 pub struct Filter { pub flags: Arc<AtomicU8>, pub ads: Arc<AtomicU64>, pub trackers: Arc<AtomicU64>, lists: Arc<std::sync::RwLock<(std::collections::HashSet<String>,std::collections::HashSet<String>)>> }
@@ -30,7 +30,8 @@ impl Filter { pub fn configure(&self, c: &Control) { self.flags.store(c.flags(),
 const ADS: &[&str] = &["doubleclick.net","googlesyndication.com","googleadservices.com","adnxs.com","adform.net","adsrvr.org","pubmatic.com","rubiconproject.com","openx.net","criteo.com","criteo.net","taboola.com","outbrain.com","smartadserver.com","adroll.com","yieldmo.com","bidswitch.net","casalemedia.com"];
 const TRACKERS: &[&str] = &["google-analytics.com","analytics.google.com","googletagmanager.com","scorecardresearch.com","quantserve.com","hotjar.com","hotjar.io","clarity.ms","mouseflow.com","fullstory.com","segment.io","segment.com","mixpanel.com","amplitude.com","demdex.net","bluekai.com","mathtag.com"];
 fn domain_match(host:&str, rule:&str)->bool {host==rule || host.strip_suffix(rule).is_some_and(|p|p.ends_with('.'))}
-fn classify(uri:&str, flags:u8)->u8 { let Ok(u)=url::Url::parse(uri) else{return 0}; if !matches!(u.scheme(),"http"|"https"){return 0;} let Some(h)=u.host_str() else{return 0}; let h=h.trim_end_matches('.'); if flags&4!=0 && ["amazon-adsystem.com","ads.twitch.tv","twitchads.com"].iter().any(|r|domain_match(h,r)){1}else if flags&1!=0 && ADS.iter().any(|r|domain_match(h,r)){1}else if flags&2!=0 && TRACKERS.iter().any(|r|domain_match(h,r)){2}else{0} }
+fn classify(uri:&str, flags:u8)->u8 { let Ok(u)=url::Url::parse(uri) else{return 0}; if !matches!(u.scheme(),"http"|"https"){return 0;} let Some(h)=u.host_str() else{return 0}; classify_host(h.trim_end_matches('.'),flags) }
+fn classify_host(h:&str,flags:u8)->u8 { if flags&4!=0 && ["amazon-adsystem.com","ads.twitch.tv","twitchads.com"].iter().any(|r|domain_match(h,r)){1}else if flags&1!=0 && ADS.iter().any(|r|domain_match(h,r)){1}else if flags&2!=0 && TRACKERS.iter().any(|r|domain_match(h,r)){2}else{0} }
 // Match the actual top-level web origin, not arbitrary URL text or ad request host.
 pub fn youtube_filter_site(uri:&str)->bool {
     url::Url::parse(uri).ok().filter(|u|matches!(u.scheme(),"http"|"https"))
@@ -38,7 +39,7 @@ pub fn youtube_filter_site(uri:&str)->bool {
         .is_some_and(|h|domain_match(&h,"youtube.com") || domain_match(&h,"youtu.be") || domain_match(&h,"youtube-nocookie.com"))
 }
 fn request_flags(flags:u8, page:&str)->u8 {
-    if flags&8!=0 && youtube_filter_site(page) {0} else {flags&7}
+    if youtube_filter_site(page) {0} else {flags&7}
 }
 pub fn youtube_video_site(uri:&str)->bool {
     url::Url::parse(uri).ok().and_then(|u|u.host_str().map(|s|s.to_owned())).is_some_and(|h|matches!(h.as_str(),"youtube.com"|"www.youtube.com"|"m.youtube.com"))
@@ -125,19 +126,11 @@ mod native {
             let Some(args)=args else{return Ok(())};
             let configured=filter.flags.load(Ordering::Relaxed);
             if configured&7==0{return Ok(())}
-            // A compatibility exception is scoped to the requesting tab's top-level
-            // YouTube page, so third-party resources on it also load normally.
-            let page=if configured&8!=0 {
-                sender.and_then(|core| {
-                    let mut source=PWSTR::null();
-                    core.Source(&mut source).ok()?;
-                    Some(take_pwstr(source))
-                }).unwrap_or_default()
-            } else {String::new()};
-            let flags=request_flags(configured,&page);
-            if flags==0{return Ok(())}
-            // Check parsed hostname as wildcard matching alone is not a security boundary.
-            let request=args.Request()?;let mut raw=PWSTR::null();request.Uri(&mut raw)?;let uri=take_pwstr(raw);let kind=filter.classify(&uri,flags);if kind==0{return Ok(())};
+            // Most requests are not advertisements: avoid querying the tab source for them.
+            let request=args.Request()?;let mut raw=PWSTR::null();request.Uri(&mut raw)?;let uri=take_pwstr(raw);
+            let kind=filter.classify(&uri,configured&7);if kind==0{return Ok(())};
+            let page=sender.and_then(|core| {let mut source=PWSTR::null();core.Source(&mut source).ok()?;Some(take_pwstr(source))}).unwrap_or_default();
+            if request_flags(configured,&page)==0{return Ok(())}
             let response=env.CreateWebResourceResponse(None::<&IStream>,403,w!("Blocked by Velocity"),w!("Cache-Control: no-store\r\nContent-Type: text/plain\r\n"))?;
             args.SetResponse(&response)?; if kind==1{filter.ads.fetch_add(1,Ordering::Relaxed);}else{filter.trackers.fetch_add(1,Ordering::Relaxed);} Ok(())
         }));let mut token=0i64;web.add_WebResourceRequested(&handler,&mut token)?;Ok(())
@@ -568,12 +561,12 @@ assert_eq!(classify("https://ads.twitch.tv/ads",0),0);
 assert_eq!(classify("https://ads.twitch.tv.example.org/x",4),0);
 assert_eq!(classify("https://usher.ttvnw.net/api/channel/hls/example.m3u8",7),0);
 assert_eq!(classify("https://video-edge.example.hls.ttvnw.net/v1/segment.ts",7),0);
-assert_eq!(classify("https://gql.twitch.tv/gql",7),0);}#[test]fn policy(){let c=Control::default();assert!(!c.due(Duration::from_secs(59)));assert!(c.due(Duration::from_secs(60)));assert!(c.discard_due(Duration::from_secs(15),true));assert!(!c.discard_due(Duration::from_secs(14),true));let mut disabled=c.clone();disabled.sleep_minutes=0;assert!(!disabled.discard_due(Duration::from_secs(300),true));assert!(c.low(Duration::ZERO,false));assert!(protected_site("https://discord.com/channels/1"));assert!(!protected_site("https://discord.com.example.org"));}}
+assert_eq!(classify("https://gql.twitch.tv/gql",7),0);}#[test]fn policy(){let c=Control::default();assert!(!c.due(Duration::from_secs(59)));assert!(c.due(Duration::from_secs(60)));assert!(c.discard_due(Duration::from_secs(10),true));assert!(!c.discard_due(Duration::from_secs(9),true));let mut disabled=c.clone();disabled.sleep_minutes=0;assert!(!disabled.discard_due(Duration::from_secs(300),true));assert!(c.low(Duration::ZERO,false));assert!(protected_site("https://discord.com/channels/1"));assert!(!protected_site("https://discord.com.example.org"));}}
 
 // Import only unconditional hostname rules; unsupported ABP syntax is ignored.
 fn parse_domains(body:&str)->std::collections::HashSet<String>{body.lines().filter_map(|line|{let d=line.trim().strip_prefix("||")?.strip_suffix('^')?;if d.contains('.') && d.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'.'||b==b'-'){Some(d.to_ascii_lowercase())}else{None}}).collect()}
 impl Filter {
- fn classify(&self,uri:&str,flags:u8)->u8{let base=classify(uri,flags);if base!=0{return base;}let Ok(u)=url::Url::parse(uri) else{return 0};if !matches!(u.scheme(),"http"|"https"){return 0;}let Some(host)=u.host_str() else{return 0};let Ok(lists)=self.lists.read() else{return 0};let mut h=host.trim_end_matches('.');loop{if flags&1!=0&&lists.0.contains(h){return 1;}if flags&2!=0&&lists.1.contains(h){return 2;}match h.split_once('.') {Some((_,rest))=>h=rest,None=>break}}0}
+ fn classify(&self,uri:&str,flags:u8)->u8{let Ok(u)=url::Url::parse(uri) else{return 0};if !matches!(u.scheme(),"http"|"https"){return 0;}let Some(host)=u.host_str() else{return 0};let base=classify_host(host.trim_end_matches('.'),flags);if base!=0{return base;}let Ok(lists)=self.lists.read() else{return 0};let mut h=host.trim_end_matches('.');loop{if flags&1!=0&&lists.0.contains(h){return 1;}if flags&2!=0&&lists.1.contains(h){return 2;}match h.split_once('.') {Some((_,rest))=>h=rest,None=>break}}0}
  pub fn refresh(&self,dir:std::path::PathBuf){let filter=self.clone();std::thread::spawn(move||{let sources=[("https://easylist.to/easylist/easylist.txt","easylist.txt"),("https://easylist.to/easylist/easyprivacy.txt","easyprivacy.txt")];let agent:ureq::Agent=ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into();for (i,(_,file)) in sources.iter().enumerate(){if let Ok(body)=std::fs::read_to_string(dir.join(file)){let rules=parse_domains(&body);if let Ok(mut lists)=filter.lists.write(){if i==0{lists.0=rules;}else{lists.1=rules;}}}}std::thread::sleep(Duration::from_secs(2));loop{for (i,(url,file)) in sources.iter().enumerate(){if let Ok(mut response)=agent.get(*url).call(){if let Ok(body)=response.body_mut().read_to_string(){let rules=parse_domains(&body);if rules.len()>100{let _=std::fs::write(dir.join(file),body);if let Ok(mut lists)=filter.lists.write(){if i==0{lists.0=rules;}else{lists.1=rules;}}}}}}std::thread::sleep(Duration::from_secs(86400));}});}
 }
 
@@ -607,14 +600,14 @@ pub fn capture_page(_: &wry::WebView,done:impl FnOnce(Result<Vec<u8>,String>)+'s
 mod youtube_filter_tests {
     use super::*;
     #[test]
-    fn exception_is_opt_in_and_site_scoped() {
+    fn exception_is_automatic_and_site_scoped() {
         let mut c:Control=serde_json::from_str("{}").unwrap();
-        assert!(!c.youtube_allow_ads);
-        assert!(c.youtube_acceleration() && c.youtube_cosmetic());
+        assert!(c.youtube_allow_ads);
+        assert!(c.youtube_acceleration() && !c.youtube_cosmetic());
         let yt="https://www.youtube.com/watch?v=x";
-        assert_eq!(request_flags(c.flags(),yt),7);
+        assert_eq!(request_flags(c.flags(),yt),0);
         c.youtube_allow_ads=true;
-        assert!(!c.youtube_acceleration() && !c.youtube_cosmetic());
+        assert!(c.youtube_acceleration() && !c.youtube_cosmetic());
         assert!(c.ads && c.trackers && c.twitch_ads && c.youtube_ads);
         for page in [yt,"https://music.youtube.com/","https://youtu.be/x","https://www.youtube-nocookie.com/embed/x"] {
             let flags=request_flags(c.flags(),page);
@@ -626,7 +619,8 @@ mod youtube_filter_tests {
             assert_eq!(classify("https://ads.doubleclick.net/ad",request_flags(c.flags(),page)),1);
         }
         c.youtube_allow_ads=false;
-        assert!(c.youtube_acceleration() && c.youtube_cosmetic());
-        assert_eq!(classify("https://ads.doubleclick.net/ad",request_flags(c.flags(),yt)),1);
+        assert!(c.youtube_acceleration() && !c.youtube_cosmetic());
+        assert_eq!(classify("https://ads.doubleclick.net/ad",request_flags(c.flags(),yt)),0);
+        c.youtube_ads=false; assert!(!c.youtube_acceleration() && c.youtube_skip);
     }
 }
