@@ -8,6 +8,7 @@ mod local_mods;
 mod public_mods;
 mod layer;
 mod extensions;
+mod bundled_extensions;
 mod store;
 mod passwords;
 mod bean_cat;
@@ -208,7 +209,7 @@ fn dial_values(title:&str,raw:&str,colour:&str)->Result<(String,String,String),S
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Disk { sidebar_layout:u8, sidebar_hidden:Vec<String>, zoom_sites:std::collections::HashMap<String,u16>, sidebar_links:Option<Vec<SpeedDial>>, downloads:Vec<DownloadRow>, favicons:std::collections::HashMap<String,String>, speed_dials: Option<Vec<SpeedDial>>, setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
+struct Disk { sidebar_layout:u8, sidebar_hidden:Vec<String>, zoom_sites:std::collections::HashMap<String,u16>, sidebar_links:Option<Vec<SpeedDial>>, downloads:Vec<DownloadRow>, favicons:std::collections::HashMap<String,String>, speed_dials: Option<Vec<SpeedDial>>, setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, bundled_web_themes_id: Option<String>, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct DownloadRow { id:String, url:String, path:String, status:String, #[serde(default)] received:i64, #[serde(default)] total:i64 }
 impl DownloadRow { fn active(&self)->bool{matches!(self.status.as_str(),"Downloading"|"Paused")} }
@@ -991,6 +992,17 @@ impl App {
         });
         self.sync();
     }
+    fn install_bundled_web_themes(&mut self)->bool{
+        #[cfg(windows)] {
+            if self.disk.bundled_web_themes_id.is_none()&&!self.extension_busy&&self.extension_pending.is_none(){
+                match bundled_extensions::prepare(&self.dir){
+                    Ok(m)=>{self.extension_activity="installing";self.extension_status="Adding built-in Velocity Web Themes…".into();self.extension_run(extensions::Operation::Install(m));return self.extension_busy;},
+                    Err(e)=>{self.extension_activity="error";self.extension_status=format!("Built-in Web Themes could not be installed: {e}");}
+                }
+            }
+        }
+        false
+    }
     fn extension_run(&mut self,op:extensions::Operation){
         if self.extension_busy{return;}
         #[cfg(windows)] {
@@ -1027,7 +1039,16 @@ impl App {
             let current=extensions::inspect(&m.path).ok()?;
             if current.version!=m.version||current.permissions!=m.permissions{return None;}
             let popup=!options&&current.popup.is_some();
-            let url=extensions::page_url(id,&current,options)?;
+            let mut url=extensions::page_url(id,&current,options)?;
+            if popup&&self.disk.bundled_web_themes_id.as_deref()==Some(id)&&bundled_extensions::is_bundled(&self.dir,&current){
+                if let Ok(mut u)=Url::parse(&url){
+                    let active=&self.tabs[self.current()].data.url;
+                    if let Some(host)=Url::parse(active).ok().filter(|v|matches!(v.scheme(),"http"|"https")).and_then(|v|v.host_str().map(str::to_owned)){
+                        u.query_pairs_mut().append_pair("velocityHost",&host);
+                    }
+                    url=u.to_string();
+                }
+            }
             Some((url,popup))
         });
         let Some((url,popup))=declared else{
@@ -1686,7 +1707,7 @@ impl ApplicationHandler<Event> for App {
                 if !self.extensions.iter().any(|e|e.id==id&&e.enabled){t.view.take();t.loading=false;t.error=Some("This extension is disabled or removed.".into());}
             }}
             self.save();},Err(e)=>self.extension_status=e}self.extension_host.take();if self.extension_popup.as_ref().is_some_and(|p|!self.extensions.iter().any(|e|e.id==p.id&&e.enabled)){self.close_extension_popup();}self.layer();self.sync();},
-        Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.extension_activity="installed";self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>{if self.extension_activity=="installing"{self.extension_activity="error";}self.extension_status=e}}self.extension_run(extensions::Operation::List);},
+        Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.extension_activity="installed";if self.disk.bundled_web_themes_id.is_none()&&bundled_extensions::is_bundled(&self.dir,&m){self.disk.bundled_web_themes_id=Some(id.clone());self.extension_status="Velocity Web Themes installed. Refresh websites already open to apply it.".into();if self.disk.extension_pins.len()<5&&!self.disk.extension_pins.contains(&id){self.disk.extension_pins.push(id.clone());}}self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>{if self.extension_activity=="installing"{self.extension_activity="error";}self.extension_status=e}}self.extension_run(extensions::Operation::List);},
         Event::Shortcut(id,generation,key)=>{if self.site_fullscreen.is_some_and(|(a,b,_)|a==id&&b==generation){self.leave_site_fullscreen();if key=="fullscreen"{return;}}if self.detached.get(&id).is_some_and(|d|d.site_fullscreen)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if key=="fullscreen"{if let Some(i)=self.index(id){if let Some(v)=&self.tabs[i].view{let _=v.evaluate_script("if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});");}}self.site_fullscreen_changed(id,generation,false);}return;}if self.detached.contains_key(&id)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){match key.as_str(){"close"=>self.close_detached(el,id),"reload"=>self.detached_action(id,DetachedCommand::Reload),"address"=>{if let Some(d)=self.detached.get(&id){let _=d.toolbar.focus();let _=d.toolbar.evaluate_script("window.velocityDetachedFocus && window.velocityDetachedFocus()");}},_=>{}}}else if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
         Event::LoginFocus(id,generation,source,hint)=>{
             if self.disk.settings.vault_suggestions && self.panel.is_empty() && id==self.active{
@@ -1720,7 +1741,7 @@ impl ApplicationHandler<Event> for App {
         Event::SaveSession=>{self.session_save_pending=false;self.save();},
         Event::StartupMaintenance=>{
             // Normal exit still saves immediately.
-            if self.ready{self.save();if !matches!(self.panel.as_str(),"setup"|"settings"){self.scan_profiles(false);}control::monitor(self.proxy.clone());if self.update_last.is_none(){self.check_updates();}if (!self.disk.extension_pins.is_empty()||!self.disk.extension_manifests.is_empty())&&!self.extension_busy&&self.extensions.is_empty(){self.extension_run(extensions::Operation::List);}}
+            if self.ready{self.save();if !matches!(self.panel.as_str(),"setup"|"settings"){self.scan_profiles(false);}control::monitor(self.proxy.clone());if self.update_last.is_none(){self.check_updates();}if !self.install_bundled_web_themes()&&(!self.disk.extension_pins.is_empty()||!self.disk.extension_manifests.is_empty())&&!self.extension_busy&&self.extensions.is_empty(){self.extension_run(extensions::Operation::List);}}
         },
         Event::ProfilesDetected(profiles)=>{
             self.source_profiles=profiles;self.profiles_busy=false;

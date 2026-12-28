@@ -117,6 +117,31 @@ a.setExternalNodes([{matches:s=>s.includes('ytp-skip-ad-button'),getClientRects:
 a.window.__velocityAds(true,false,false,false,true);assert.equal(a.clicks(),0);assert.equal(other,0);
 assert.equal(a.window.__velocityAdsCheck(),'not_ready');
 a.window.__velocityAds(false,false,false,false,false);assert.equal(a.window.__velocityAdsCheck(),'off');
+// Unsuitable hit targets, retained hidden controls, and stale media errors must
+// not cause a false click or disable a legitimate enabled Skip button.
+a=adsHarness('www.youtube.com');a.root();
+a.window.innerWidth=1000;a.window.innerHeight=700;
+a.skipButton.getBoundingClientRect=()=>({left:700,top:450,width:110,height:40});
+let hit={};a.document.elementFromPoint=()=>hit;
+a.enableSkip();a.window.__velocityAds(true,false,false,false,true);
+assert.equal(a.clicks(),0);assert.equal(a.window.__velocityAdsCheck(),'not_ready');
+hit=a.skipButton;a.video.error={code:3};a.advance(500);
+assert.equal(a.clicks(),1);assert.equal(a.video.playbackRate,1);
+const sequence=[];
+a.window.MouseEvent=class{constructor(type){this.type=type;}};
+a.window.PointerEvent=a.window.MouseEvent;
+a.skipButton.dispatchEvent=e=>{sequence.push(e.type);};
+a.advance(700);
+assert.deepEqual(sequence,['pointerdown','mousedown','pointerup','mouseup']);
+assert.equal(a.clicks(),2);
+a.enforce(true);a.advance(1000);assert.equal(a.clicks(),2);
+a.window.__velocityAds(false,false,false,false,false);
+a=adsHarness('www.youtube.com');a.root();
+a.window.getComputedStyle=()=>({display:'block',visibility:'hidden',opacity:'1',pointerEvents:'auto'});
+a.enforce(true);a.enableSkip();a.window.__velocityAds(false,false,false,false,true);
+assert.equal(a.clicks(),0); // both hidden
+a.window.getComputedStyle=node=>({display:'block',visibility:node===a.adLabel?'hidden':'visible',opacity:'1',pointerEvents:'auto'});
+a.advance(500);assert.equal(a.clicks(),1); // retained hidden enforcement element
 console.log('15x video ad detection, skip, stall recovery, independent blocking and ordinary playback restoration passed.');
 {
  const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
@@ -265,4 +290,23 @@ console.log('Video pop-out click checks passed.');
  state.update.signed=true;state.update.staged=true;
  pane=new Node();context.updateDetails(pane,true);assert(find(pane,'Automatic updates'));assert(find(pane,'Restart to update'));assert(!find(pane,'View official release'));
  console.log('Microsoft Store update controls, notification, busy state and standalone separation passed.');
+}
+
+{
+ const dir=path.join(__dirname,'../bundled/velocity-web-themes');
+ const manifest=JSON.parse(fs.readFileSync(path.join(dir,'manifest.json'),'utf8'));
+ assert.equal(manifest.name,'Velocity – Web Themes');
+ assert.deepEqual(manifest.permissions,['storage']);
+ assert.equal(manifest.content_scripts[0].all_frames,false);
+ assert.deepEqual(manifest.content_scripts[0].matches,['http://*/*','https://*/*']);
+ for(const f of [...Object.values(manifest.icons),manifest.action.default_popup,...manifest.content_scripts[0].css,...manifest.content_scripts[0].js])assert(fs.existsSync(path.join(dir,f)));
+ for(const f of ['settings.js','theme.js','popup.js'])new vm.Script(fs.readFileSync(path.join(dir,f),'utf8'));
+ const theme=fs.readFileSync(path.join(dir,'theme.js'),'utf8');
+ assert(theme.includes('#movie_player'));assert(theme.includes('[data-a-target="video-player"]'));
+ const rust=fs.readFileSync(path.join(__dirname,'../src/main.rs'),'utf8');
+ assert(rust.includes('bundled_web_themes_id: Option<String>'));
+ assert(rust.includes('self.disk.bundled_web_themes_id.is_none()'));
+ assert(rust.includes('bundled_extensions::prepare(&self.dir)'));
+ assert(rust.includes('self.disk.bundled_web_themes_id.as_deref()==Some(id)'));
+ console.log('Bundled web themes package and profile installation wiring passed.');
 }

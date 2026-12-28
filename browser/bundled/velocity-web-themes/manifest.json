@@ -1,0 +1,41 @@
+{
+  "manifest_version": 3,
+  "name": "Velocity \u2013 Web Themes",
+  "version": "1.0.1",
+  "description": "Give websites the Velocity glass look with custom colours and per-site controls.",
+  "permissions": [
+    "storage"
+  ],
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_title": "Velocity \u2013 Web Themes",
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "http://*/*",
+        "https://*/*"
+      ],
+      "css": [
+        "theme.css"
+      ],
+      "js": [
+        "settings.js",
+        "theme.js"
+      ],
+      "run_at": "document_idle",
+      "all_frames": false
+    }
+  ]
+}

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Velocity – Web Themes</title><link rel="stylesheet" href="popup.css"></head>
+<body>
+<header>
+  <img src="icons/48.png" alt="" width="42" height="42">
+  <div><h1>Velocity</h1><p>Web Themes</p></div>
+  <label class="switch" title="Enable Velocity themes"><input id="enabled" type="checkbox" aria-label="Enable Velocity themes"><span aria-hidden="true"></span></label>
+</header>
+<main>
+  <section aria-label="Current website" class="site">
+    <div><span class="overline">CURRENT SITE</span><strong id="host">Loading…</strong></div>
+    <label class="switch small" title="Theme this website"><input id="siteEnabled" type="checkbox" aria-label="Theme this website" disabled><span aria-hidden="true"></span></label>
+    <p id="siteNote"></p>
+  </section>
+  <fieldset id="themes"><legend>Choose a look</legend><div class="palettes" id="paletteList"></div></fieldset>
+  <section class="accent">
+    <div><h2>Accent colour</h2><p>Links and highlighted controls</p></div>
+    <input id="accent" type="color" aria-label="Custom accent colour"><button id="reset" type="button" aria-label="Reset accent colour">Reset</button>
+  </section>
+  <p class="footnote" id="status" role="status">Changes apply instantly to supported websites.</p>
+</main>
+<script src="settings.js"></script><script src="popup.js"></script>
+</body>
+</html>
