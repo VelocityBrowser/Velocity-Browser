@@ -1,0 +1,169 @@
+// Offline, isolated Edge test for the real DOM APIs used by WebView2.
+// Run through media-guard on Windows, or directly with Chromium installed.
+const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
+const {pathToFileURL}=require('node:url');
+const {spawnSync}=require('node:child_process');
+const assert=require('node:assert/strict');
+const edge=['ProgramFiles(x86)','ProgramFiles','LOCALAPPDATA']
+ .map(k=>process.env[k]&&path.join(process.env[k],'Microsoft','Edge','Application','msedge.exe'))
+ .find(p=>p&&fs.existsSync(p));
+const browser=edge||(process.platform!=='win32'&&process.env.CHROME_BIN);
+if(!browser){console.log('Offline DOM test needs Microsoft Edge or CHROME_BIN.');return;}
+const read=p=>fs.readFileSync(path.join(__dirname,'..',p),'utf8');
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),'velocity-dom-'));
+try{
+ const file=path.join(dir,'fixture.html');
+ const fixture=`<!doctype html><html><head><meta charset="utf-8">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+ <style>
+ ${read('bundled/velocity-web-themes/theme.css')}
+ #page-header,#thread-bottom-container::after,#composer-background {background:black}
+ #thread-bottom-container::after {content:"";display:block;height:4px}
+ .stale {display:none}
+ </style></head><body>
+ <main><header id="page-header">Chat</header>
+ <div id="thread-bottom-container"><div id="composer-background">Message</div></div></main>
+ <div id="movie_player" class="ad-showing">
+ <video class="stale"></video><video width="100" height="70" id="clip"></video>
+ <div class="ytp-ad-module" aria-hidden="true">
+ <span class="ytp-ad-simple-ad-badge">Ad</span>
+ <button class="ytp-skip-ad-button" disabled><span>Skip</span></button>
+ </div></div>
+ <script>
+ try{
+  const check=(value,name)=>{if(!value)throw Error(name)};
+  (function(location){${read('ui/chatgpt-theme.js')}\n})({hostname:'chatgpt.com'});
+  const el=id=>document.getElementById(id);
+  const color=(id,pseudo)=>getComputedStyle(el(id),pseudo).backgroundColor;
+  const root=document.documentElement;
+  for(const theme of ['frost','midnight','crimson','aurora']){
+   root.dataset.velocityWebTheme=theme;
+   const swatch=document.createElement('div');document.body.append(swatch);
+   swatch.style.background='var(--vwt-panel)';
+   const panel=getComputedStyle(swatch).backgroundColor;
+   check(color('page-header')===panel,'header '+theme);
+   check(color('thread-bottom-container','::after')===panel,'bottom fade '+theme);
+   swatch.style.background='var(--vwt-raised)';
+   check(color('composer-background')===getComputedStyle(swatch).backgroundColor,'composer '+theme);
+   swatch.remove();
+  }
+  delete root.dataset.velocityWebTheme;
+  check(color('page-header')==='rgb(0, 0, 0)','site opt-out');
+  let now=0,clicks=0;
+  const v=el('clip');
+  for(const [k,value] of Object.entries({currentSrc:'blob:ad',currentTime:4,duration:30,paused:false,readyState:4,
+   seekable:{length:1,start:()=>0,end:()=>30}}))Object.defineProperty(v,k,{value,writable:true});
+  document.addEventListener('click',()=>++clicks);
+  (function(location,Date){${read('ui/adblock.js')}\n})({hostname:'www.youtube.com'},{now:()=>now});
+  window.__velocityAds(true,false,false,false,true);
+  check(clicks===0&&v.playbackRate===15,'15x initial playback');
+  const skip=document.querySelector('.ytp-skip-ad-button');
+  const verify=()=>{return (function(location,document){return ${read('ui/youtube-skip-target.js').trim().replace(/^\/\/[^\n]*\n/gm,'')}
+   })({hostname:'www.youtube.com',protocol:'https:'},{
+    hidden:false,hasFocus:()=>true,querySelector:s=>document.querySelector(s),querySelectorAll:s=>document.querySelectorAll(s),
+    elementFromPoint:(x,y)=>document.elementFromPoint(x,y)});};
+  now=150;v.currentTime=6.25;window.__velocityAdsCheck();
+  check(!verify()&&v.currentTime===6.25&&clicks===0,'disabled control');
+  skip.disabled=false;
+  const cover=document.createElement('div');cover.style.cssText='position:fixed;inset:0;z-index:99';document.body.append(cover);
+  now=300;window.__velocityAdsCheck();check(!verify()&&clicks===0,'obscured control');
+  cover.remove();check(verify()?.length===2,'isolated button hit test');
+  let rateAtClick=0;
+  skip.onclick=()=>{rateAtClick=v.playbackRate;skip.remove();el('movie_player').classList.remove('ad-showing');};
+  now=450;window.__velocityAdsCheck();
+  check(clicks===1&&rateAtClick===15&&v.currentTime===6.25,'button pressed during acceleration');
+  check(v.playbackRate===1&&!v.muted&&!verify(),'restore content');
+  now=1000;window.__velocityAdsCheck();check(clicks===1,'single press');
+  window.__velocityAds(false,false,false,false,false);
+  delete window.__velocityAds;
+  el('movie_player').remove();
+  const watch=document.createElement('div');watch.className='watch-video';document.body.append(watch);
+  watch.append(v);
+  const control=key=>{
+   const b=document.createElement('button');b.dataset.uia=key;b.textContent=key;
+   watch.append(b);b.onclick=()=>{pressed.push(key)};return b;
+  };
+  const pressed=[];
+  control('player-skip-recap');control('player-next-episode');
+  const intro=control('player-skip-intro');intro.disabled=true;
+  (function(location){${read('ui/adblock.js')}\n})({hostname:'www.netflix.com',pathname:'/watch/123'});
+  const setIntro=on=>window.__velocityAds(false,false,false,false,false,on);
+  setIntro(true);check(!pressed.length,'netflix only enabled intro');
+  intro.disabled=false;setIntro(false);check(!pressed.length,'netflix off');
+  setIntro(true);setIntro(true);setIntro(false);
+  check(pressed.join() === 'player-skip-intro','netflix skip exactly once');
+  document.body.dataset.result='passed';
+ }catch(e){document.body.dataset.result='failed '+e.message}
+ </script></body></html>`;
+ fs.writeFileSync(file,fixture);
+ const result=spawnSync(browser,['--headless','--no-first-run','--no-default-browser-check',
+  '--user-data-dir='+path.join(dir,'profile'),'--dump-dom',pathToFileURL(file).href],
+  {encoding:'utf8',timeout:30000,windowsHide:true});
+ if(result.error)throw result.error;
+ assert.equal(result.status,0,result.stderr.slice(-500));
+ assert.equal(result.stdout.match(/<body[^>]*data-result="([^"]+)"/)?.[1],'passed');
+ console.log('Offline DOM passed: Edge/Chromium 15x Skip press and overlay checks, Netflix intro and four theme palettes.');
+}finally{
+ fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+}
+
+// Exercise a countdown and enabled button during real accelerated playback.
+// Generated silent colour sample (ffmpeg color=c=teal:s=32x32:r=2 -t 12 -g 4 -c:v libvpx).
+// The page and its load barrier exist only on a temporary loopback port.
+async function testPlayback(){
+ const {spawn}=require('node:child_process'),{once}=require('node:events');
+ const clip='GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAVDEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggTR7AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAx3AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIlPcy7gIj0XicgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QdzWUA4JCwgSC6gSCagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIlPcy7gIj0XhnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjEyLjAwMDAwMDAwMAAfQ7Z1QXXngQCjvIEAAIDQAgCdASogACAAAEcIhYWIhYSIAgICdaoD+AIIISmecP77aJf/PTNeYP8nP/25H+3I/25H/7bCAKOVgQH0ALEBAAUQrAAYABhYL/QACHAAo5WBA+gAsQEABRCsABgAGFgv9AAIcACjlYEF3ACxAQAFEKwAGAAYWC/0AAhwAKO8gQfQgNACAJ0BKiAAIAAARwiFhYiFhIgCAgJ1qgP4AgghKZ5w/vtol/89M15g/yc//bkf7cj/bkf/tsIAo5WBCcQAsQEABRCsABgAGFgv9AAIcACjlYELuACxAQAFEKwAGAAYWC/0AAhwAKOVgQ2sALEBAAUQrAAYABhYL/QACHAAo7yBD6CA0AIAnQEqIAAgAABHCIWFiIWEiAICAnWqA/gCCCEpnnD++2iX/z0zXmD/Jz/9uR/tyP9uR/+2wgCjlYERlACxAQAFEKwAGAAYWC/0AAhwAKOVgROIALEBAAUQrAAYABhYL/QACHAAH0O2dUF254IVfKOVgQAAALEBAAUQrAAYABhYL/QACHAAo7yBAfSA0AIAnQEqIAAgAABHCIWFiIWEiAICAnWqA/gCCCEpnnD++2iX/z0zXmD/Jz/9uR/tyP9uR/+2wgCjlYED6ACxAQAFEKwAGAAYWC/0AAhwAKOVgQXcALEBAAUQrAAYABhYL/QACHAAo5WBB9AAsQEABRCsABgAGFgv9AAIcACjvIEJxIDQAgCdASogACAAAEcIhYWIhYSIAgICdaoD+AIIISmecP77aJf/PTNeYP8nP/25H+3I/25H/7bCAKOVgQu4ALEBAAUQrAAYABhYL/QACHAAo5WBDawAsQEABRCsABgAGFgv9AAIcACjlYEPoACxAQAFEKwAGAAYWC/0AAhwAKO8gRGUgNACAJ0BKiAAIAAARwiFhYiFhIgCAgJ1qgP4AgghKZ5w/vtol/89M15g/yc//bkf7cj/bkf/tsIAo5WBE4gAsQEABRCsABgAGFgv9AAIcAAfQ7Z1sueCKvijlYEAAACxAQAFEKwAGAAYWC/0AAhwAKOVgQH0ALEBAAUQrAAYABhYL/QACHAAHFO7a+27j7OBALeK94EB8YIBo/CBA7uQs4IH0LeK94EB8YIBo/CBhruRs4IPoLeL94EB8YIBo/CCAQm7kLOCF3C3iveBAfGCAx7wgRu7kLOCH0C3iveBAfGCAx7wgZ67kbOCJxC3i/eBAfGCAx7wggEh';
+ const page=`<!doctype html><meta charset="utf-8">
+ <meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src data:; img-src 'self'; connect-src 'self'; script-src 'unsafe-inline'">
+ <body><div id="movie_player" class="html5-video-player ad-showing">
+ <button class="ytp-skip-ad-button" disabled>Skip</button><video muted playsinline src="data:video/webm;base64,${clip}"></video>
+ </div><img src="/hold" alt="">
+ <script>
+ (function(location){${read('ui/adblock.js')}\n})({hostname:'www.youtube.com'});
+ const v=document.querySelector('video');
+ let done=false,presses=0;
+ const skip=document.querySelector('button');
+ function finish(result){
+  if(done)return;done=true;document.body.dataset.playback=result;
+  fetch('/finish').catch(()=>{});
+ }
+ v.addEventListener('seeking',()=>finish('unexpected seek'));
+ v.addEventListener('ended',()=>finish('missed button'));
+ v.addEventListener('error',()=>finish('media error'));
+ skip.onclick=()=>{
+  if(skip.disabled||v.playbackRate!==15||v.currentTime>=v.duration||++presses!==1)return finish('wrong press');
+  skip.remove();document.getElementById('movie_player').classList.remove('ad-showing');
+  setTimeout(()=>finish(v.playbackRate===1&&presses===1?'passed':'restore failed'),200);
+ };
+ v.addEventListener('playing',()=>{
+  window.__velocityAds(true,false,false,false,true);
+  if(v.playbackRate!==15||presses)return finish('no acceleration');
+  setTimeout(()=>{skip.disabled=false;},120);
+ },{once:true});
+ v.play().catch(()=>finish('playback unavailable'));
+ setTimeout(()=>finish('no seek or end'),7000);
+ </script>`;
+ let barrier,done=false;
+ const release=()=>{done=true;if(barrier&&!barrier.writableEnded)barrier.writeHead(204).end();};
+ const server=require('node:http').createServer((req,res)=>{
+  if(req.url==='/')return res.writeHead(200,{'Content-Type':'text/html'}).end(page);
+  if(req.url==='/hold'&&!barrier){barrier=res;if(done)release();return;}
+  if(req.url==='/finish')release();
+  res.writeHead(204).end();
+ });
+ const profile=fs.mkdtempSync(path.join(os.tmpdir(),'velocity-playback-'));
+ try{
+  server.listen(0,'127.0.0.1');await once(server,'listening');
+  const proc=spawn(browser,['--headless','--no-first-run','--no-default-browser-check',
+   '--user-data-dir='+profile,'--dump-dom','http://127.0.0.1:'+server.address().port+'/'],
+   {windowsHide:true,timeout:30000,stdio:['ignore','pipe','ignore']});
+  let output='';proc.stdout.setEncoding('utf8').on('data',part=>output+=part);
+  const [code]=await once(proc,'close');assert.equal(code,0);
+  assert.equal(output.match(/<body[^>]*data-playback="([^"]+)"/)?.[1],'passed');
+  console.log('Real video passed: Edge clicked the newly enabled Skip button once at 15x, without seeking, then restored normal speed.');
+ }finally{
+  release();server.close();server.closeAllConnections();
+  fs.rmSync(profile,{recursive:true,force:true,maxRetries:5,retryDelay:200});
+ }
+}
+testPlayback().catch(e=>{console.error(e);process.exitCode=1;});

@@ -1,7 +1,7 @@
-# Velocity v0.1.38
+# Velocity v0.1.39
 
-- Added Classic, Frost Glass, Midnight, Aurora and Satin browser themes, with light, dark and system colour modes.
-- Applied the selected theme throughout the browser interface, including Settings, VelMods, downloads, bookmarks, history, extensions and CAD.
-- Added optional lightweight interface animations, respecting reduced-motion preferences, and a compact interface option for smaller displays.
-- Improved tab memory management and reduced unnecessary rendering work.
-- Hardened the standalone update installation path to require a configured trusted publisher certificate; Microsoft Store updates remain managed by the Store.
+- Added built-in automatic YouTube ad skipping: presses the enabled Skip button, including during 15× acceleration, and retries if it remains visible. Unskippable ads and YouTube playback restrictions remain respected.
+- Separated YouTube auto-skip and ad acceleration settings and added a local Check auto-skip diagnostic. YouTube requests are allowed automatically for playback compatibility; other sites retain the selected ad and tracker protections.
+- Bundled Velocity Web Themes with four palettes, custom colours and per-site controls, including improved themed ChatGPT header and composer edges.
+- Added a Clean Matte frame theme, custom frame colours and adjustable corner rounding.
+- Improved background tab memory management and reduced redundant rendering and browser checks while preserving active, pinned, audible and sensitive tabs.
