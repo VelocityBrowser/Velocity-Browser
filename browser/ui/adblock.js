@@ -4,6 +4,7 @@
  if((!yt&&!tw)||window.__velocityAds)return;
  let accelerate=false,autoSkip=false,block=false,timer=null,interval=0,style=null,saved=null,waiting=false,lastSkip=null,skipState='waiting',skipHoldUntil=0,playerObserver=null,observedPlayer=null,observerPending=false;
  const speeds=[15,8,4,2,1];
+ let contentSrc='',finishedSrc='';
  const youtubeAds=['ytd-display-ad-renderer','ytd-promoted-sparkles-web-renderer','ytd-promoted-video-renderer','ytd-ad-slot-renderer','ytd-in-feed-ad-layout-renderer','ytd-banner-promo-renderer','ytd-action-companion-ad-renderer'];
  // Cosmetic blocking only for explicit ad placements, never the player or its ad markers.
  const twitchAds=['[data-a-target="display-ad"]','[data-test-selector="display-ad"]','[data-a-target="stream-display-ad"]','[data-a-target="sponsored-content"]'];
@@ -16,7 +17,8 @@
  const skipClass='.ytp-skip-ad-button,.ytp-ad-skip-button,.ytp-ad-skip-button-modern,.ytp-ad-skip-button-modern-overlay,ytm-skip-ad-button,#skip-ad-button,[data-testid="skip-ad-button"],[data-test-id="skip-ad-button"]';
  const skipArea='.ytp-ad-skip-button-container,.ytp-ad-skip-button-slot,.ytp-ad-player-overlay-layout,.ytp-ad-player-overlay,.ytp-ad-module,.ytp-ad-overlay-container,ytm-skip-ad-button';
  const actionable='button,[role="button"],input[type="button"],tp-yt-paper-button';
- const candidates=skipClass+','+skipArea;
+ const skipLabel='.ytp-skip-ad-button__text,.ytp-ad-skip-button-text,.ytp-ad-skip-button-modern-text';
+ const candidates=skipClass+','+skipArea+','+skipLabel;
  const namedSelector='button[aria-label="skip ad" i],button[aria-label="skip ads" i],button[aria-label="skip advertisement" i],[role="button"][aria-label="skip ad" i],button[title="skip ad" i]';
  function hitTarget(node){
   // For a foreground page, do not activate a button obscured by a consent
@@ -37,8 +39,14 @@
   }catch{return null;}
  }
  function enabledSkip(node){
-  if(!visible(node)||node.disabled||node.isConnected===false||typeof node.click!=='function'||node.getAttribute?.('aria-disabled')==='true'||node.closest?.('[hidden],[inert],[aria-hidden="true"],[aria-disabled="true"],:disabled'))return false;
-  try{const css=window.getComputedStyle?.(node);return (!css||css.pointerEvents!=='none')&&!!hitTarget(node);}catch{return false;}
+  if(!visible(node)||node.disabled||node.isConnected===false||typeof node.click!=='function'||node.getAttribute?.('aria-disabled')==='true'||node.closest?.('[hidden],[inert],[aria-disabled="true"],:disabled'))return false;
+  // The player sometimes hides its chrome from accessibility while the
+  // separate ad control is still drawn. Require a real foreground hit then.
+  if(node.parentElement?.closest('[aria-hidden="true"]')&&(document.hidden||!document.elementFromPoint||!node.getBoundingClientRect))return false;
+  try{
+   if(node.checkVisibility&&!node.checkVisibility({opacityProperty:true,visibilityProperty:true}))return false;
+   return !!hitTarget(node);
+  }catch{return false;}
  }
  function skipName(node,short=false){
   const labels=[node.getAttribute?.('aria-label'),node.getAttribute?.('title'),node.value,node.textContent];
@@ -51,6 +59,11 @@
  function findSkip(player,ad){
   let seen=false;
   const known=new Set([...selectAll(player,candidates),...selectAll(document,candidates)]);
+  const labelled=new Set();
+  for(const n of known)if(n.matches?.(skipLabel)){
+   const target=n.closest?.(actionable);
+   if(target&&skipName(n,true)){known.add(target);labelled.add(target);}
+  }
   // Some newer layouts expose the real control in an open shadow root.
   for(const node of [...known])if(node.shadowRoot)for(const button of selectAll(node.shadowRoot,actionable))if(skipName(button,true)||button.matches?.(skipClass))known.add(button);
   for(const node of known){
@@ -59,7 +72,7 @@
    const buttons=self?[node,...children]:children;
    if(buttons.length){
     for(const button of buttons){
-     if(!(button===node&&exact)&&!button.matches?.(skipClass)&&!skipName(button,true)&&!(exact&&buttons.length===1))continue;
+     if(!(button===node&&exact)&&!button.matches?.(skipClass)&&!labelled.has(button)&&!skipName(button,true)&&!(exact&&buttons.length===1))continue;
      seen=seen||visible(button);if(enabledSkip(button))return {node:button,seen:true};
     }
    }else if(exact){
@@ -92,8 +105,38 @@
     hit.dispatchEvent(new window.MouseEvent('mouseup',{...common,buttons:0}));
    }catch{}
    if(!enabledSkip(node))return true;
+   // A delegated listener can require the actual inner label as its target.
+   if(hit!==node&&hitTarget(node)===hit&&typeof hit.click==='function'){
+    try{hit.click();return true;}catch{}
+   }
   }
   try{node.click();return true;}catch{return false;}
+ }
+ function playingVideo(player){
+  const first=player?.querySelector('video');
+  if(!yt||!first)return first;
+  const videos=selectAll(player,'video');
+  if(videos.length<2)return first;
+  return videos.find(v=>!v.paused&&!v.ended&&visible(v))||videos.find(visible)||first;
+ }
+ // A dispatched click can be ignored. Only finish a short, separately
+ // seekable ad if the same enabled control and media survived the click.
+ function finishAd(attempt,player,button,v,now){
+  if(!v||!attempt.marked||attempt.node!==button||attempt.video!==v||attempt.player!==player||
+     !attempt.src||attempt.src!==v.currentSrc||attempt.src===contentSrc||attempt.src===finishedSrc||
+     now-attempt.at>1800||document.hidden||v.error||v.ended||v.paused||v.seeking||v.srcObject||
+     v.readyState<2||!visible(v)||!player.contains?.(button)||!player.contains(v)||
+     !(button.matches?.(skipClass)||button.closest?.(skipArea))||!enabledSkip(button))return false;
+  const end=v.duration,progress=v.currentTime-attempt.time;
+  if(!(end>0&&end<=180&&end===attempt.duration&&v.currentTime<end-.1&&progress>0&&progress<4))return false;
+  try{
+   const ranges=v.seekable;
+   if(!ranges||ranges.length!==1||ranges.start(0)>v.currentTime||ranges.end(0)<end-.05)return false;
+   if(selectAll(player,'video').some(other=>other!==v&&!other.paused&&!other.ended&&visible(other)))return false;
+   v.currentTime=end-.05;
+   finishedSrc=attempt.src;
+   return true;
+  }catch{return false;}
  }
  function watchPlayer(player){
   if(!yt||!autoSkip)player=null;
@@ -120,7 +163,7 @@
  function tick(){
   if(!accelerate&&!autoSkip)return;
   const player=yt?(document.querySelector('#movie_player')||document.querySelector('.html5-video-player')||document.querySelector('ytm-player')):document.querySelector('[data-a-target="video-player"]');
-  const v=player?.querySelector('video');
+  const v=playingVideo(player);
   // Do not mask enforcement or change media while the service refuses playback.
   if(yt&&visible(document.querySelector('ytd-enforcement-message-view-model,yt-enforcement-message-view-model'))){restore();lastSkip=null;watchPlayer(null);skipState='blocked';poll(750);return;}
   // Twitch can mount the ad countdown beside the video-player element.
@@ -139,27 +182,47 @@
     // player hasn't marked the ad yet or temporarily has no video element.
     poll(150);
     skipState='not_ready';
-    if(!lastSkip||lastSkip.node!==skip||now-lastSkip.at>=650){
-     const retry=lastSkip?.node===skip;
-     // Normal speed wins while Skip is available. Re-resolve after restoration
-     // because the player may replace its ad controls when playback changes.
+    if(!lastSkip||lastSkip.node!==skip||lastSkip.player!==player||(ad&&!lastSkip.startedInAd)){
+     // Restore once. Re-resolve in case the speed change replaced the control.
      restore();skipHoldUntil=now+1400;
      const actual=findSkip(player,ad).node;
      if(actual){
-      lastSkip={node:actual,at:now};
-      skipState=clickSkip(actual,retry)?'clicked':'error';
+      lastSkip={node:actual,player,video:v,src:v?.currentSrc,time:v?.currentTime,duration:v?.duration,
+       startedInAd:!!ad,marked:!!ad,at:now,retryAt:now};
+      skipState=clickSkip(actual,false)?'clicked':'error';
      }
-    }else skipState='clicked';
-    return;
+     return;
+    }
+    skipState='clicked';
+    if(!ad||lastSkip.video!==v||lastSkip.src!==v?.currentSrc||
+       (Number.isFinite(lastSkip.duration)&&lastSkip.duration!==v?.duration)){
+     restore();lastSkip.marked=false;
+    }
+    if(now-lastSkip.at<450)return;
+    if(ad&&finishAd(lastSkip,player,skip,v,now)){restore();return;}
+    if(now-lastSkip.retryAt>=650){
+     lastSkip.retryAt=now;
+     skipState=clickSkip(skip,true)?'clicked':'error';
+     // Click handlers can synchronously switch back to ordinary playback.
+     if(!skip.isConnected||!player?.classList.contains('ad-showing')&&!player?.classList.contains('ad-interrupting'))restore();
+     return;
+    }
+    // If seeking isn't safe (e.g. a live stream), keep the user's chosen
+    // acceleration active instead of holding normal speed on every retry.
+    if(!accelerate||!ad||!lastSkip.marked||!v||v.error||v.ended||
+       (v.currentSrc&&(v.currentSrc===contentSrc||v.currentSrc===finishedSrc))){restore();return;}
+    skipHoldUntil=0;
+   }else{
+    lastSkip=null;
    }
-   lastSkip=null;
   }
+  if(yt&&!ad&&v?.currentSrc){contentSrc=v.currentSrc;finishedSrc='';}
   // A stale video error must not suppress a visible public Skip button.
   // It still prevents acceleration or other media changes.
   if(yt&&v?.error){restore();skipState='waiting';poll(autoSkip?400:750);return;}
   if(!player||!v||!ad){restore();lastSkip=null;poll(autoSkip?400:750);return;}
   poll(150);
-  if(saved&&saved.video!==v){restore();lastSkip=null;}
+  if(saved&&saved.video!==v)restore();
   if(!accelerate||now<skipHoldUntil){restore();return;}
   if(!saved)saved={video:v,muted:v.muted,rate:v.playbackRate,forced:null,lastTime:v.currentTime,lastProgress:now,gaveUp:false,step:0};
   const s=saved;
@@ -189,9 +252,9 @@
   if((accelerate||autoSkip)&&timer===null){poll(autoSkip?400:750);tick();}
   if(!accelerate&&!autoSkip){if(timer!==null){clearInterval(timer);timer=null;}lastSkip=null;skipHoldUntil=0;watchPlayer(null);restore();}
  }
- function navigation(){restore();lastSkip=null;skipHoldUntil=0;watchPlayer(null);skipState='waiting';sync();tick();}
+ function navigation(){restore();lastSkip=null;contentSrc='';finishedSrc='';skipHoldUntil=0;watchPlayer(null);skipState='waiting';sync();tick();}
  window.__velocityAds=(youtube,twitch,twitchBlock=false,youtubeBlock=youtube,youtubeSkip=youtube)=>{
-  const wasSkip=autoSkip,wasPolling=timer!==null;accelerate=Boolean(yt?youtube:twitch);autoSkip=Boolean(yt&&youtubeSkip);if(!accelerate)restore();block=Boolean(yt?youtubeBlock:twitchBlock);sync();if(autoSkip&&!wasSkip&&wasPolling)tick();if(!autoSkip){skipState='off';skipHoldUntil=0;watchPlayer(null);}
+  const wasSkip=autoSkip,wasPolling=timer!==null;accelerate=Boolean(yt?youtube:twitch);autoSkip=Boolean(yt&&youtubeSkip);if(!accelerate)restore();block=Boolean(yt?youtubeBlock:twitchBlock);sync();if(autoSkip&&!wasSkip&&wasPolling)tick();if(!autoSkip){lastSkip=null;skipState='off';skipHoldUntil=0;watchPlayer(null);}
  };
  window.__velocityAdsCheck=()=>{if(!autoSkip)return 'off';try{tick();return skipState;}catch{return 'error';}};
  document.addEventListener('visibilitychange',()=>{sync();tick();});window.addEventListener('pageshow',navigation);document.addEventListener('yt-navigate-finish',navigation);

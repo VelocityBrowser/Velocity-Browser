@@ -310,3 +310,68 @@ console.log('Video pop-out click checks passed.');
  assert(rust.includes('self.disk.bundled_web_themes_id.as_deref()==Some(id)'));
  console.log('Bundled web themes package and profile installation wiring passed.');
 }
+
+// A dispatch is not evidence the ad ended. Simulate a player that ignores it.
+function shortAd(){
+ const h=adsHarness('www.youtube.com');h.root();
+ Object.assign(h.video,{currentSrc:'blob:ad',duration:30,currentTime:5,getClientRects:()=>[1],
+  seekable:{length:1,start:()=>0,end:()=>30}});
+ h.player.contains=n=>n===h.video||n===h.skipButton;
+ return h;
+}
+{
+ const h=shortAd();h.video.playbackRate=1.25;
+ h.window.__velocityAds(true,false,false,false,true);
+ assert.equal(h.video.playbackRate,15);
+ h.enableSkip();h.advance(150);
+ assert.equal(h.clicks(),1);assert.equal(h.video.playbackRate,1.25);
+ h.video.currentTime=5.3;h.advance(300);assert.equal(h.video.currentTime,5.3);
+ h.video.currentTime=5.5;h.advance(150);assert.equal(h.video.currentTime,29.95);
+ h.video.currentTime=6;h.advance(500);assert.equal(h.video.currentTime,6);
+ h.classes.clear();h.setSkipNodes([]);h.video.currentSrc='blob:content';h.advance(150);
+ assert.equal(h.video.playbackRate,1.25);assert.equal(h.video.muted,false);
+}
+for(const change of [
+ h=>h.classes.clear(),h=>h.enforce(true),h=>h.setSkipNodes([]),h=>h.skipButton.disabled=true,
+ h=>h.video.currentSrc='blob:content',h=>h.video.error={code:3},h=>h.video.paused=true,
+ h=>h.video.seeking=true,h=>h.video.duration=90,h=>h.video.seekable.end=()=>7,
+ h=>h.document.hidden=true,h=>h.player.contains=()=>false,h=>h.video.getClientRects=()=>[],
+ h=>h.window.__velocityAds(false,false,false,false,false),
+ h=>h.player.querySelectorAll=(orig=>s=>s==='video'?[h.video,{...h.video}]:orig(s))(h.player.querySelectorAll)
+]){
+ const h=shortAd();h.enableSkip();h.window.__velocityAds(true,false,false,false,true);
+ change(h);h.video.currentTime=5.5;h.advance(500);assert.equal(h.video.currentTime,5.5,String(change));
+}
+{
+ const h=shortAd();h.classes.clear();h.window.__velocityAds(true,false,false,false,true);
+ h.classes.add('ad-showing');h.enableSkip();h.advance(150);
+ h.video.currentTime=5.5;h.advance(500);assert.equal(h.video.currentTime,5.5);
+ assert.equal(h.video.playbackRate,1); // same source as ordinary content
+}
+for(const accel of [true,false]){
+ const h=shortAd();h.video.duration=Infinity;h.enableSkip();h.window.__velocityAds(accel,false,false,false,true);
+ h.video.currentTime=5.5;h.advance(500);assert.equal(h.video.currentTime,5.5);
+ assert.equal(h.video.playbackRate,accel?15:1);h.classes.clear();h.advance(150);
+ assert.equal(h.video.playbackRate,1);assert.equal(h.video.muted,false);
+}
+{
+ const h=shortAd();h.enableSkip();
+ h.skipButton.click=()=>{h.setSkipNodes([]);h.classes.clear();h.video.currentSrc='blob:content';};
+ h.window.__velocityAds(true,false,false,false,true);h.video.currentTime=2;h.advance(500);
+ assert.equal(h.video.currentTime,2);assert.equal(h.video.playbackRate,1);
+}
+console.log('Ignored clicks, acceleration fallback and content transition guards passed.');
+{
+ const js=fs.readFileSync(path.join(__dirname,'../ui/chatgpt-theme.js'),'utf8');
+ assert(fs.readFileSync(path.join(__dirname,'../src/main.rs'),'utf8').includes('include_str!("../ui/chatgpt-theme.js")'));
+ for(const hostname of ['chatgpt.com','chat.openai.com','chatgpt.com.example.org','example.com']){
+  const document={adoptedStyleSheets:[]},window={};window.top=window;
+  vm.runInNewContext(js,{document,window,location:{hostname},CSSStyleSheet:class{replaceSync(css){this.css=css;}}});
+  if(hostname==='chatgpt.com'||hostname==='chat.openai.com'){
+   const css=document.adoptedStyleSheets[0].css;
+   for(const token of ['html[data-velocity-web-theme]','forced-colors: none','#page-header','#thread-bottom-container','::after','--vwt-panel','--vwt-raised'])assert(css.includes(token));
+  }else assert.equal(document.adoptedStyleSheets.length,0);
+ }
+ console.log('ChatGPT theme scoping passed.');
+}
+if(process.platform==='win32'||process.env.CHROME_BIN)require('./media-dom.test.cjs');

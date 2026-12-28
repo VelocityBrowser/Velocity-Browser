@@ -766,6 +766,7 @@ impl App {
             .with_initialization_script(init)
             .with_initialization_script(passwords::FOCUS_JS)
             .with_initialization_script(include_str!("../ui/picture-in-picture.js"))
+            .with_initialization_script(include_str!("../ui/chatgpt-theme.js"))
             .with_initialization_script("(()=>{let selected='';document.addEventListener('pointerdown',()=>{selected='';},true);document.addEventListener('selectionchange',()=>{const s=String(getSelection()||'');if(s.trim())selected=s.slice(0,30000);});window.__velocitySelectedText=()=>String(getSelection()||'').trim()||selected;})();")
             .with_ipc_handler(move |request| {
                 // Website IPC carries only a validated, non-secret focus hint.
