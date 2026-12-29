@@ -227,11 +227,11 @@ fn trim_download_history(rows:&mut Vec<DownloadRow>){
     let mut terminal=0;
     rows.retain(|d|if d.active(){true}else{terminal+=1;terminal<=200});
 }
-struct Tab { muted:bool, downloads:std::rc::Rc<std::cell::Cell<usize>>, navigation_epoch:u64, audio:bool, last_audio:Option<Instant>, favicon:Option<String>, favicon_origin:Option<String>, zoom: u16, id: u64, data: SavedTab, view: Option<WebView>, generation: u64, loading: bool, back: bool, forward: bool, error: Option<String>, last_active: Instant, sleeping: bool, pending: bool, low: bool, last_probe: Option<Instant> }
+struct Tab { muted:bool, downloads:std::rc::Rc<std::cell::Cell<usize>>, navigation_epoch:u64, audio:bool, last_audio:Option<Instant>, favicon:Option<String>, favicon_origin:Option<String>, zoom: u16, id: u64, data: SavedTab, view: Option<WebView>, visible: Option<bool>, generation: u64, loading: bool, back: bool, forward: bool, error: Option<String>, last_active: Instant, sleeping: bool, pending: bool, low: bool, last_probe: Option<Instant> }
 fn disposable_new_tab(t:&Tab,detached:bool,protected:bool)->bool{
     t.data.url==HOME&&!t.data.pinned&&t.view.is_none()&&!t.loading&&t.downloads.get()==0&&!detached&&!protected
 }
-impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { muted:false,downloads:std::rc::Rc::new(std::cell::Cell::new(0)),navigation_epoch:0,audio:false,last_audio:None,favicon:None,favicon_origin:None,zoom: 100, id, data, view: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
+impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { muted:false,downloads:std::rc::Rc::new(std::cell::Cell::new(0)),navigation_epoch:0,audio:false,last_audio:None,favicon:None,favicon_origin:None,zoom: 100, id, data, view: None, visible: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
 #[serde(tag="cmd", rename_all="snake_case")]
 enum Command { Presented, ModRefresh, ModImport, ModDelete{id:String}, ModActivate{id:String}, ModDeactivate, ModRemove{id:String}, ModOptions{wallpaper:bool,sound:bool,live:bool}, AccentColour{colour:String}, FrameAppearance{theme:String,animations:bool,#[serde(default)] colour:Option<String>,#[serde(default)] radius:Option<u8>}, MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin{id:String}, ExtensionOpen{id:String,options:bool,#[serde(default)] anchor:Option<f64>}, ExtensionClose, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, AdSkipCheck { request:u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
@@ -338,7 +338,7 @@ fn target(s: &str, search: &str) -> Option<String> {
             if let Some(h) = u.host_str() { if h.contains('.') || h == "localhost" || h.starts_with('[') { return Some(u.into()); } }
         }
     }
-    let base = match search { "bing" => "https://www.bing.com/search", "duck" => "https://duckduckgo.com/", _ => "https://www.google.com/search" };
+    let base = match search { "brave" => "https://search.brave.com/search", "bing" => "https://www.bing.com/search", "duck" => "https://duckduckgo.com/", _ => "https://www.google.com/search" };
     let mut u = Url::parse(base).ok()?; u.query_pairs_mut().append_pair("q", s); Some(u.into())
 }
 fn suggestion_query(q: &str) -> bool {
@@ -590,7 +590,7 @@ impl App {
         let v=t.view.as_ref().ok_or("Website renderer is unavailable.")?;
         v.reparent(hwnd.hwnd.get()).map_err(|e|e.to_string())?;
         control::resume(v);control::low(v,false);t.sleeping=false;t.pending=false;t.low=false;t.last_active=Instant::now();t.last_probe=None;
-        layer::resize_bounds(&v,Self::detached_rect(&window,false));let _=v.set_visible(true);
+        layer::resize_bounds(&v,Self::detached_rect(&window,false));t.visible=None;let _=v.set_visible(true);
         self.tabs[i].data.group=None;self.normalize_groups();
         self.detached.insert(id,DetachedWindow{toolbar,window,site_fullscreen:false,fullscreen_restore:None});
         if id==self.active{
@@ -613,6 +613,7 @@ impl App {
         let RawWindowHandle::Win32(hwnd)=handle.as_raw() else{return Err("Unsupported window handle.".into());};
         self.tabs[i].view.as_ref().ok_or("Website renderer unavailable.")?.reparent(hwnd.hwnd.get()).map_err(|e|e.to_string())?;
         self.detached.remove(&id);
+        self.tabs[i].visible=None;
         self.select(id);self.resize();self.save();self.sync();
         self.main_hidden=false;if let Some(w)=&self.window{w.set_visible(true);w.focus_window();}
         Ok(())
@@ -767,7 +768,7 @@ impl App {
                 Ok(v)=>{
                     let _=control::shortcuts(&v,self.proxy.clone(),id,generation);
                     if let Err(e)=v.load_url(&url){self.tabs[i].loading=false;self.tabs[i].error=Some(format!("Extension page could not open: {e}"));}
-                    self.tabs[i].view=Some(v);
+                    self.tabs[i].view=Some(v);self.tabs[i].visible=None;
                 },
                 Err(e)=>{self.tabs[i].loading=false;self.tabs[i].error=Some(format!("Extension interface unavailable: {e}"));}
             }
@@ -799,7 +800,7 @@ impl App {
             .with_on_page_load_handler(move |e,u| { let _ = p2.send_event(Event::Loaded(id,generation, matches!(e,PageLoadEvent::Finished),u)); })
             .with_new_window_req_handler(move |u,_| { if allowed(&u) { let _ = p3.send_event(Event::Popup(id,generation,u)); } NewWindowResponse::Deny })
             .build_as_child(self.window.as_ref().unwrap());
-        match result { Ok(v) => {if let Err(e)=passwords::configure(&v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){startup_log(&self.dir,&format!("Autofill unavailable: {e}"));}if let Err(e)=control::install(&v,self.filter.clone()){self.filter_errors+=1;startup_log(&self.dir,&format!("Request filter unavailable: {e}"));}let _=v.zoom(f64::from(self.tabs[i].zoom)/100.);let _=control::mute(&v,self.tabs[i].muted);let _=control::watch_zoom(&v,self.proxy.clone(),id,generation);if let Err(e)=control::watch_media(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native media or favicon events unavailable: {e}"));}if let Err(e)=control::watch_downloads(&v,self.proxy.clone(),self.tabs[i].downloads.clone()){startup_log(&self.dir,&format!("Download handler unavailable: {e}"));}if let Err(e)=control::watch_navigation(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native navigation events unavailable: {e}"));}let first=serde_json::to_string(&url).unwrap_or_default();if v.evaluate_script(&format!("location.replace({first});")).is_err(){let _=v.load_url(&url);}if let Err(e)=control::shortcuts(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native shortcuts unavailable: {e}"));}if let Err(e)=control::watch_fullscreen(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native fullscreen unavailable: {e}"));}self.tabs[i].view=Some(v);}, Err(e) => { self.tabs[i].loading=false; self.tabs[i].error=Some(format!("Unable to start website renderer: {e}")); } }
+        match result { Ok(v) => {if let Err(e)=passwords::configure(&v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){startup_log(&self.dir,&format!("Autofill unavailable: {e}"));}if let Err(e)=control::install(&v,self.filter.clone()){self.filter_errors+=1;startup_log(&self.dir,&format!("Request filter unavailable: {e}"));}let _=v.zoom(f64::from(self.tabs[i].zoom)/100.);let _=control::mute(&v,self.tabs[i].muted);let _=control::watch_zoom(&v,self.proxy.clone(),id,generation);if let Err(e)=control::watch_media(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native media or favicon events unavailable: {e}"));}if let Err(e)=control::watch_downloads(&v,self.proxy.clone(),self.tabs[i].downloads.clone()){startup_log(&self.dir,&format!("Download handler unavailable: {e}"));}if let Err(e)=control::watch_navigation(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native navigation events unavailable: {e}"));}let first=serde_json::to_string(&url).unwrap_or_default();if v.evaluate_script(&format!("location.replace({first});")).is_err(){let _=v.load_url(&url);}if let Err(e)=control::shortcuts(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native shortcuts unavailable: {e}"));}if let Err(e)=control::watch_fullscreen(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native fullscreen unavailable: {e}"));}self.tabs[i].view=Some(v);self.tabs[i].visible=None;}, Err(e) => { self.tabs[i].loading=false; self.tabs[i].error=Some(format!("Unable to start website renderer: {e}")); } }
     }
     fn refresh_mods(&mut self,force:bool){
         if self.mods_refreshing||self.mod_download.is_some()||(!force&&self.mods_last.is_some_and(|t|t.elapsed()<Duration::from_secs(300))){return;}
@@ -821,7 +822,34 @@ impl App {
             if let Some(c)=&self.chrome{layer::resize_bounds(c,self.rect(false));}
             self.layer();
         }
-        for t in &mut self.tabs { if self.detached.contains_key(&t.id){continue;} if let Some(v) = &t.view { let visible = t.id == self.active && self.panel.is_empty(); if t.id==self.active {if t.sleeping || t.pending {control::resume(v);t.sleeping=false;}if t.low {control::low(v,false);t.low=false;}} let _ = v.set_visible(visible); if visible && allowed(&t.data.url) {let _=v.evaluate_script(&media_controls(&self.disk.settings,&t.data.url));} if visible && focus { let _ = v.focus(); } } }
+        let c=&self.disk.settings.control;
+        for t in &mut self.tabs {
+            if self.detached.contains_key(&t.id){continue;}
+            let Some(v)=&t.view else{continue;};
+            let visible=t.id==self.active && self.panel.is_empty();
+            if t.id==self.active {
+                if t.sleeping || t.pending {control::resume(v);t.sleeping=false;}
+                if t.low {control::low(v,false);t.low=false;}
+            }
+            // Avoid walking every background renderer through a redundant COM
+            // visibility change on each tab switch. Retry after a failed call.
+            let was_visible=t.visible==Some(true);
+            if t.visible!=Some(visible) {
+                t.visible=if v.set_visible(visible).is_ok(){Some(visible)}else{None};
+            }
+            // Reclaim eligible background working sets as soon as a tab leaves
+            // the foreground, instead of waiting for the five-second sampler.
+            // This is only a memory hint; the guarded sleep/discard path is unchanged.
+            if was_visible && t.visible==Some(false) && t.id!=self.active
+                && !t.data.pinned && !t.loading && !t.sleeping && !t.pending && !t.low
+                && t.downloads.get()==0 && !t.audio && !recently_audible(t.last_audio)
+                && !control::protected_site(&t.data.url) && c.low(t.last_active.elapsed(),false)
+                && (t.muted || control::quiet(v)) {
+                control::low(v,true);t.low=true;
+            }
+            if visible && allowed(&t.data.url) {let _=v.evaluate_script(&media_controls(&self.disk.settings,&t.data.url));}
+            if visible && focus {let _=v.focus();}
+        }
         if focus && (!self.panel.is_empty() || self.tabs[i].view.is_none()) { if let Some(c) = &self.chrome { let _ = c.focus(); } }
         if !showing_shell{self.layer();}
         self.sync();
@@ -945,7 +973,12 @@ impl App {
             let eligible=t.id!=self.active && !t.data.pinned && !t.loading && !control::protected_site(&t.data.url);
             if !eligible || c.sleep_minutes==0 {if t.sleeping || t.pending {control::resume(v);changed|=t.sleeping;t.sleeping=false;}}
             let idle=t.last_active.elapsed();
-            if t.sleeping && eligible && c.discard_due(idle,pressure) {control::resume(v);t.sleeping=false;t.last_probe=None;changed=true;}
+            if t.sleeping && eligible && c.discard_due(idle,pressure)
+                && control::discard_retry_due(t.last_probe.map(|p|p.elapsed())) {
+                // A sleeping renderer is not worth waking repeatedly to run
+                // the same discard probe. Keep the existing timestamp.
+                control::resume(v);t.sleeping=false;changed=true;
+            }
             if t.sleeping || t.pending {continue;}
             let quiet=eligible && quiet;
             let low=quiet && c.low(idle,pressure);
@@ -1433,7 +1466,7 @@ impl App {
                 if self.panel=="setup"{
                     self.disk.settings.set_accent(&accent);
                     if ["dark","light","auto"].contains(&appearance.as_str()){self.disk.settings.easy.appearance=appearance;}
-                    if ["google","bing","duck"].contains(&search.as_str()){self.disk.settings.search=search;}
+                    if ["google","bing","duck","brave"].contains(&search.as_str()){self.disk.settings.search=search;}
                     self.disk.settings.control.ads=ads;self.disk.settings.control.trackers=trackers;self.disk.settings.control.memory_mb=memory_mb;
                     self.disk.settings.control.youtube_saver=youtube_saver;self.disk.settings.control.youtube_pause_background=youtube_pause_background&&youtube_saver;
                     self.disk.settings.control.normalize();self.disk.settings.cursor_glow=cursor_glow;self.disk.settings.auto_updates=auto_updates;
@@ -1528,7 +1561,7 @@ impl App {
             Command::Downloads=>{self.panel="downloads".into();self.show(false);},
             Command::Print=>{if self.panel.is_empty(){if let Some(v)=&self.tabs[self.current()].view{let _=v.print();}}},
             Command::MakeDefaultBrowser|Command::OpenDefaultApps|Command::RefreshDefaultBrowser|Command::DetachTab{..}|Command::VaultFill{..}|Command::HistoryPage{..}|Command::UpdateCheck|Command::UpdateDownload|Command::UpdatePreference{..}|Command::UpdateInstall|Command::ExtensionDownload{..}|Command::ExtensionCrx|Command::ExtensionRefresh|Command::ExtensionChoose|Command::ExtensionCancel|Command::ExtensionInstall|Command::ExtensionEnable{..}|Command::ExtensionRemove{..}|Command::ExtensionPin{..}|Command::ExtensionOpen{..}|Command::ExtensionClose|Command::ExtensionManager|Command::EasySetup{..}|Command::Overlay{..}|Command::Suggest{..}|Command::Omnibox{..}|Command::MainMenu{..}|Command::Zoom{..}|Command::Find{..}|Command::AdSkipCheck{..}|Command::Fullscreen|Command::Exit|Command::WindowMinimize|Command::WindowMaximize|Command::WindowClose|Command::WindowDrag|Command::WindowResize{..}=>{},
-            Command::Settings{search,restore,accent,sidebar,online_suggestions,reduce_motion}=>{if ["google","bing","duck"].contains(&search.as_str()){self.disk.settings.search=search;}self.disk.settings.set_accent(&accent);self.disk.settings.restore=restore;self.disk.settings.sidebar=sidebar;self.disk.settings.online_suggestions=online_suggestions;self.set_motion(reduce_motion);self.resize();},
+            Command::Settings{search,restore,accent,sidebar,online_suggestions,reduce_motion}=>{if ["google","bing","duck","brave"].contains(&search.as_str()){self.disk.settings.search=search;}self.disk.settings.set_accent(&accent);self.disk.settings.restore=restore;self.disk.settings.sidebar=sidebar;self.disk.settings.online_suggestions=online_suggestions;self.set_motion(reduce_motion);self.resize();},
             Command::CloseOthers{id}=>{if self.index(id).is_some(){let ids:Vec<_>=self.tabs.iter().filter(|t|t.id!=id&&!t.data.pinned&&!self.detached.contains_key(&t.id)).map(|t|t.id).collect();self.select(id);for other in ids{self.close(other);}}},
         }
         self.save();self.sync();
@@ -1836,7 +1869,7 @@ fn main(){
     el.run_app(&mut app).expect("event loop failed");
 }
 
-#[cfg(test)] mod tests {use super::*;#[test]fn address(){assert_eq!(target("example.com","google").unwrap(),"https://example.com/");assert!(target("hello world","duck").unwrap().contains("hello+world"));assert!(!allowed("file:///C:/secret"));assert!(!allowed("javascript:alert(1)"));assert_eq!(target(HOME,"google").unwrap(),HOME);}}
+#[cfg(test)] mod tests {use super::*;#[test]fn address(){assert_eq!(target("example.com","google").unwrap(),"https://example.com/");assert!(target("hello world","duck").unwrap().contains("hello+world"));assert_eq!(target("hello world","brave").unwrap(),"https://search.brave.com/search?q=hello+world");assert!(!allowed("file:///C:/secret"));assert!(!allowed("javascript:alert(1)"));assert_eq!(target(HOME,"google").unwrap(),HOME);}}
 
 #[cfg(test)]
 mod cursor_settings_tests {

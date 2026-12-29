@@ -23,6 +23,19 @@ impl Control {
     pub fn due(&self, idle: Duration) -> bool { self.sleep_minutes > 0 && idle >= Duration::from_secs(u64::from(self.sleep_minutes)*60) }
     pub fn discard_due(&self, idle: Duration, pressure: bool) -> bool { self.sleep_minutes > 0 && ((self.ultra && idle>=Duration::from_secs(20)) || (pressure && idle >= Duration::from_secs(10)) || (self.gaming && self.due(idle))) }
 }
+// A recently suspended tab must remain parked until its discard probe
+// cooldown has expired, including when memory pressure fluctuates.
+pub fn discard_retry_due(since_last_probe: Option<Duration>) -> bool {
+    since_last_probe.is_none_or(|elapsed| elapsed >= Duration::from_secs(15))
+}
+#[cfg(test)]
+#[test]
+fn discard_probe_cooldown() {
+    assert!(discard_retry_due(None));
+    assert!(!discard_retry_due(Some(Duration::from_secs(5))));
+    assert!(!discard_retry_due(Some(Duration::from_secs(14))));
+    assert!(discard_retry_due(Some(Duration::from_secs(15))));
+}
 #[derive(Clone, Default)]
 pub struct Filter { pub flags: Arc<AtomicU8>, pub ads: Arc<AtomicU64>, pub trackers: Arc<AtomicU64>, lists: Arc<std::sync::Mutex<DomainRules>> }
 impl Filter { pub fn configure(&self, c: &Control) { self.flags.store(c.flags(),Ordering::Relaxed); } pub fn counts(&self)->(u64,u64){(self.ads.load(Ordering::Relaxed),self.trackers.load(Ordering::Relaxed))} }

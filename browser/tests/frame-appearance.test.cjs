@@ -168,3 +168,14 @@ console.log('Shared local page palettes, wallpaper isolation and CAD material in
  assert.equal(html.split('__VELOCITY_SITE_ICONS_JSON__').length-1,1);
  console.log('Icon index performance budget and native state invalidation passed.');
 }
+
+// Preserve the approved start design and a single solid active-tab indicator.
+assert(!html.includes('class="velocity-type"'));
+assert(!html.includes('.slipstream'));
+assert(html.includes('<h1><em>V</em>elocity.</h1><p>Less noise. More speed.</p>'));
+const frostLine=html.match(/:root\[data-frame-style="frost"\] \.tabsbar \.tab\.active:before\{([^}]+)\}/)?.[1];
+assert(frostLine?.includes('clip-path:none'));
+assert(frostLine?.includes('height:2px'));
+assert(!html.includes('.tabsbar .tab.active:not(.grouped):before'));
+assert(html.includes("brave:'https://search.brave.com/search'"));
+console.log('Original start page, continuous Liquid Glass tab indicator and Brave Search option passed.');
