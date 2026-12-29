@@ -104,3 +104,67 @@ console.log('Shared local page palettes, wallpaper isolation and CAD material in
  assert(rust.includes('self.default_web_themes_off(){return;}'));
  console.log('14 native themes, centered new-tab glyph, bounded glass hover and opt-in bundled themes wiring passed.');
 }
+
+// Exercise the real address bar and start-page command paths offline.
+{
+ const out=[],elements=new Map(),doc={activeElement:null};
+ class Field extends Node {
+  constructor(...args){
+   super(...args);this.value='';this.isConnected=true;this.style={};
+   this.classList={add:()=>{},remove:()=>{},toggle:()=>{}};
+  }
+  addEventListener(key,fn){this[key]=fn}
+  replaceChildren(...children){this.children=children}
+  removeAttribute(k){delete this.attrs[k]}
+  getBoundingClientRect(){return {left:0,width:460}}
+  blur(){doc.activeElement=null;this.onblur?.()}
+  select(){}
+ }
+ const get=id=>{if(!elements.has(id))elements.set(id,new Field('div'));return elements.get(id)};
+ const state={active:1,tabs:[
+  {id:1,url:'https://current.example/'},{id:2,url:'https://repo.example/foo',title:'Velocity',group:{name:'Browser'},sleeping:true},
+  {id:3,url:'https://music.example/',title:'My music',audio:true},{id:4,url:'velocity://settings'}],
+  settings:{online_suggestions:true,search:'google'},usage:{available:false},ads:2,trackers:3};
+ const ctx=vm.createContext({URL,S:state,HOME:'velocity://newtab',window:{addEventListener(){}},document:doc,
+  $:get,el:(...args)=>new Field(...args),svg:()=>'',reportOverlay(){},closeEasy(){},active:()=>state.tabs[0],
+  clearTimeout(){},setTimeout(){throw Error('tab queries must never request remote suggestions')},
+  send:(cmd,p)=>out.push({cmd,...p})});
+ const part=(start,end)=>html.slice(html.indexOf(start),html.indexOf(end,html.indexOf(start)));
+ vm.runInContext(part("const box=$('omnibox')",'/*__VELOCITY_CAD__*/')+
+  part('function websiteOrigin(','function siteMark(')+part('let homeSuggestionId=','function velocityHero(')+
+  part('function updatePulse(','function home(){'),ctx);
+ const e={preventDefault(){},stopPropagation(){}},address=get('address'),form=get('addressform');
+ function query(text){doc.activeElement=address;address.onfocus();address.value=text;address.input({});}
+ query('@tabs');assert.equal(get('omnibox').children.length,3);
+ address.keydown({...e,key:'ArrowDown'});form.onsubmit(e);assert.deepEqual(out.at(-1),{cmd:'select',id:3});
+ query('@tabs something secret');address.keydown({...e,key:'ArrowUp'});form.onsubmit(e);
+ assert(!out.some(x=>x.cmd==='navigate'||x.cmd==='suggest'));
+ const search=new Field('input'),homeForm=new Field('form'),wrap=ctx.homeSearch(homeForm,search);
+ doc.activeElement=search;search.value='@TABS browser velo';search.oninput();
+ assert.equal(wrap.children[1].children.length,2);homeForm.onsubmit(e);
+ assert.deepEqual(out.at(-1),{cmd:'select',id:2});
+ doc.activeElement=search;search.value='@tabs music';search.oninput();state.tabs.splice(2,1);
+ homeForm.onsubmit(e);assert.deepEqual(out.at(-1),{cmd:'select',id:2});
+ doc.activeElement=search;search.value='@tabs unmatched';search.oninput();homeForm.onsubmit(e);
+ assert(!out.some(x=>x.cmd==='navigate'||x.cmd==='suggest'));
+ assert.equal(ctx.tabQuery('@tabstop'),false);
+ ctx.updatePulse();assert.equal(get('pulse-ram').textContent,'Sampling RAM…');
+ state.usage={available:true,memory_mb:367};ctx.updatePulse();
+ assert.equal(get('pulse-ram').textContent,'367 MB RAM');assert.equal(get('pulse-asleep').textContent,'1 sleeping');
+ assert.equal(get('pulse-blocked').textContent,'5 blocked');
+ console.log('Local tab selection, no-match privacy, stale targets and performance widget passed.');
+}
+
+// One origin scan per snapshot, including sidebar + home + editor consumers.
+{
+ let reads=0;
+ const tabs=Array.from({length:100},(_,i)=>({url:'https://site'+i+'.example/path',favicon:'icon'+i}));
+ const ctx=vm.createContext({S:{tabs},websiteOrigin:v=>{reads++;return new URL(v).origin},
+  localArtwork:()=>'',faviconSource:v=>v||'',presetFavicon:()=>''});
+ vm.runInContext(html.slice(html.indexOf('function dialSource('),html.indexOf('function renderTabs(')),ctx);
+ for(let i=0;i<20;i++)assert.equal(ctx.dialSource({url:tabs[99-i].url}),'icon'+(99-i));
+ assert.equal(reads,120);
+ ctx.S.tabs=tabs.map(t=>({...t,favicon:'updated'}));assert.equal(ctx.dialSource({url:tabs[0].url}),'updated');
+ assert.equal(html.split('__VELOCITY_SITE_ICONS_JSON__').length-1,1);
+ console.log('Icon index performance budget and native state invalidation passed.');
+}

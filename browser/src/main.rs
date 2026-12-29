@@ -59,9 +59,18 @@ fn application_icon()->Option<winit::window::Icon>{
 }
 fn branded_html(html:&str)->String {
     let logo=base64::Engine::encode(&base64::engine::general_purpose::STANDARD,BRAND_PNG);
-    let raw=include_str!(concat!(env!("OUT_DIR"),"/site-icons.json"));let icons:std::collections::BTreeMap<String,String>=serde_json::from_str(raw).unwrap_or_default();let icons=icons.into_iter().filter(|(k,v)|k.len()<80&&k.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'.'||b==b'-')&&v.len()<12000&&v.starts_with("data:image/png;base64,")&&v[22..].bytes().all(|b|b.is_ascii_alphanumeric()||b==b'+'||b==b'/'||b==b'=')).collect::<std::collections::BTreeMap<_,_>>();let encoded=serde_json::to_string(&icons).unwrap_or_else(|_|"{}".into());
-    html.replace("__VELOCITY_LOGO_DATA__",&logo).replace("__VELOCITY_PUBLIC_VERSION__",env!("VELOCITY_PUBLIC_VERSION")).replace("__VELOCITY_SITE_ICONS_JSON__",&encoded)
-        .replace("/*__VELOCITY_CAD__*/",CAD_JS)
+    // Detached windows don't use the bundled icon map or CAD workspace.
+    let mut page = html.replace("__VELOCITY_LOGO_DATA__", &logo)
+        .replace("__VELOCITY_PUBLIC_VERSION__", env!("VELOCITY_PUBLIC_VERSION"));
+    if page.contains("__VELOCITY_SITE_ICONS_JSON__") {
+        let raw=include_str!(concat!(env!("OUT_DIR"),"/site-icons.json"));let icons:std::collections::BTreeMap<String,String>=serde_json::from_str(raw).unwrap_or_default();let icons=icons.into_iter().filter(|(k,v)|k.len()<80&&k.bytes().all(|b|b.is_ascii_lowercase()||b.is_ascii_digit()||b==b'.'||b==b'-')&&v.len()<12000&&v.starts_with("data:image/png;base64,")&&v[22..].bytes().all(|b|b.is_ascii_alphanumeric()||b==b'+'||b==b'/'||b==b'=')).collect::<std::collections::BTreeMap<_,_>>();
+        let encoded = serde_json::to_string(&icons).unwrap_or_else(|_| "{}".into());
+        page = page.replace("__VELOCITY_SITE_ICONS_JSON__", &encoded);
+    }
+    if page.contains("/*__VELOCITY_CAD__*/") {
+        page = page.replace("/*__VELOCITY_CAD__*/", CAD_JS);
+    }
+    page
 }
 const TOP: f64 = 91.;
 const FRAME_GRIP:f64=10.;
@@ -696,8 +705,8 @@ impl App {
         let mut data = serde_json::json!({"wallpaper_window_active":self.wallpaper_is_active(),"sidebar_hidden":self.disk.sidebar_hidden,"sidebar_links":self.disk.sidebar_links,"downloads":self.disk.downloads,"reader_text":if self.panel=="reader"{self.reader_text.as_str()}else{""},"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"dial_favicons":self.disk.favicons,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"profiles_busy":self.profiles_busy,"history_page":history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>()});
         let more = serde_json::json!({"mods_status":self.mods_status,"mods_refreshing":self.mods_refreshing,"mod_download":self.mod_download,"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_popup":self.extension_popup.as_ref().map(|p|p.id.as_str()),"extension_status":self.extension_status,"extension_activity":self.extension_activity,"extension_busy":self.extension_busy,"logins":self.disk.logins});
         let update = serde_json::json!({"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"store_managed":updates::store_managed(),"store_available":self.store_update.available(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")} );
-        if let (Some(target),Some(extra))=(data.as_object_mut(),more.as_object()){
-            target.extend(extra.iter().map(|(key,value)|(key.clone(),value.clone())));
+        if let (Some(target),serde_json::Value::Object(extra))=(data.as_object_mut(),more){
+            target.extend(extra);
             target.insert("update".to_string(),update);
         }
         if let Err(e) = c.evaluate_script(&format!("window.renderState && window.renderState({data});")) { startup_log(&self.dir, &format!("Interface update failed: {e}")); }
@@ -1759,7 +1768,9 @@ impl ApplicationHandler<Event> for App {
         Event::FindResult(request,found)=>{if let Some(c)=&self.chrome {let _=c.evaluate_script(&format!("window.velocityFindResult && window.velocityFindResult({request},{found});"));}},
         Event::Ui(Command::WindowClose)=>self.close_main(el),
         Event::Ui(Command::Exit)=>self.normal_exit(el),
-        Event::Usage(usage)=>{if updates::store_managed(){self.poll_store_update();}if self.panel=="mods"{self.refresh_mods(false);}if self.ready&&(updates::store_managed()||updates::repo().is_some())&&self.update_last.is_some_and(|t|t.elapsed()>=Duration::from_secs(900)){self.check_updates();}self.usage=usage;if self.zoom_dirty{self.zoom_dirty=false;self.save();}self.apply_policy();let i=self.current();if self.panel.is_empty()&&self.tabs[i].view.is_none()&&self.tabs[i].error.as_ref().is_some_and(|e|e.starts_with("Live tab budget"))&&self.tabs.iter().filter(|t|t.view.is_some()).count()<LIVE_LIMIT{self.show(false);}let (ads,trackers)=self.filter.counts();if self.panel=="performance"||!self.overlay.is_empty(){if let Some(v)=&self.chrome{let d=serde_json::json!({"usage":usage,"ads":ads,"trackers":trackers,"filter_errors":self.filter_errors});let _=v.evaluate_script(&format!("window.velocityUsage && window.velocityUsage({d});"));}}},
+        Event::Usage(usage)=>{if updates::store_managed(){self.poll_store_update();}if self.panel=="mods"{self.refresh_mods(false);}if self.ready&&(updates::store_managed()||updates::repo().is_some())&&self.update_last.is_some_and(|t|t.elapsed()>=Duration::from_secs(900)){self.check_updates();}self.usage=usage;if self.zoom_dirty{self.zoom_dirty=false;self.save();}self.apply_policy();let i=self.current();if self.panel.is_empty()&&self.tabs[i].view.is_none()&&self.tabs[i].error.as_ref().is_some_and(|e|e.starts_with("Live tab budget"))&&self.tabs.iter().filter(|t|t.view.is_some()).count()<LIVE_LIMIT{self.show(false);}let (ads,trackers)=self.filter.counts();
+            let home_widget = self.panel.is_empty() && self.tabs[i].data.url == HOME && self.disk.settings.easy.widgets;
+            if home_widget || self.panel=="performance"||!self.overlay.is_empty(){if let Some(v)=&self.chrome{let d=serde_json::json!({"usage":usage,"ads":ads,"trackers":trackers,"filter_errors":self.filter_errors});let _=v.evaluate_script(&format!("window.velocityUsage && window.velocityUsage({d});"));}}},
         Event::SleepProbe(id,generation,epoch,url,manual,safe)=>self.finish_probe(id,generation,epoch,url,manual,safe),
         Event::YouTubeProbe(id,generation,epoch,url,safe)=>self.finish_youtube_probe(id,generation,epoch,url,safe),
         Event::SuspendDone(id,generation)=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];if t.generation==generation {t.pending=false;if let Some(v)=&t.view {if t.downloads.get()>0 || id==self.active || self.detached.contains_key(&id) || t.data.pinned || t.audio || recently_audible(t.last_audio) || !control::quiet(v) || self.disk.settings.control.sleep_minutes==0{control::resume(v);t.sleeping=false;}else{t.sleeping=control::suspended(v);}}}}self.sync();},

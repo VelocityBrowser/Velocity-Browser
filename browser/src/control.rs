@@ -24,7 +24,7 @@ impl Control {
     pub fn discard_due(&self, idle: Duration, pressure: bool) -> bool { self.sleep_minutes > 0 && ((self.ultra && idle>=Duration::from_secs(20)) || (pressure && idle >= Duration::from_secs(10)) || (self.gaming && self.due(idle))) }
 }
 #[derive(Clone, Default)]
-pub struct Filter { pub flags: Arc<AtomicU8>, pub ads: Arc<AtomicU64>, pub trackers: Arc<AtomicU64>, lists: Arc<std::sync::RwLock<(std::collections::HashSet<String>,std::collections::HashSet<String>)>> }
+pub struct Filter { pub flags: Arc<AtomicU8>, pub ads: Arc<AtomicU64>, pub trackers: Arc<AtomicU64>, lists: Arc<std::sync::Mutex<DomainRules>> }
 impl Filter { pub fn configure(&self, c: &Control) { self.flags.store(c.flags(),Ordering::Relaxed); } pub fn counts(&self)->(u64,u64){(self.ads.load(Ordering::Relaxed),self.trackers.load(Ordering::Relaxed))} }
 // Deliberately small, conservative domain list; no first-party video or login domains.
 const ADS: &[&str] = &["doubleclick.net","googlesyndication.com","googleadservices.com","adnxs.com","adform.net","adsrvr.org","pubmatic.com","rubiconproject.com","openx.net","criteo.com","criteo.net","taboola.com","outbrain.com","smartadserver.com","adroll.com","yieldmo.com","bidswitch.net","casalemedia.com"];
@@ -73,6 +73,20 @@ fn descendants(sys:&System,root:Pid)->Vec<Pid>{
     }
     ids.into_iter().collect()
 }
+// Between discovery passes check only the sampled processes. Revalidate
+// their ancestry to reject exited parents and re-used PIDs, bounding cycles.
+fn still_in_tree(sys: &System, root: Pid, mut pid: Pid, depth: usize) -> bool {
+    if pid == root { return true; }
+    for _ in 0..depth {
+        let Some(child) = sys.process(pid) else { return false };
+        let Some(parent) = child.parent() else { return false };
+        let Some(process) = sys.process(parent) else { return false };
+        if process.start_time() > child.start_time() { return false; }
+        if parent == root { return true; }
+        pid = parent;
+    }
+    false
+}
 pub fn monitor(proxy: EventLoopProxy<Event>) {
     std::thread::spawn(move || {
         let mut sys=System::new();
@@ -87,7 +101,8 @@ pub fn monitor(proxy: EventLoopProxy<Event>) {
                 ids=descendants(&sys,root);
             }else{
                 sys.refresh_processes_specifics(ProcessesToUpdate::Some(&ids),true,refresh);
-                ids=descendants(&sys,root);
+                let depth = ids.len();
+                ids.retain(|&pid| still_in_tree(&sys, root, pid, depth));
             }
             let(mut resident,mut private,mut app_resident,mut app_private,mut cpu,mut n,mut complete)=(0u64,0u64,0u64,0u64,0f32,0usize,true);
             for &pid in &ids {
@@ -564,10 +579,78 @@ assert_eq!(classify("https://video-edge.example.hls.ttvnw.net/v1/segment.ts",7),
 assert_eq!(classify("https://gql.twitch.tv/gql",7),0);}#[test]fn policy(){let c=Control::default();assert!(!c.due(Duration::from_secs(59)));assert!(c.due(Duration::from_secs(60)));assert!(c.discard_due(Duration::from_secs(10),true));assert!(!c.discard_due(Duration::from_secs(9),true));let mut disabled=c.clone();disabled.sleep_minutes=0;assert!(!disabled.discard_due(Duration::from_secs(300),true));assert!(c.low(Duration::ZERO,false));assert!(protected_site("https://discord.com/channels/1"));assert!(!protected_site("https://discord.com.example.org"));}}
 
 // Import only unconditional hostname rules; unsupported ABP syntax is ignored.
-fn parse_domains(body:&str)->std::collections::HashSet<String>{body.lines().filter_map(|line|{let d=line.trim().strip_prefix("||")?.strip_suffix('^')?;if d.contains('.') && d.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'.'||b==b'-'){Some(d.to_ascii_lowercase())}else{None}}).collect()}
+type Domains = std::collections::HashSet<Box<str>>;
+fn parse_domains(body: &str) -> Domains {
+    let mut domains: Domains = body.lines().filter_map(|line| {
+        let d = line.trim().strip_prefix("||")?.strip_suffix('^')?;
+        if d.contains('.') && d.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+            Some(d.to_ascii_lowercase().into_boxed_str())
+        } else {
+            None
+        }
+    }).collect();
+    domains.shrink_to_fit();
+    domains
+}
+
+// Only exact host decisions are reusable. The top-level page exception and
+// counters still run for every request. Never store paths or query strings.
+const HOST_SLOTS: usize = 128;
+struct Decision { host: Box<str>, flags: u8, kind: u8 }
+struct DomainRules {
+    lists: [Domains; 2],
+    recent: Box<[Option<Decision>]>,
+}
+impl Default for DomainRules {
+    fn default() -> Self {
+        Self {
+            lists: Default::default(),
+            recent: (0..HOST_SLOTS).map(|_| None).collect(),
+        }
+    }
+}
+impl DomainRules {
+    fn lookup(&self, host: &str, flags: u8) -> u8 {
+        let base = classify_host(host, flags);
+        if base != 0 { return base; }
+        let mut h = host;
+        loop {
+            if flags & 1 != 0 && self.lists[0].contains(h) { return 1; }
+            if flags & 2 != 0 && self.lists[1].contains(h) { return 2; }
+            let Some((_, rest)) = h.split_once('.') else { return 0 };
+            h = rest;
+        }
+    }
+    fn decide(&mut self, host: &str, flags: u8) -> u8 {
+        use std::hash::{Hash, Hasher};
+        if host.len() > 253 { return self.lookup(host, flags); }
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        host.hash(&mut hash);
+        let index = hash.finish() as usize % HOST_SLOTS;
+        if let Some(hit) = &self.recent[index] {
+            if hit.flags == flags && hit.host.as_ref() == host { return hit.kind; }
+        }
+        let kind = self.lookup(host, flags);
+        self.recent[index] = Some(Decision { host: host.into(), flags, kind });
+        kind
+    }
+}
 impl Filter {
- fn classify(&self,uri:&str,flags:u8)->u8{let Ok(u)=url::Url::parse(uri) else{return 0};if !matches!(u.scheme(),"http"|"https"){return 0;}let Some(host)=u.host_str() else{return 0};let base=classify_host(host.trim_end_matches('.'),flags);if base!=0{return base;}let Ok(lists)=self.lists.read() else{return 0};let mut h=host.trim_end_matches('.');loop{if flags&1!=0&&lists.0.contains(h){return 1;}if flags&2!=0&&lists.1.contains(h){return 2;}match h.split_once('.') {Some((_,rest))=>h=rest,None=>break}}0}
- pub fn refresh(&self,dir:std::path::PathBuf){let filter=self.clone();std::thread::spawn(move||{let sources=[("https://easylist.to/easylist/easylist.txt","easylist.txt"),("https://easylist.to/easylist/easyprivacy.txt","easyprivacy.txt")];let agent:ureq::Agent=ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into();for (i,(_,file)) in sources.iter().enumerate(){if let Ok(body)=std::fs::read_to_string(dir.join(file)){let rules=parse_domains(&body);if let Ok(mut lists)=filter.lists.write(){if i==0{lists.0=rules;}else{lists.1=rules;}}}}std::thread::sleep(Duration::from_secs(2));loop{for (i,(url,file)) in sources.iter().enumerate(){if let Ok(mut response)=agent.get(*url).call(){if let Ok(body)=response.body_mut().read_to_string(){let rules=parse_domains(&body);if rules.len()>100{let _=std::fs::write(dir.join(file),body);if let Ok(mut lists)=filter.lists.write(){if i==0{lists.0=rules;}else{lists.1=rules;}}}}}}std::thread::sleep(Duration::from_secs(86400));}});}
+    fn replace_domains(&self, index: usize, rules: Domains) {
+        // Swap and invalidate atomically. Free the old list off the request path.
+        let _old = {
+            let mut guard = self.lists.lock().unwrap_or_else(|e| e.into_inner());
+            guard.recent.fill_with(|| None);
+            std::mem::replace(&mut guard.lists[index], rules)
+        };
+    }
+    fn classify(&self, uri: &str, flags: u8) -> u8 {
+        let Ok(u) = url::Url::parse(uri) else { return 0 };
+        if !matches!(u.scheme(), "http" | "https") { return 0; }
+        let Some(host) = u.host_str() else { return 0 };
+        self.lists.lock().unwrap_or_else(|e| e.into_inner()).decide(host.trim_end_matches('.'), flags)
+    }
+ pub fn refresh(&self,dir:std::path::PathBuf){let filter=self.clone();std::thread::spawn(move||{let sources=[("https://easylist.to/easylist/easylist.txt","easylist.txt"),("https://easylist.to/easylist/easyprivacy.txt","easyprivacy.txt")];let agent:ureq::Agent=ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into();for (i,(_,file)) in sources.iter().enumerate(){if let Ok(body)=std::fs::read_to_string(dir.join(file)){let rules=parse_domains(&body);filter.replace_domains(i,rules);}}std::thread::sleep(Duration::from_secs(2));loop{for (i,(url,file)) in sources.iter().enumerate(){if let Ok(mut response)=agent.get(*url).call(){if let Ok(body)=response.body_mut().read_to_string(){let rules=parse_domains(&body);if rules.len()>100{let _=std::fs::write(dir.join(file),body);filter.replace_domains(i,rules);}}}}std::thread::sleep(Duration::from_secs(86400));}});}
 }
 
 #[cfg(test)]
@@ -622,5 +705,45 @@ mod youtube_filter_tests {
         assert!(c.youtube_acceleration() && !c.youtube_cosmetic());
         assert_eq!(classify("https://ads.doubleclick.net/ad",request_flags(c.flags(),yt)),0);
         c.youtube_ads=false; assert!(!c.youtube_acceleration() && c.youtube_skip);
+    }
+}
+
+#[cfg(test)]
+mod filter_cache_tests {
+    use super::*;
+
+    #[test]
+    fn cached_decisions_respect_flags_refresh_and_hostname_boundaries() {
+        let filter = Filter::default();
+        let url = "https://cdn.example.org/a?private=1";
+        assert_eq!(filter.classify(url, 3), 0);
+        filter.replace_domains(1, parse_domains("||example.org^"));
+        assert_eq!(filter.classify(url, 3), 2);
+        assert_eq!(filter.classify("https://CDN.EXAMPLE.ORG./other", 3), 2);
+        assert_eq!(filter.classify(url, 1), 0);
+        filter.replace_domains(0, parse_domains("||cdn.example.org^"));
+        assert_eq!(filter.classify(url, 3), 1);
+        assert_eq!(filter.classify(url, 2), 2);
+        assert_eq!(filter.classify("https://notexample.org/", 3), 0);
+        assert_eq!(filter.classify("https://example.org.invalid/", 3), 0);
+        filter.replace_domains(0, Domains::new());
+        assert_eq!(filter.classify(url, 3), 2);
+        filter.replace_domains(1, Domains::new());
+        assert_eq!(filter.classify(url, 3), 0);
+    }
+
+    #[test]
+    fn collisions_only_evict_and_never_change_a_decision() {
+        let mut rules = DomainRules::default();
+        for i in 0..HOST_SLOTS * 8 {
+            for host in [format!("{i}.doubleclick.net"), format!("{i}.example.net")] {
+                for flags in [7, 2, 1, 0] {
+                    let expected = rules.lookup(&host, flags);
+                    assert_eq!(rules.decide(&host, flags), expected);
+                    assert_eq!(rules.decide(&host, flags), expected);
+                }
+            }
+        }
+        assert_eq!(rules.recent.len(), HOST_SLOTS);
     }
 }
