@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Download Velocity, an independent open-source browser for Windows.">
+  <meta name="author" content="Harrison John Dickinson">
   <meta name="theme-color" content="#141416">
   <title>Velocity Browser</title>
   <link rel="icon" href="./velocity.png">
@@ -38,6 +39,8 @@
     h1, h2, h3, p { margin: 0; }
     h1 { font-size: clamp(42px, 7vw, 66px); font-weight: 650; letter-spacing: -.055em; line-height: 1.1; }
     .lead { max-width: 540px; color: var(--muted); font-size: 19px; margin: 18px 0 28px; line-height: 1.65; }
+    .founder { font-size: 14px; color: var(--muted); margin: -12px 0 26px; }
+    .founder strong { color: var(--text); font-weight: 650; }
     .hero-logo { display: block; width: 174px; height: 174px; object-fit: contain; justify-self: center; }
     .actions { display: flex; flex-wrap: wrap; gap: 22px; align-items: center; }
     .download { display: inline-flex; min-height: 46px; align-items: center; justify-content: center; gap: 10px; padding: 11px 19px; background: var(--accent); color: #fff; border-radius: 6px; font-weight: 600; }
@@ -96,6 +99,7 @@
       <div>
         <h1>Velocity Browser</h1>
         <p class="lead">An independent, open-source browser for Windows.</p>
+        <p class="founder">Founded by <strong>Harrison John Dickinson</strong></p>
         <div class="actions">
           <a class="download" href="https://github.com/VelocityBrowser/Velocity-Browser/releases/latest/download/Velocity.exe">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
@@ -132,7 +136,7 @@
       <div class="requirements">
         <p>Download Velocity.exe, place it in a permanent writable folder and open it. No installer is required. Keep the original filename for automatic updates.</p>
         <p>Windows 10 or 11 (64-bit) with the <a href="https://developer.microsoft.com/microsoft-edge/webview2/">Microsoft Edge WebView2 Evergreen Runtime</a>.</p>
-        <p>Velocity is built in Rust using WebView2. It is under active development and has not been security-audited. Unsigned versions may display Windows security warnings. SignPath approval is pending.</p>
+        <p>Velocity is built in Rust using WebView2. It is under active development and has not been security-audited. Unsigned versions may display Windows security warnings. Public code signing is not yet available for standalone releases.</p>
       </div>
     </section>
   </main>
@@ -145,7 +149,7 @@
         <a href="https://github.com/VelocityBrowser/Velocity-Browser/blob/main/CODE-SIGNING.md">Code signing</a>
         <a href="https://github.com/VelocityBrowser/Velocity-Browser/issues">Report an issue</a>
       </div>
-      <p>Velocity Browser · Independent open-source project</p>
+      <p>Velocity Browser · Founded by Harrison John Dickinson · Independent open-source project</p>
     </div>
   </footer>
   <script>

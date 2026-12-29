@@ -5,9 +5,10 @@
 <h1 align="center">Velocity Browser</h1>
 
 <p align="center">An independent, open-source browser for Windows.</p>
+<p align="center">Founded by <strong>Harrison John Dickinson</strong>.</p>
 
 <p align="center">
-  <a href="https://velocitybrowser.github.io/Velocity-Browser/"><strong>Official website</strong></a> &nbsp;·&nbsp;
+  <a href="https://velocitybrowser.uk/"><strong>Official website</strong></a> &nbsp;·&nbsp;
   <a href="https://github.com/VelocityBrowser/Velocity-Browser/releases/latest/download/Velocity.exe"><strong>Download</strong></a> &nbsp;·&nbsp;
   <a href="https://github.com/VelocityBrowser/Velocity-Browser/releases/latest">Latest release</a>
 </p>
@@ -40,4 +41,4 @@ Existing compatible versions can update from within Velocity. The public version
 
 [Build guide](browser/PUBLISHING.md) · [Native interface development](browser/NATIVE-SHELL.md) · [MIT licence](LICENSE) · [Privacy notice](PRIVACY.md) · [Code signing](CODE-SIGNING.md) · [Report an issue](https://github.com/VelocityBrowser/Velocity-Browser/issues)
 
-Velocity is built in Rust using Microsoft WebView2 (Chromium). It is experimental and has not been security-audited. SignPath approval is pending; unsigned downloads may display Windows security warnings. Third-party components retain their own licences.
+Velocity is built in Rust using Microsoft WebView2 (Chromium). It is experimental and has not been security-audited. Public code signing is not yet available for standalone releases; unsigned downloads may display Windows security warnings. Third-party components retain their own licences.
