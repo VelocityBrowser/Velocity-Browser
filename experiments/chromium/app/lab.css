@@ -1,0 +1,21 @@
+[hidden]{display:none!important}
+html.custom-frame .tabsbar{height:45px;app-region:drag}
+html.custom-frame .toolbar{height:46px}
+html.custom-frame .window-controls{display:flex;margin-top:0}
+.tabsbar button,.tabsbar .tabs,.tabsbar .tab{app-region:no-drag}
+html .tabsbar .tabs{flex:0 1 auto;min-width:0;max-width:none}
+html .tabsbar .tab{flex:0 0 clamp(112px,15vw,205px)}
+.tabsbar .tabname{unicode-bidi:plaintext}
+.tabmark svg{width:15px;height:15px}
+.tabsbar .tab:focus-visible,.toolbar select:focus-visible{outline:2px solid var(--accent);outline-offset:-3px}
+#theme{max-width:140px;color:var(--frame-ink);background:transparent;border:none;padding:6px 4px;font-size:12px}
+#theme option{color:var(--text);background:var(--panel)}
+#security{font-size:12px;white-space:nowrap}
+#security svg{display:block;width:15px;height:15px}
+#homeBody .pulse{max-width:640px;margin:0 auto 14px;font-size:13px}
+.lab-note{text-align:center;margin-top:6px;color:var(--muted);font-size:12px}
+#homeBody .home-search-wrap{margin-bottom:24px}
+#homeBody .hero{text-align:center}
+#homeBody .search svg{width:19px;height:19px}
+#error{text-align:center;padding:15vh 20px}
+#error h2{margin-bottom:18px}

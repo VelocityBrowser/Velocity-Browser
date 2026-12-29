@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en-GB" data-frame-style="frost" data-ui-motion="on" class="custom-frame">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; base-uri 'none'; form-action 'none'; object-src 'none'; frame-src 'none'">
+<title>Velocity Chromium Lab</title>
+<link rel="stylesheet" href="generated/frame.css">
+<link rel="stylesheet" href="lab.css">
+<script defer src="generated/shared.js"></script>
+<script defer src="shell.js"></script>
+</head>
+<body>
+<div class="tabsbar">
+ <button class="brand" id="brand" title="Velocity settings"><img class="velocity-mark" src="generated/velocity.png" alt="Velocity"></button>
+ <div class="tabs" id="tabs"></div>
+ <button class="add" id="new" title="New tab (Ctrl+T)" aria-label="New tab"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg></button>
+ <div class="tab-fill"></div><span class="version">CHROMIUM LAB</span>
+ <div class="window-controls">
+  <button class="window-control" id="min" aria-label="Minimise"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button>
+  <button class="window-control" id="max" aria-label="Maximise or restore"><svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10"/></svg></button>
+  <button class="window-control window-close" id="quit" aria-label="Close window"><svg viewBox="0 0 16 16"><path d="m3 3 10 10M13 3 3 13"/></svg></button>
+ </div>
+</div>
+<div class="toolbar">
+ <button class="tool" id="back" title="Back"></button>
+ <button class="tool" id="forward" title="Forward"></button>
+ <button class="tool" id="reload" title="Reload (Ctrl+R)"></button>
+ <button class="tool" id="home" title="Open start page in new tab"></button>
+ <form class="address" id="addressform"><span id="security"></span><input id="address" autocomplete="off" spellcheck="false" dir="ltr" aria-label="Address" placeholder="Search with Brave or enter address"></form>
+ <select id="theme" aria-label="Frame theme"></select>
+ <button class="tool" id="settings" title="Performance and privacy"></button>
+</div>
+<div class="body"><main class="surface">
+ <div class="home-scene wall-none" id="start">
+  <div class="home" id="homeBody">
+   <div class="home-search-wrap"><form class="search" id="search"><span id="magnify"></span><input id="query" autocomplete="off" aria-label="Search with Brave or enter address" placeholder="Search with Brave or enter address"><button type="submit" aria-label="Search" id="go"></button></form></div>
+   <div class="pulse" id="meter" role="status"><span id="ram"></span><span id="cpu"></span><span id="parked"></span><span id="blocked"></span></div>
+   <div class="lab-note" id="runtime"></div>
+   <div class="lab-note">Test profile · Sessions clear on exit · Downloads and permissions off</div>
+  </div>
+ </div>
+ <section id="error" hidden><h2 id="reason"></h2><button class="primary" id="retry">Try again</button></section>
+</main></div>
+</body></html>

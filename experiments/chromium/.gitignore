@@ -1,0 +1,4 @@
+app/generated/
+out/
+smoke-result.txt
+*.zip
