@@ -137,7 +137,7 @@ impl Default for Easy { fn default() -> Self { Self { compact:false, wallpaper_f
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct Settings { frame_theme: String, frame_colour: Option<String>, frame_radius: Option<u8>, ui_animations: bool, mods: VelMods, wallpaper_image:Option<String>, auto_updates: bool, cursor_glow: bool, cursor_glow_size: u16, password_autosave: bool, general_autofill: bool, vault_suggestions: bool, easy: Easy, search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }
-impl Default for Settings { fn default() -> Self { Self { frame_theme:"classic".into(),frame_colour:None,frame_radius:None,ui_animations:true,mods:VelMods::default(), wallpaper_image:None, auto_updates:true,cursor_glow:true,cursor_glow_size:110,password_autosave:true,general_autofill:true,vault_suggestions:true,easy: Easy::default(), search: "google".into(), restore: true, accent: "red".into(), sidebar: true, online_suggestions: true, reduce_motion: true, control: control::Control::default() } } }
+impl Default for Settings { fn default() -> Self { Self { frame_theme:"frost".into(),frame_colour:None,frame_radius:None,ui_animations:true,mods:VelMods::default(), wallpaper_image:None, auto_updates:true,cursor_glow:true,cursor_glow_size:110,password_autosave:true,general_autofill:true,vault_suggestions:true,easy: Easy::default(), search: "google".into(), restore: true, accent: "red".into(), sidebar: true, online_suggestions: true, reduce_motion: true, control: control::Control::default() } } }
 // Built-in packs are local, data-only and allowlisted. No remote scripts, extensions,
  // or executable mod packages are loaded by this feature.
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -151,11 +151,11 @@ fn valid_accent(value:&str)->bool {
         (value.len()==7 && value.starts_with('#') && value.as_bytes()[1..].iter().all(|b|b.is_ascii_hexdigit()))
 }
 fn valid_frame_colour(v:&str)->bool { v.len()==7 && v.starts_with('#') && v.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit) }
-fn valid_frame_theme(value:&str)->bool { matches!(value,"classic"|"frost"|"midnight"|"aurora"|"satin"|"clean") }
+fn valid_frame_theme(value:&str)->bool { matches!(value,"classic"|"frost"|"midnight"|"aurora"|"satin"|"clean"|"obsidian"|"nebula"|"inferno"|"deep-ocean"|"emerald"|"titanium"|"amethyst"|"solar") }
 impl Settings {
     fn normalize_appearance(&mut self) {
         if !valid_accent(&self.accent){self.accent="red".into();}
-        if !valid_frame_theme(&self.frame_theme){self.frame_theme="classic".into();}
+        if !valid_frame_theme(&self.frame_theme){self.frame_theme="frost".into();}
         self.frame_colour=self.frame_colour.take().filter(|v|valid_frame_colour(v));
         self.frame_radius=self.frame_radius.filter(|r|*r<=24);
         self.mods.catalogue.retain(|m|local_mods::valid_metadata(m)&&m.remote.as_ref().is_none_or(|r|r.valid()));
@@ -210,7 +210,7 @@ fn dial_values(title:&str,raw:&str,colour:&str)->Result<(String,String,String),S
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Disk { sidebar_layout:u8, sidebar_hidden:Vec<String>, zoom_sites:std::collections::HashMap<String,u16>, sidebar_links:Option<Vec<SpeedDial>>, downloads:Vec<DownloadRow>, favicons:std::collections::HashMap<String,String>, speed_dials: Option<Vec<SpeedDial>>, setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, bundled_web_themes_id: Option<String>, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
+struct Disk { sidebar_layout:u8, sidebar_hidden:Vec<String>, zoom_sites:std::collections::HashMap<String,u16>, sidebar_links:Option<Vec<SpeedDial>>, downloads:Vec<DownloadRow>, favicons:std::collections::HashMap<String,String>, speed_dials: Option<Vec<SpeedDial>>, setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, bundled_web_themes_id: Option<String>, bundled_web_themes_opt_in_ready: bool, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct DownloadRow { id:String, url:String, path:String, status:String, #[serde(default)] received:i64, #[serde(default)] total:i64 }
 impl DownloadRow { fn active(&self)->bool{matches!(self.status.as_str(),"Downloading"|"Paused")} }
@@ -1009,6 +1009,29 @@ impl App {
         }
         false
     }
+    // Web Themes is shipped but opt-in. Apply this once to a pre-existing bundled
+    // installation too; do not touch third-party extensions or erase stored preferences.
+    fn default_web_themes_off(&mut self)->bool{
+        if self.disk.bundled_web_themes_opt_in_ready||self.extension_busy||self.extension_pending.is_some()||self.extension_activity=="web-themes-pause-failed"{return false;}
+        let Some(id)=self.disk.bundled_web_themes_id.clone() else{return false};
+        let Some(row)=self.extensions.iter().find(|e|e.id==id) else{
+            // Respect an explicit uninstall rather than reinstalling.
+            self.disk.bundled_web_themes_opt_in_ready=true;self.save();return false;
+        };
+        if !row.enabled{
+            self.disk.bundled_web_themes_opt_in_ready=true;
+            if matches!(self.extension_activity,"pausing-web-themes"|"installed"){self.extension_activity="";self.extension_status="Velocity Web Themes is off by default. Enable it in Extensions when you want to style websites.".into();}
+            self.save();return false;
+        }
+        // Only the exact verified built-in package can be changed automatically.
+        if self.extension_activity=="pausing-web-themes"{self.extension_activity="web-themes-pause-failed";self.extension_status="Could not confirm Web Themes was disabled. Disable it in Extensions.".into();return false;}
+        if !self.disk.extension_manifests.get(&id).is_some_and(|m|bundled_extensions::is_bundled(&self.dir,m)){return false;}
+        self.extension_activity="pausing-web-themes";
+        self.extension_status="Keeping built-in web themes off until you enable them…".into();
+        self.extension_run(extensions::Operation::Enable(id,false));
+        if !self.extension_busy{self.extension_activity="web-themes-pause-failed";}
+        self.extension_busy
+    }
     fn extension_run(&mut self,op:extensions::Operation){
         if self.extension_busy{return;}
         #[cfg(windows)] {
@@ -1715,8 +1738,8 @@ impl ApplicationHandler<Event> for App {
             for t in &mut self.tabs{if let Some(id)=extensions::page_id(&t.data.url){
                 if !self.extensions.iter().any(|e|e.id==id&&e.enabled){t.view.take();t.loading=false;t.error=Some("This extension is disabled or removed.".into());}
             }}
-            self.save();},Err(e)=>self.extension_status=e}self.extension_host.take();if self.extension_popup.as_ref().is_some_and(|p|!self.extensions.iter().any(|e|e.id==p.id&&e.enabled)){self.close_extension_popup();}self.layer();self.sync();},
-        Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.extension_activity="installed";if self.disk.bundled_web_themes_id.is_none()&&bundled_extensions::is_bundled(&self.dir,&m){self.disk.bundled_web_themes_id=Some(id.clone());self.extension_status="Velocity Web Themes installed. Refresh websites already open to apply it.".into();if self.disk.extension_pins.len()<5&&!self.disk.extension_pins.contains(&id){self.disk.extension_pins.push(id.clone());}}self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>{if self.extension_activity=="installing"{self.extension_activity="error";}self.extension_status=e}}self.extension_run(extensions::Operation::List);},
+            self.save();self.extension_host.take();if self.default_web_themes_off(){return;}},Err(e)=>self.extension_status=e}self.extension_host.take();if self.extension_popup.as_ref().is_some_and(|p|!self.extensions.iter().any(|e|e.id==p.id&&e.enabled)){self.close_extension_popup();}self.layer();self.sync();},
+        Event::ExtensionDone(result)=>{self.extension_busy=false;match result{Ok((message,metadata))=>{self.extension_status=message;if let Some((id,m))=metadata{self.extension_activity="installed";if self.disk.bundled_web_themes_id.is_none()&&bundled_extensions::is_bundled(&self.dir,&m){self.disk.bundled_web_themes_id=Some(id.clone());self.extension_status="Velocity Web Themes installed; setting its default to off…".into();}self.disk.extension_manifests.insert(id,m);self.save();}},Err(e)=>{if self.extension_activity=="installing"{self.extension_activity="error";}else if self.extension_activity=="pausing-web-themes"{self.extension_activity="web-themes-pause-failed";}self.extension_status=e}}self.extension_run(extensions::Operation::List);},
         Event::Shortcut(id,generation,key)=>{if self.site_fullscreen.is_some_and(|(a,b,_)|a==id&&b==generation){self.leave_site_fullscreen();if key=="fullscreen"{return;}}if self.detached.get(&id).is_some_and(|d|d.site_fullscreen)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if key=="fullscreen"{if let Some(i)=self.index(id){if let Some(v)=&self.tabs[i].view{let _=v.evaluate_script("if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});");}}self.site_fullscreen_changed(id,generation,false);}return;}if self.detached.contains_key(&id)&&self.index(id).is_some_and(|i|self.tabs[i].generation==generation){match key.as_str(){"close"=>self.close_detached(el,id),"reload"=>self.detached_action(id,DetachedCommand::Reload),"address"=>{if let Some(d)=self.detached.get(&id){let _=d.toolbar.focus();let _=d.toolbar.evaluate_script("window.velocityDetachedFocus && window.velocityDetachedFocus()");}},_=>{}}}else if id==self.active && self.index(id).is_some_and(|i|self.tabs[i].generation==generation){if let Some(c)=&self.chrome{let _=c.focus();let k=serde_json::to_string(&key).unwrap_or_default();let _=c.evaluate_script(&format!("window.velocityShortcut && window.velocityShortcut({k});"));}}},
         Event::LoginFocus(id,generation,source,hint)=>{
             if self.disk.settings.vault_suggestions && self.panel.is_empty() && id==self.active{
@@ -1750,7 +1773,7 @@ impl ApplicationHandler<Event> for App {
         Event::SaveSession=>{self.session_save_pending=false;self.save();},
         Event::StartupMaintenance=>{
             // Normal exit still saves immediately.
-            if self.ready{self.save();if !matches!(self.panel.as_str(),"setup"|"settings"){self.scan_profiles(false);}control::monitor(self.proxy.clone());if self.update_last.is_none(){self.check_updates();}if !self.install_bundled_web_themes()&&(!self.disk.extension_pins.is_empty()||!self.disk.extension_manifests.is_empty())&&!self.extension_busy&&self.extensions.is_empty(){self.extension_run(extensions::Operation::List);}}
+            if self.ready{self.save();if !matches!(self.panel.as_str(),"setup"|"settings"){self.scan_profiles(false);}control::monitor(self.proxy.clone());if self.update_last.is_none(){self.check_updates();}if !self.install_bundled_web_themes()&&(!self.disk.extension_pins.is_empty()||!self.disk.extension_manifests.is_empty()||self.disk.bundled_web_themes_id.is_some()&&!self.disk.bundled_web_themes_opt_in_ready)&&!self.extension_busy&&self.extensions.is_empty(){self.extension_run(extensions::Operation::List);}}
         },
         Event::ProfilesDetected(profiles)=>{
             self.source_profiles=profiles;self.profiles_busy=false;
@@ -1819,8 +1842,8 @@ mod cursor_settings_tests {
     #[test]
     fn frame_appearance_round_trip() {
         let mut old:Settings=serde_json::from_str(r#"{"accent":"blue"}"#).unwrap();
-        assert_eq!(old.frame_theme,"classic");assert!(old.ui_animations);
-        for theme in ["classic","frost","midnight","aurora","satin","clean"] {
+        assert_eq!(old.frame_theme,"frost");assert!(old.ui_animations);
+        for theme in ["classic","frost","midnight","aurora","satin","clean","obsidian","nebula","inferno","deep-ocean","emerald","titanium","amethyst","solar"] {
             assert!(valid_frame_theme(theme));
             old.frame_theme=theme.into();old.ui_animations=false;
             let mut saved:Settings=serde_json::from_str(&serde_json::to_string(&old).unwrap()).unwrap();
@@ -1828,7 +1851,7 @@ mod cursor_settings_tests {
             assert_eq!(saved.accent,"blue");
         }
         old.frame_colour=Some("#6038af".into());old.frame_radius=Some(12);let mut saved:Settings=serde_json::from_str(&serde_json::to_string(&old).unwrap()).unwrap();saved.normalize_appearance();assert_eq!(saved.frame_colour.as_deref(),Some("#6038af"));assert_eq!(saved.frame_radius,Some(12));
-        old.frame_colour=Some("invalid".into());old.frame_radius=Some(99);old.frame_theme="unknown".into();old.normalize_appearance();assert!(old.frame_colour.is_none()&&old.frame_radius.is_none());assert_eq!(old.frame_theme,"classic");
+        old.frame_colour=Some("invalid".into());old.frame_radius=Some(99);old.frame_theme="unknown".into();old.normalize_appearance();assert!(old.frame_colour.is_none()&&old.frame_radius.is_none());assert_eq!(old.frame_theme,"frost");
         assert!(!valid_frame_theme("url(https://example.com)"));
         assert!(matches!(serde_json::from_str::<Command>(r#"{"cmd":"frame_appearance","theme":"frost","animations":false}"#).unwrap(), Command::FrameAppearance{theme,animations:false,..} if theme=="frost"));
     }
