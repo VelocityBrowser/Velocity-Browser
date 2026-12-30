@@ -185,6 +185,30 @@ try{
   check(find('.vd-piece.free .gh-round')&&S.settings.easy.layout.home_search[2]===125,'cancel');
   find('.vd-app').click();
   check(sent.at(-1).url==='https://github.com/','dock navigation');
+  S.settings.easy.minimal=true;S.settings.easy.layout={};S.settings.easy.docks=[[],[],[]];
+  renderTabs();
+  for(const compact of [false,true]){
+   document.documentElement.dataset.compact=compact?'yes':'no';
+   side();drawStart();
+   const rail=compact?174:202,top=compact?42:48;
+   const area=surface.getBoundingClientRect();
+   check(area.left===rail&&area.top===top,'minimal geometry '+area.left+' '+area.top);
+   check(d('sidebar').contains(d('tabs'))&&d('new').getBoundingClientRect().width>100,'vertical tabs');
+   check(find('.q-card time')&&!find('.hero')&&!find('.beancat-launch'),'clear start page');
+   renderSpotify({open:true});
+   const dockBox=d('spotify-panel').getBoundingClientRect();
+   check(dockBox.left===rail&&dockBox.top===top,'minimal player');
+   renderSpotify(null);
+  }
+  S.settings.easy.minimal_view={q_tasks:true,q_notes:true};
+  drawStart();
+  const entry=find('.q-card form input');
+  entry.value='Check layout';entry.form.requestSubmit();
+  check(find('.q-list span').textContent==='Check layout','task create');
+  find('.q-list button').click();
+  check(!find('.q-list span')&&find('.q-card textarea'),'task remove + notes');
+  S.settings.easy.minimal=false;side();drawStart();
+  check(d('tabs').parentElement.classList.contains('tabsbar')&&find('.hero'),'classic restored');
   redrawCurrent=originalRedraw;
   document.body.dataset.paneltest='passed';
  }catch(e){document.body.dataset.paneltest='failed '+e.message;}
@@ -197,7 +221,7 @@ try{
  if(result.error)throw result.error;
  assert.equal(result.status,0,result.stderr.slice(-400));
  assert.equal(result.stdout.match(/<body[^>]*data-paneltest="([^"]+)"/)?.[1],'passed');
- console.log('Velocity frame passed: Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel.');
+ console.log('Velocity frame passed: Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel, vertical tabs, minimal frame, widgets and classic restore.');
 }
 }finally{
  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});

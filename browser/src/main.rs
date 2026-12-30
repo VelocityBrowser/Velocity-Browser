@@ -144,12 +144,15 @@ impl SavedTab { fn home() -> Self { Self { url: HOME.into(), title: "New tab".in
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct Easy {
+    minimal: bool,
+    minimal_view: std::collections::BTreeMap<String,bool>,
+    q_clock:bool, q_notes:bool, q_tasks:bool,
     // Per-section horizontal/vertical anchors (thousandths) and zoom percent.
     layout: std::collections::BTreeMap<String,[i32;3]>,
     docks: [Vec<String>;3],
     hide_bean: bool,
     compact:bool, wallpaper_fit: String, wallpaper_dim:u8, home_brand:bool, home_search:bool, home_bookmarks:bool, home_mods:bool, appearance: String, wallpaper: String, dial_position: String, dial_names: bool, big_tiles: bool, speed_dial: bool, widgets: bool }
-impl Default for Easy { fn default() -> Self { Self { layout:Default::default(),docks:Default::default(),hide_bean:false,compact:false, wallpaper_fit:"cover".into(), wallpaper_dim:35, home_brand:true, home_search:true, home_bookmarks:true, home_mods:true, appearance:"dark".into(), wallpaper:"none".into(), dial_position:"auto".into(), dial_names:true, big_tiles:false, speed_dial:true, widgets:false } } }
+impl Default for Easy { fn default() -> Self { Self { minimal:true,minimal_view:Default::default(),q_clock:false,q_notes:false,q_tasks:false,layout:Default::default(),docks:Default::default(),hide_bean:false,compact:false, wallpaper_fit:"cover".into(), wallpaper_dim:35, home_brand:true, home_search:true, home_bookmarks:true, home_mods:true, appearance:"dark".into(), wallpaper:"none".into(), dial_position:"auto".into(), dial_names:true, big_tiles:false, speed_dial:true, widgets:false } } }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct Settings { frame_theme: String, frame_colour: Option<String>, frame_radius: Option<u8>, ui_animations: bool, mods: VelMods, wallpaper_image:Option<String>, auto_updates: bool, cursor_glow: bool, cursor_glow_size: u16, password_autosave: bool, general_autofill: bool, vault_suggestions: bool, easy: Easy, search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }
@@ -449,8 +452,9 @@ impl App {
         }
         reported
     }
-    fn frame_top(&self)->f64 { if self.disk.settings.easy.compact {72.} else {TOP} }
-    fn frame_side(&self)->f64 { if self.disk.settings.easy.compact {42.} else {SIDE} }
+    fn minimal_frame(&self)->bool {self.disk.settings.sidebar && self.disk.settings.easy.minimal}
+    fn frame_top(&self)->f64 { if self.minimal_frame(){return if self.disk.settings.easy.compact {42.}else{48.};} if self.disk.settings.easy.compact {72.} else {TOP} }
+    fn frame_side(&self)->f64 { if self.minimal_frame(){return if self.disk.settings.easy.compact {174.}else{202.};} if self.disk.settings.easy.compact {42.} else {SIDE} }
     fn rect(&self,page:bool)->Rect{
         self.rect_at(page,self.window.as_ref().unwrap().inner_size())
     }
