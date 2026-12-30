@@ -155,6 +155,25 @@ try{
   check(d('security').textContent.includes('Not secure'),'insecure address');
   renderTransport({url:'https://example.com/'},'');
   check(!d('security').classList.contains('http-warning'),'secure address');
+  function checkSuggestions(){
+   const field=d('address'),form=d('addressform'),list=d('omnibox'),oldTabs=S.tabs;
+   S.tabs=[...oldTabs,...Array.from({length:6},(_,i)=>({id:i+2,title:'Result '+i,url:'https://example.org/'+i}))];
+   field.focus();field.value='@tabs';field.dispatchEvent(new Event('input'));
+   const a=form.getBoundingClientRect(),b=list.getBoundingClientRect(),style=getComputedStyle(form);
+   check(Math.abs(a.left-b.left)<.1&&Math.abs(a.right-b.right)<.1&&Math.abs(b.top-a.bottom-6)<.1,'suggestions follow field');
+   check(parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset)<=0,'focus ring stays inside');
+   check(list.querySelectorAll('.suggestion').length===6&&list.scrollHeight<=list.clientHeight+1,'six visible suggestions');
+   const overlay=sent.filter(m=>m.cmd==='overlay').at(-1);
+   check(overlay.rects.some(r=>r.radius===12&&r.bounds[0]===b.left&&r.bounds[2]===b.right),'rounded popup region');
+   list.style.maxHeight='100px';
+   field.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp'}));
+   check(list.scrollTop>0&&field.getAttribute('aria-activedescendant')==='suggest-5','scroll to keyboard selection');
+   field.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+   check(list.classList.contains('hidden'),'escape closes results');
+   field.blur();field.value='';S.tabs=oldTabs;
+  }
+  document.documentElement.dataset.frameStyle='frost';
+  checkSuggestions();
   S.tabs[0].url=HOME;
   S.settings.easy={layout:{},docks:[[],[],[]],home_search:true,home_brand:true,home_mods:false,wallpaper:'none',dial_names:true};
   S.sidebar_links.push({id:'github',title:'GitHub',url:'https://github.com/'});
@@ -198,6 +217,8 @@ try{
    check(!d('sidebar').contains(d('tabs'))&&!d('flow-counter'),'no tab button');
    const row=d('flow-strip').getBoundingClientRect();
    const toolbar=document.querySelector('.toolbar').getBoundingClientRect();
+   checkSuggestions();
+   check(parseFloat(getComputedStyle(d('mini-downloads')).top)===top+6,'popup gap');
    check(row.top===0&&row.bottom===toolbar.top&&toolbar.bottom===top,'tabs above address bar');
    const tile=d('tabs').querySelector('.tab').getBoundingClientRect();
    const add=d('new').getBoundingClientRect();
@@ -270,6 +291,13 @@ try{
   check(!find('.q-list span')&&find('.q-card textarea'),'task remove + notes');
   S.settings.easy.minimal=false;side();drawStart();
   check(d('tabs').parentElement.classList.contains('tabsbar')&&find('.hero'),'classic restored');
+  S.settings.easy.home_brand=false;S.settings.easy.home_search=true;S.settings.easy.docks=[[],[],[]];
+  S.settings.easy.layout={home_search:[500,1000,125]};drawStart();
+  const search=find('.home-search-input');search.focus();search.value='@tabs';search.dispatchEvent(new Event('input'));
+  const barRect=search.form.getBoundingClientRect(),resultRect=find('.home-suggestions').getBoundingClientRect();
+  check(Math.abs(barRect.left-resultRect.left)<1&&Math.abs(barRect.right-resultRect.right)<1,'scaled home search edges');
+  check(resultRect.height>0&&resultRect.bottom<=barRect.top,'open above low widget');
+  search.blur();
   redrawCurrent=originalRedraw;
   document.body.dataset.paneltest='passed';
  }catch(e){document.body.dataset.paneltest='failed '+e.message;}
@@ -282,7 +310,7 @@ try{
  if(result.error)throw result.error;
  assert.equal(result.status,0,result.stderr.slice(-400));
  assert.equal(result.stdout.match(/<body[^>]*data-paneltest="([^"]+)"/)?.[1],'passed');
- console.log('Velocity frame passed: Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel, centred tab line, gallery drop and minus controls, mixed sidebar reordering, widget collision and collapsed dock, minimal frame, widgets and classic restore.');
+ console.log('Velocity frame passed: search popup bounds, six suggestions, keyboard navigation, scaled home search, Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel, centred tab line, gallery drop and minus controls, mixed sidebar reordering, widget collision and collapsed dock, minimal frame, widgets and classic restore.');
 }
 }finally{
  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
