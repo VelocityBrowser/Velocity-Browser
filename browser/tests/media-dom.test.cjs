@@ -195,11 +195,21 @@ try{
    check(area.left===rail&&area.top===top,'permanent geometry '+area.left+' '+area.top);
    check(!d('sidebar').contains(d('tabs'))&&!d('flow-counter'),'no tab button');
    const row=d('flow-strip').getBoundingClientRect();
-   check(row.bottom===top,'reserved row');
+   const toolbar=document.querySelector('.toolbar').getBoundingClientRect();
+   check(row.top===0&&row.bottom===toolbar.top&&toolbar.bottom===top,'tabs above address bar');
    const tile=d('tabs').querySelector('.tab').getBoundingClientRect();
    const add=d('new').getBoundingClientRect();
    check(Math.abs((tile.left+add.right)/2-innerWidth/2)<6,'centred tabs '+tile.left+' '+add.right);
    check(document.elementFromPoint(tile.left+15,tile.top+12)?.closest('.tab'),'tab hit test');
+   find('.vd-start').click();
+   const align=d('tab-alignment');
+   const select=v=>{align.value=v;align.dispatchEvent(new Event('change'));};
+   select('left');
+   check(d('tabs').querySelector('.tab').getBoundingClientRect().left<80,'left tabs');
+   select('right');
+   check(d('new').getBoundingClientRect().right>innerWidth-175,'right tabs');
+   press('Cancel');
+   check(document.documentElement.dataset.align==='centre','cancel tab alignment');
    const apps=d('sidebar').querySelectorAll('.sidebtn[draggable=true]');
    check(apps.length>=2&&apps[0].getBoundingClientRect().height>=40,'large draggable dock');
    const dataTransfer=new DataTransfer();
@@ -215,6 +225,8 @@ try{
    check(dockBox.left===rail&&dockBox.top===top,'minimal player');
    renderSpotify(null);
   }
+  find(".vd-start").click();d("tab-alignment").value="right";d("tab-alignment").dispatchEvent(new Event("change"));press("Save");
+  check(S.settings.easy.tab_alignment==="right"&&sent.at(-1).easy.tab_alignment==="right","save tab alignment");
   S.settings.easy.minimal_view={q_tasks:true,q_notes:true};
   drawStart();
   S.settings.easy.layout={q_clock:[400,200,100],q_notes:[400,200,100]};

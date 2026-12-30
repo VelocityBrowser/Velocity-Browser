@@ -161,7 +161,7 @@ impl SavedTab { fn home() -> Self { Self { url: HOME.into(), title: "New tab".in
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct Easy {
-    minimal: bool, dock_hidden:bool,
+    minimal: bool, dock_hidden:bool, tab_alignment:String,
     minimal_view: std::collections::BTreeMap<String,bool>,
     q_clock:bool, q_notes:bool, q_tasks:bool,
     // Per-section horizontal/vertical anchors (thousandths) and zoom percent.
@@ -169,7 +169,7 @@ struct Easy {
     docks: [Vec<String>;3],
     hide_bean: bool,
     compact:bool, wallpaper_fit: String, wallpaper_dim:u8, home_brand:bool, home_search:bool, home_bookmarks:bool, home_mods:bool, appearance: String, wallpaper: String, dial_position: String, dial_names: bool, big_tiles: bool, speed_dial: bool, widgets: bool }
-impl Default for Easy { fn default() -> Self { Self { minimal:true,  dock_hidden:false,minimal_view:Default::default(),q_clock:false,q_notes:false,q_tasks:false,layout:Default::default(),docks:Default::default(),hide_bean:false,compact:false, wallpaper_fit:"cover".into(), wallpaper_dim:35, home_brand:true, home_search:true, home_bookmarks:true, home_mods:true, appearance:"dark".into(), wallpaper:"none".into(), dial_position:"auto".into(), dial_names:true, big_tiles:false, speed_dial:true, widgets:false } } }
+impl Default for Easy { fn default() -> Self { Self { minimal:true,  dock_hidden:false,tab_alignment:"centre".into(),minimal_view:Default::default(),q_clock:false,q_notes:false,q_tasks:false,layout:Default::default(),docks:Default::default(),hide_bean:false,compact:false, wallpaper_fit:"cover".into(), wallpaper_dim:35, home_brand:true, home_search:true, home_bookmarks:true, home_mods:true, appearance:"dark".into(), wallpaper:"none".into(), dial_position:"auto".into(), dial_names:true, big_tiles:false, speed_dial:true, widgets:false } } }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct Settings { frame_theme: String, frame_colour: Option<String>, frame_radius: Option<u8>, ui_animations: bool, mods: VelMods, wallpaper_image:Option<String>, auto_updates: bool, cursor_glow: bool, cursor_glow_size: u16, password_autosave: bool, general_autofill: bool, vault_suggestions: bool, easy: Easy, search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }
@@ -1399,7 +1399,9 @@ impl App {
             // Accent updates must not dismantle the open colour picker / Easy Setup overlay.
             Command::AccentColour{colour}=>{self.disk.settings.set_accent(colour);self.save();self.sync();return;},
             Command::FrameAppearance{theme,animations,colour,radius}=>{if valid_frame_theme(theme){self.disk.settings.frame_theme=theme.clone();self.disk.settings.ui_animations=*animations;self.disk.settings.frame_colour=colour.clone().filter(|v|valid_frame_colour(v));self.disk.settings.frame_radius=radius.filter(|r|*r<=24);self.save();}self.sync();return;},
-            Command::EasySetup { easy, accent, sidebar, online_suggestions, reduce_motion, control } => { self.disk.settings.easy=easy.clone(); self.disk.settings.easy.wallpaper_dim=self.disk.settings.easy.wallpaper_dim.min(90); if !["cover","contain","stretch"].contains(&self.disk.settings.easy.wallpaper_fit.as_str()){self.disk.settings.easy.wallpaper_fit="cover".into();} self.disk.settings.set_accent(accent); self.disk.settings.sidebar=*sidebar;self.disk.settings.online_suggestions=*online_suggestions;self.disk.settings.control=control.clone();self.disk.settings.control.normalize();self.filter.configure(&self.disk.settings.control);self.set_motion(*reduce_motion);self.apply_policy();self.resize();self.save();self.sync();return; },
+            Command::EasySetup { easy, accent, sidebar, online_suggestions, reduce_motion, control } => { self.disk.settings.easy=easy.clone();
+                if !matches!(self.disk.settings.easy.tab_alignment.as_str(),"left"|"centre"|"right"){ self.disk.settings.easy.tab_alignment="centre".into(); }
+                self.disk.settings.easy.wallpaper_dim=self.disk.settings.easy.wallpaper_dim.min(90); if !["cover","contain","stretch"].contains(&self.disk.settings.easy.wallpaper_fit.as_str()){self.disk.settings.easy.wallpaper_fit="cover".into();} self.disk.settings.set_accent(accent); self.disk.settings.sidebar=*sidebar;self.disk.settings.online_suggestions=*online_suggestions;self.disk.settings.control=control.clone();self.disk.settings.control.normalize();self.filter.configure(&self.disk.settings.control);self.set_motion(*reduce_motion);self.apply_policy();self.resize();self.save();self.sync();return; },
             Command::Suggest { id, query } => {
                 if self.disk.settings.online_suggestions && self.disk.settings.search == "google" && suggestion_query(query) { let _ = self.suggest_tx.send((*id, query.clone())); }
                 return;
@@ -2104,10 +2106,13 @@ mod media_customisation_tests {use super::*;
     #[test]
     fn start_layout_round_trip(){
         let mut easy:Easy=serde_json::from_str("{}").unwrap();
+        assert_eq!(easy.tab_alignment,"centre");
+        easy.tab_alignment="right".into();
         assert!(easy.layout.is_empty() && !easy.hide_bean && easy.docks.iter().all(Vec::is_empty));
         easy.layout.insert("home_search".into(),[420,210,130]);
         easy.docks[1].push("0-github".into());
         let loaded:Easy=serde_json::from_str(&serde_json::to_string(&easy).unwrap()).unwrap();
+        assert_eq!(loaded.tab_alignment,"right");
         assert_eq!(loaded.layout,easy.layout);
         assert_eq!(loaded.docks,easy.docks);
     }
