@@ -104,12 +104,38 @@ fn player_request(raw: &str) -> bool {
     video(raw).is_some_and(|v| v.player && raw == player_url(&v.id, requested(&v)))
 }
 
-pub fn open_player(view: &wry::WebView, raw: &str) -> bool {
-    if !player_request(raw) { return false; }
-    use wry::http::{header::REFERER, HeaderMap, HeaderValue};
-    let mut headers = HeaderMap::new();
-    headers.insert(REFERER, HeaderValue::from_static("https://velocity-browser.9pkz5dk1jn42/"));
-    view.load_url_with_headers(raw, headers).is_ok()
+// One pending navigation per website view. A reload or cold restore passes
+// through the same top-level navigation handler as a click on Lite.
+#[derive(Default, Clone)]
+pub struct PlayerRequest(std::sync::Arc<std::sync::Mutex<Option<String>>>);
+
+impl PlayerRequest {
+    pub fn start(&self, url: &str) {
+        if let Ok(mut pending) = self.0.lock() {
+            *pending = player_request(url).then(|| url.to_owned());
+        }
+    }
+
+    pub fn pending(&self) -> bool {
+        self.0.lock().is_ok_and(|p| p.is_some())
+    }
+
+    pub fn take(&self, uri: &str) -> bool {
+        if !uri.starts_with("https://www.youtube.com/embed/") { return false; }
+        let Ok(mut pending) = self.0.lock() else { return false; };
+        if pending.as_deref() != Some(uri) { return false; }
+        *pending = None;
+        true
+    }
+}
+
+pub fn recovery_script(url: &str, previous: Option<&str>) -> Option<String> {
+    if !player_request(url) { return None; }
+    let watch = switch(url,previous,None)?;
+    let expected = serde_json::to_string(url).ok()?;
+    let target = serde_json::to_string(&watch).ok()?;
+    let guard = include_str!("../ui/youtube-fallback.js");
+    Some(format!("({guard})({expected},{target})"))
 }
 
 #[cfg(test)]
@@ -131,6 +157,38 @@ mod tests {
         assert_eq!(resume("https://www.youtube.com/feed/subscriptions", 0), "https://www.youtube.com/feed/subscriptions");
         assert_eq!(mode("https://m.youtube.com/watch?v=Abc-123_456"), "watch");
         assert_eq!(mode(PLAYER), "player");
+    }
+
+    #[test]
+    fn lite_request_is_exact_one_shot_and_per_view() {
+        let tab = PlayerRequest::default();
+        let handler = tab.clone();
+        assert!(!handler.take(PLAYER));
+        tab.start(PLAYER);
+        assert!(handler.pending());
+        assert!(!PlayerRequest::default().take(PLAYER));
+        assert!(!handler.take(&PLAYER.replace("Abc", "Def")));
+        assert!(!handler.take(&PLAYER.replace(".com/", ".com.evil/")));
+        assert!(!handler.take(&format!("{PLAYER}&extra=1")));
+        assert!(handler.take(PLAYER));
+        assert!(!handler.pending());
+        assert!(!handler.take(PLAYER));
+        tab.start(PLAYER);
+        tab.start(WATCH);
+        assert!(!handler.take(PLAYER));
+        tab.start(PLAYER);
+        assert!(handler.take(PLAYER));
+    }
+
+    #[test]
+    fn error_return_is_for_the_same_video_and_start() {
+        let player = "https://www.youtube.com/embed/Abc-123_456?playsinline=1&start=15";
+        let guard = recovery_script(player,Some(WATCH)).unwrap();
+        assert!(guard.contains("watch?v=Abc-123_456&list=PL123&index=4&t=15s"));
+        assert!(recovery_script(WATCH, None).is_none());
+        assert!(recovery_script(&format!("{PLAYER}&other=1"), None).is_none());
+        assert!(recovery_script(player,Some("https://other.test/")).unwrap()
+            .contains("https://www.youtube.com/watch?v=Abc-123_456&t=15s"));
     }
 
     #[test]

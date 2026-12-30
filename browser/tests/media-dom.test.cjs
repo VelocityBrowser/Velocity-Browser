@@ -76,6 +76,19 @@ try{
   now=1000;window.__velocityAdsCheck();check(clicks===1,'single press');
   window.__velocityAds(false,false,false,false,false);
   delete window.__velocityAds;
+  {
+   const expected='https://www.youtube.com/embed/Abc-123_456?playsinline=1&start=15';
+   const watch='https://www.youtube.com/watch?v=Abc-123_456&t=15s';
+   const navigations=[];
+   const error=document.createElement('div');
+   error.className='ytp-error-content-wrap';error.textContent='Video player configuration error. Error 153';
+   el('movie_player').append(error);
+   (function(location){
+     (${read('ui/youtube-fallback.js')})(expected,watch);
+   })({href:expected,replace:dest=>navigations.push(dest)});
+   check(navigations.length===1&&navigations[0]===watch,'Error 153 return at 15s');
+   console.log('Lite Error 153 recovery passed');
+  }
   el('movie_player').remove();
   const watch=document.createElement('div');watch.className='watch-video';document.body.append(watch);
   watch.append(v);

@@ -143,7 +143,7 @@ mod native {
     use wry::{WebView, WebViewExtWindows, MemoryUsageLevel};
     use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, CapturePreviewCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, DownloadStartingEventHandler, StateChangedEventHandler, HistoryChangedEventHandler, SourceChangedEventHandler, take_pwstr};
     use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
-    pub fn install(v:&WebView, filter:Filter)->windows::core::Result<()> { unsafe {
+    pub fn install(v:&WebView, filter:Filter, lite:crate::youtube::PlayerRequest)->windows::core::Result<()> { unsafe {
         let web=v.webview(); let env=v.environment();
         // Modern WebView2 observes requests initiated by service workers, shared
         // workers and cross-origin frames too. Older engines retain document filtering.
@@ -153,9 +153,17 @@ mod native {
         let handler=WebResourceRequestedEventHandler::create(Box::new(move |sender,args| {
             let Some(args)=args else{return Ok(())};
             let configured=filter.flags.load(Ordering::Relaxed);
-            if configured&7==0{return Ok(())}
+            if configured&7==0 && !lite.pending(){return Ok(())}
             // Most requests are not advertisements: avoid querying the tab source for them.
             let request=args.Request()?;let mut raw=PWSTR::null();request.Uri(&mut raw)?;let uri=take_pwstr(raw);
+            // A WebView2 navigation can discard a caller-supplied Referer.
+            // Identify Velocity at request time, only for the exact pending
+            // top-level player URL. Header errors must not skip filtering.
+            if lite.take(&uri) {
+                let _ = request.Headers().and_then(|headers|
+                    headers.SetHeader(w!("Referer"),w!("https://velocity-browser.9pkz5dk1jn42/")));
+            }
+            if configured&7==0{return Ok(())}
             let kind=filter.classify(&uri,configured&7);if kind==0{return Ok(())};
             let page=sender.and_then(|core| {let mut source=PWSTR::null();core.Source(&mut source).ok()?;Some(take_pwstr(source))}).unwrap_or_default();
             if request_flags(configured,&page)==0{return Ok(())}
@@ -563,7 +571,7 @@ mod native {
     pub fn low(v:&WebView,on:bool) {let _=v.set_memory_usage_level(if on{MemoryUsageLevel::Low}else{MemoryUsageLevel::Normal});}
 }
 #[cfg(windows)] pub use native::*;
-#[cfg(not(windows))] pub fn install(_: &wry::WebView,_:Filter)->Result<(), &'static str>{Err("Native blocking is Windows-only")}
+#[cfg(not(windows))] pub fn install(_: &wry::WebView,_:Filter,_:crate::youtube::PlayerRequest)->Result<(), &'static str>{Err("Native blocking is Windows-only")}
 #[cfg(not(windows))] pub fn mute(_: &wry::WebView,_:bool)->Result<(), &'static str>{Err("Windows only")}
 #[cfg(not(windows))] pub fn watch_zoom(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn watch_downloads(_: &wry::WebView,_:EventLoopProxy<Event>,_:std::rc::Rc<std::cell::Cell<usize>>)->Result<(), &'static str>{Ok(())}

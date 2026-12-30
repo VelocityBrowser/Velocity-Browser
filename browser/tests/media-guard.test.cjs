@@ -393,3 +393,32 @@ if(process.platform==='win32'||process.env.CHROME_BIN)require('./media-dom.test.
  assert(html.includes("$('youtube-lite').onclick=()=>send('youtube_lite')"));
  console.log('YouTube Lite toolbar, playback positions and guarded idle checks passed.');
 }
+
+// The Lite player must return once on a visible player error, never after
+// navigation, successful playback, or inside someone else's embedded video.
+{
+ const script=fs.readFileSync(path.join(__dirname,'../ui/youtube-fallback.js'),'utf8');
+ const expected='https://www.youtube.com/embed/Abc-123_456?playsinline=1&start=15';
+ const watch='https://www.youtube.com/watch?v=Abc-123_456&t=15s';
+ function setup(frame=false,initial=false) {
+   const calls=[],listeners={};
+   let change,timeout,visible=initial,closed=false;
+   const location={href:expected,replace:s=>calls.push(s)};
+   const events={addEventListener:(type,cb)=>listeners[type]=cb,removeEventListener:type=>delete listeners[type]};
+   const window={...events};window.top=frame?{}:window;
+   const document={...events,documentElement:{},querySelector:s=>s==='#movie_player'?null:{getClientRects:()=>visible?[{}]:[]}};
+   const MutationObserver=class{constructor(cb){change=cb}observe(){} disconnect(){closed=true}};
+   vm.runInNewContext('('+script+')(expected,watch)',{expected,watch,document,window,location,MutationObserver,
+      getComputedStyle:()=>({visibility:'visible'}),setTimeout:cb=>{timeout=cb;return 1},clearTimeout:()=>{}});
+   return {calls,listeners,location,show:()=>{visible=true;change?.()},expired:()=>timeout?.(),closed:()=>closed};
+ }
+ let p=setup();
+ assert.deepEqual(p.calls,[]);p.show();p.show();assert.deepEqual(p.calls,[watch]);assert(p.closed());
+ p=setup(false,true);assert.deepEqual(p.calls,[watch]);
+ p=setup(true,true);assert.deepEqual(p.calls,[]);
+ p=setup();p.listeners.playing({target:{matches:()=>true}});p.show();assert.deepEqual(p.calls,[]);assert(p.closed());
+ p=setup();p.location.href='https://www.youtube.com/watch?v=something';p.show();assert.deepEqual(p.calls,[]);assert(p.closed());
+ p=setup();p.expired();p.show();assert.deepEqual(p.calls,[]);assert(p.closed());
+ p=setup();p.listeners.pagehide();p.show();assert.deepEqual(p.calls,[]);assert(p.closed());
+ console.log('Lite recovery at 15s, delayed errors, iframe isolation and cleanup passed.');
+}
