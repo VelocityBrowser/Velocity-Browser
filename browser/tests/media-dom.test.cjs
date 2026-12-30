@@ -139,10 +139,11 @@ try{
    check(panel.top===(compact?72:91),'top '+panel.top);
    check(strip.height===44&&Math.abs(panel.width-Math.min(innerWidth-panel.left-16,Math.max(760,Math.min(960,innerWidth*.46))))<1,'width');
    check(Math.abs(d('surface').getBoundingClientRect().left-panel.left)<1,'website stays behind overlay');
+   check(d('spotify-actions').getBoundingClientRect().right<=panel.right,'normal buttons fit');
    renderSpotify({open:true,wide:true});
    check(Math.abs(d('spotify-panel').getBoundingClientRect().right-innerWidth+16)<1,'expanded width');
    check(d('spotify-width').getAttribute('aria-pressed')==='true','restore control');
-   check(d('spotify-actions').getBoundingClientRect().right<=panel.right,'buttons fit');
+   check(d('spotify-actions').getBoundingClientRect().right<=d('spotify-panel').getBoundingClientRect().right,'expanded buttons fit');
    renderSpotify({open:false});
    check(d('spotify-panel').getBoundingClientRect().width===0,'hide');
   }
