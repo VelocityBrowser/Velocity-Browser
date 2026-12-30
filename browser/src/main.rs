@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod control;
+mod youtube;
 #[cfg(windows)] mod youtube_skip;
 mod history;
 mod sidebar;
@@ -227,20 +228,20 @@ fn trim_download_history(rows:&mut Vec<DownloadRow>){
     let mut terminal=0;
     rows.retain(|d|if d.active(){true}else{terminal+=1;terminal<=200});
 }
-struct Tab { muted:bool, downloads:std::rc::Rc<std::cell::Cell<usize>>, navigation_epoch:u64, audio:bool, last_audio:Option<Instant>, favicon:Option<String>, favicon_origin:Option<String>, zoom: u16, id: u64, data: SavedTab, view: Option<WebView>, visible: Option<bool>, generation: u64, loading: bool, back: bool, forward: bool, error: Option<String>, last_active: Instant, sleeping: bool, pending: bool, low: bool, last_probe: Option<Instant> }
+struct Tab { youtube_watch:Option<String>, muted:bool, downloads:std::rc::Rc<std::cell::Cell<usize>>, navigation_epoch:u64, audio:bool, last_audio:Option<Instant>, favicon:Option<String>, favicon_origin:Option<String>, zoom: u16, id: u64, data: SavedTab, view: Option<WebView>, visible: Option<bool>, generation: u64, loading: bool, back: bool, forward: bool, error: Option<String>, last_active: Instant, sleeping: bool, pending: bool, low: bool, last_probe: Option<Instant> }
 fn disposable_new_tab(t:&Tab,detached:bool,protected:bool)->bool{
     t.data.url==HOME&&!t.data.pinned&&t.view.is_none()&&!t.loading&&t.downloads.get()==0&&!detached&&!protected
 }
-impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { muted:false,downloads:std::rc::Rc::new(std::cell::Cell::new(0)),navigation_epoch:0,audio:false,last_audio:None,favicon:None,favicon_origin:None,zoom: 100, id, data, view: None, visible: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
+impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { youtube_watch:None,muted:false,downloads:std::rc::Rc::new(std::cell::Cell::new(0)),navigation_epoch:0,audio:false,last_audio:None,favicon:None,favicon_origin:None,zoom: 100, id, data, view: None, visible: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
 #[serde(tag="cmd", rename_all="snake_case")]
-enum Command { Presented, ModRefresh, ModImport, ModDelete{id:String}, ModActivate{id:String}, ModDeactivate, ModRemove{id:String}, ModOptions{wallpaper:bool,sound:bool,live:bool}, AccentColour{colour:String}, FrameAppearance{theme:String,animations:bool,#[serde(default)] colour:Option<String>,#[serde(default)] radius:Option<u8>}, MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin{id:String}, ExtensionOpen{id:String,options:bool,#[serde(default)] anchor:Option<f64>}, ExtensionClose, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, AdSkipCheck { request:u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
+enum Command { Presented, YoutubeLite, ModRefresh, ModImport, ModDelete{id:String}, ModActivate{id:String}, ModDeactivate, ModRemove{id:String}, ModOptions{wallpaper:bool,sound:bool,live:bool}, AccentColour{colour:String}, FrameAppearance{theme:String,animations:bool,#[serde(default)] colour:Option<String>,#[serde(default)] radius:Option<u8>}, MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin{id:String}, ExtensionOpen{id:String,options:bool,#[serde(default)] anchor:Option<f64>}, ExtensionClose, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, AdSkipCheck { request:u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
 enum Event {
     #[cfg(windows)] PollSkip,
     #[cfg(windows)] VerifySkip(youtube_skip::Target),
     #[cfg(windows)] PressSkip(youtube_skip::Target,Instant,f64,f64),
-    ModsRefreshed(Result<Vec<local_mods::LocalMod>,String>), ModDownloaded(String,Result<(),String>), CadFile(cad_files::Request), MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), ExtensionPopupDismiss(u64), ExtensionPopupProbe(u64), ExtensionPopupMeasured(u64,[f64;2]), ExtensionPopupLink(u64,String), StoreInstallRequested(String,Option<String>), DownloadPrompt(String,String), DownloadPoll, WallpaperFocusPoll, DownloadStart(String,String,String), DownloadUpdate(String,i64,i64,&'static str,Option<PathBuf>), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), AdSkipResult(u64,u64,u64,&'static str), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,bool), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), NavigationChanged(u64,u64,bool), StartupPage(u64), StartupMaintenance, RefreshViewport, SaveSession, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
+    ModsRefreshed(Result<Vec<local_mods::LocalMod>,String>), ModDownloaded(String,Result<(),String>), CadFile(cad_files::Request), MathCapture(u64,u64,u64,u64,math_ai::Job,String,String,Result<Vec<u8>,String>), MathFilled(u64,u64,u64,u64,String), MathAiResult(u64,u64,u64,u64,Result<String,String>), MathScanResult(u64,u64,u64,u64,String), ExtensionPopupDismiss(u64), ExtensionPopupProbe(u64), ExtensionPopupMeasured(u64,[f64;2]), ExtensionPopupLink(u64,String), StoreInstallRequested(String,Option<String>), DownloadPrompt(String,String), DownloadPoll, WallpaperFocusPoll, DownloadStart(String,String,String), DownloadUpdate(String,i64,i64,&'static str,Option<PathBuf>), ZoomChanged(u64,u64,u16), ReaderText(u64,u64,String), AudioChanged(u64,u64,bool), Favicon(u64,u64,String,Option<String>), SiteFullscreen(u64,u64,bool), ExternalLaunchPending, DetachedUi(u64,DetachedCommand), LoginFocus(u64,u64,String,passwords::FocusHint), VaultFilled(u64,u64,bool), UpdateChecked(Result<Option<updates::Release>,String>), UpdateDownloaded(Result<PathBuf,String>), PackageReady(Result<extensions::Manifest,String>), ExtensionList(Result<Vec<extensions::Info>,String>), ExtensionDone(Result<(String,Option<(String,extensions::Manifest)>),String>), Shortcut(u64,u64,String), FindResult(u64, bool), AdSkipResult(u64,u64,u64,&'static str), Usage(control::Usage), SleepProbe(u64,u64,u64,String,bool,bool), YouTubeProbe(u64,u64,u64,String,u32), YouTubeSwitch(u64,u64,u64,String,Option<u32>), SuspendDone(u64,u64), Ui(Command), Suggestions(u64, String, Vec<String>), ShellLoaded, ShellTimeout, ShellError(String), NavigationChanged(u64,u64,bool), StartupPage(u64), StartupMaintenance, RefreshViewport, SaveSession, ProfilesDetected(Vec<browser_import::SourceProfile>), Loaded(u64, u64, bool, String), Title(u64, u64, String), Popup(u64, u64, String) }
 
 #[derive(Debug,Deserialize)]
 #[serde(tag="cmd",rename_all="snake_case")]
@@ -326,8 +327,11 @@ fn ad_control_site(url:&str)->bool {
 }
 fn media_controls(settings:&Settings,url:&str)->String {
     let repair=if ad_control_site(url){ADS_JS}else{""};
+    format!("{repair}\n{}",media_settings(settings))
+}
+fn media_settings(settings:&Settings)->String {
     let c=&settings.control;
-    format!("{repair}\nwindow.__velocityAds && window.__velocityAds({},{},{},{},{},{});window.__velocityMotion && window.__velocityMotion({});",c.youtube_acceleration(),c.twitch_accel,c.twitch_ads,c.youtube_cosmetic(),c.youtube_skip,c.netflix_intro_skip,settings.reduce_motion)
+    format!("window.__velocityAds && window.__velocityAds({},{},{},{},{},{});window.__velocityMotion && window.__velocityMotion({});",c.youtube_acceleration(),c.twitch_accel,c.twitch_ads,c.youtube_cosmetic(),c.youtube_skip,c.netflix_intro_skip,settings.reduce_motion)
 }
 fn target(s: &str, search: &str) -> Option<String> {
     let s = s.trim(); if s.is_empty() { return None; }
@@ -709,6 +713,9 @@ impl App {
         if let (Some(target),serde_json::Value::Object(extra))=(data.as_object_mut(),more){
             target.extend(extra);
             target.insert("update".to_string(),update);
+            let mode = self.tabs.get(self.current()).filter(|t| self.panel.is_empty() && !t.loading && t.view.is_some())
+                .map(|t| youtube::mode(&t.data.url)).unwrap_or("");
+            target.insert("youtube_mode".into(), serde_json::Value::from(mode));
         }
         if let Err(e) = c.evaluate_script(&format!("window.renderState && window.renderState({data});")) { startup_log(&self.dir, &format!("Interface update failed: {e}")); }
     }
@@ -800,7 +807,7 @@ impl App {
             .with_on_page_load_handler(move |e,u| { let _ = p2.send_event(Event::Loaded(id,generation, matches!(e,PageLoadEvent::Finished),u)); })
             .with_new_window_req_handler(move |u,_| { if allowed(&u) { let _ = p3.send_event(Event::Popup(id,generation,u)); } NewWindowResponse::Deny })
             .build_as_child(self.window.as_ref().unwrap());
-        match result { Ok(v) => {if let Err(e)=passwords::configure(&v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){startup_log(&self.dir,&format!("Autofill unavailable: {e}"));}if let Err(e)=control::install(&v,self.filter.clone()){self.filter_errors+=1;startup_log(&self.dir,&format!("Request filter unavailable: {e}"));}let _=v.zoom(f64::from(self.tabs[i].zoom)/100.);let _=control::mute(&v,self.tabs[i].muted);let _=control::watch_zoom(&v,self.proxy.clone(),id,generation);if let Err(e)=control::watch_media(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native media or favicon events unavailable: {e}"));}if let Err(e)=control::watch_downloads(&v,self.proxy.clone(),self.tabs[i].downloads.clone()){startup_log(&self.dir,&format!("Download handler unavailable: {e}"));}if let Err(e)=control::watch_navigation(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native navigation events unavailable: {e}"));}let first=serde_json::to_string(&url).unwrap_or_default();if v.evaluate_script(&format!("location.replace({first});")).is_err(){let _=v.load_url(&url);}if let Err(e)=control::shortcuts(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native shortcuts unavailable: {e}"));}if let Err(e)=control::watch_fullscreen(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native fullscreen unavailable: {e}"));}self.tabs[i].view=Some(v);self.tabs[i].visible=None;}, Err(e) => { self.tabs[i].loading=false; self.tabs[i].error=Some(format!("Unable to start website renderer: {e}")); } }
+        match result { Ok(v) => {if let Err(e)=passwords::configure(&v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){startup_log(&self.dir,&format!("Autofill unavailable: {e}"));}if let Err(e)=control::install(&v,self.filter.clone()){self.filter_errors+=1;startup_log(&self.dir,&format!("Request filter unavailable: {e}"));}let _=v.zoom(f64::from(self.tabs[i].zoom)/100.);let _=control::mute(&v,self.tabs[i].muted);let _=control::watch_zoom(&v,self.proxy.clone(),id,generation);if let Err(e)=control::watch_media(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native media or favicon events unavailable: {e}"));}if let Err(e)=control::watch_downloads(&v,self.proxy.clone(),self.tabs[i].downloads.clone()){startup_log(&self.dir,&format!("Download handler unavailable: {e}"));}if let Err(e)=control::watch_navigation(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native navigation events unavailable: {e}"));}if !youtube::open_player(&v,&url){let first=serde_json::to_string(&url).unwrap_or_default();if v.evaluate_script(&format!("location.replace({first});")).is_err(){let _=v.load_url(&url);}}if let Err(e)=control::shortcuts(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native shortcuts unavailable: {e}"));}if let Err(e)=control::watch_fullscreen(&v,self.proxy.clone(),id,generation){startup_log(&self.dir,&format!("Native fullscreen unavailable: {e}"));}self.tabs[i].view=Some(v);self.tabs[i].visible=None;}, Err(e) => { self.tabs[i].loading=false; self.tabs[i].error=Some(format!("Unable to start website renderer: {e}")); } }
     }
     fn refresh_mods(&mut self,force:bool){
         if self.mods_refreshing||self.mod_download.is_some()||(!force&&self.mods_last.is_some_and(|t|t.elapsed()<Duration::from_secs(300))){return;}
@@ -847,7 +854,11 @@ impl App {
                 && (t.muted || control::quiet(v)) {
                 control::low(v,true);t.low=true;
             }
-            if visible && allowed(&t.data.url) {let _=v.evaluate_script(&media_controls(&self.disk.settings,&t.data.url));}
+            // Navigation and settings changes repair the controller. On re-show,
+            // only refresh preferences, without recompiling the ad script.
+            if visible && !was_visible && allowed(&t.data.url) {
+                let _=v.evaluate_script(&media_settings(&self.disk.settings));
+            }
             if visible && focus {let _=v.focus();}
         }
         if focus && (!self.panel.is_empty() || self.tabs[i].view.is_none()) { if let Some(c) = &self.chrome { let _ = c.focus(); } }
@@ -932,7 +943,7 @@ impl App {
         if extensions::page_id(&self.tabs[i].data.url).is_some(){self.new_tab(u);return;}
         if u==HOME { if self.tabs[i].downloads.get()>0{self.new_tab(HOME.into());return;}let pin=self.tabs[i].data.pinned;let group=self.tabs[i].data.group.clone(); let id=self.tabs[i].id; self.tabs[i]=Tab::new(id,SavedTab::home()); self.tabs[i].data.pinned=pin;self.tabs[i].data.group=group; self.show(false); return; }
         if web_origin(&u)!=self.tabs[i].favicon_origin{self.tabs[i].favicon=None;self.tabs[i].favicon_origin=None;} self.tabs[i].zoom=web_origin(&u).and_then(|o|self.disk.zoom_sites.get(&o).copied()).unwrap_or(100);self.tabs[i].data.url=u.clone(); self.tabs[i].data.title=u.clone(); self.tabs[i].error=None;
-        self.tabs[i].loading=true;if let Some(v)=&self.tabs[i].view { let _=v.load_url(&u); } else { self.ensure(i); }
+        self.tabs[i].loading=true;if let Some(v)=&self.tabs[i].view { if !youtube::open_player(v,&u){let _=v.load_url(&u);} } else { self.ensure(i); }
         self.show(true);
     }
     fn set_motion(&mut self,on:bool) {self.disk.settings.reduce_motion=on;for t in &self.tabs {if allowed(&t.data.url)&&!t.sleeping && !t.pending {if let Some(v)=&t.view {let _=v.evaluate_script(&media_controls(&self.disk.settings,&t.data.url));}}}}
@@ -964,8 +975,11 @@ impl App {
                 if c.youtube_due(idle,pressure) && quiet && t.last_probe.is_none_or(|x|x.elapsed()>=Duration::from_secs(5)) {
                     if let Ok(url)=v.url(){if control::youtube_video_site(&url){
                         t.last_probe=Some(Instant::now());let p=self.proxy.clone();let id=t.id;let gen=t.generation;let epoch=t.navigation_epoch;
-                        let js="Boolean(document.hidden && window.__velocityCanSleep && window.__velocityCanSleep())";
-                        let _=v.evaluate_script_with_callback(js,move |s|{let _=p.send_event(Event::YouTubeProbe(id,gen,epoch,url.clone(),s.trim()=="true"));});
+                        let _=v.evaluate_script_with_callback(youtube::IDLE,move |s|{
+                            if let Some(seconds)=youtube::seconds(&s) {
+                                let _=p.send_event(Event::YouTubeProbe(id,gen,epoch,url.clone(),seconds));
+                            }
+                        });
                     }}
                 }
                 continue;
@@ -992,16 +1006,43 @@ impl App {
         }
         if changed {self.sync();}
     }
-    fn finish_youtube_probe(&mut self,id:u64,generation:u64,epoch:u64,url:String,safe:bool) {
-        if !safe || id==self.active||self.detached.contains_key(&id){return;}
+    fn switch_youtube(&self) {
+        if !self.panel.is_empty() { return; }
+        let t = &self.tabs[self.current()];
+        if t.loading || self.detached.contains_key(&t.id) { return; }
+        let Some(v) = &t.view else { return; };
+        let Ok(url) = v.url() else { return; };
+        if youtube::mode(&url).is_empty() || t.data.url != url { return; }
+        let (id, generation, epoch) = (t.id, t.generation, t.navigation_epoch);
+        let p = self.proxy.clone();
+        let fallback = url.clone();
+        if v.evaluate_script_with_callback(youtube::MANUAL, move |s| {
+            let _ = p.send_event(Event::YouTubeSwitch(id,generation,epoch,url.clone(),youtube::seconds(&s)));
+        }).is_err() {
+            let _ = self.proxy.send_event(Event::YouTubeSwitch(id,generation,epoch,fallback,None));
+        }
+    }
+    fn finish_youtube_switch(&mut self,id:u64,generation:u64,epoch:u64,url:String,position:Option<u32>) {
+        if id != self.active || !self.panel.is_empty() || self.detached.contains_key(&id) { return; }
+        let Some(i) = self.index(id) else { return; };
+        let t = &mut self.tabs[i];
+        if t.generation != generation || t.navigation_epoch != epoch || t.loading || t.data.url != url
+            || t.view.as_ref().and_then(|v| v.url().ok()).as_deref() != Some(url.as_str()) { return; }
+        let Some(next) = youtube::switch(&url,t.youtube_watch.as_deref(),position) else { return; };
+        t.youtube_watch = (youtube::mode(&url) == "watch").then_some(url);
+        self.navigate(&next);
+        self.schedule_session_save();
+    }
+    fn finish_youtube_probe(&mut self,id:u64,generation:u64,epoch:u64,url:String,seconds:u32) {
+        if id==self.active||self.detached.contains_key(&id){return;}
         let Some(i)=self.index(id) else{return;};let c=&self.disk.settings.control;
         let pressure=self.tabs.iter().filter(|t|t.view.is_some()).count()>=LIVE_LIMIT.saturating_sub(2) || (self.usage.available && c.memory_mb>0 && self.usage.memory_mb>u64::from(c.memory_mb));
         let t=&mut self.tabs[i];
         if t.downloads.get()>0 || t.generation!=generation || t.navigation_epoch!=epoch || t.pending || t.sleeping || t.data.pinned || t.loading || t.audio || recently_audible(t.last_audio) || !c.youtube_due(t.last_active.elapsed(),pressure){return;}
         let Some(v)=&t.view else{return;};
         if !control::youtube_video_site(&url) || v.url().ok().as_deref()!=Some(url.as_str()) || !control::quiet(v){return;}
-        // Save the live URL (including YouTube SPA navigation) before releasing the native view.
-        t.data.url=url;t.view.take();t.generation=0;t.loading=false;t.back=false;t.forward=false;t.sleeping=false;t.pending=false;t.low=false;t.last_probe=None;
+        // Retain the current video position without keeping a website renderer alive.
+        t.data.url=youtube::resume(&url,seconds);t.view.take();t.generation=0;t.loading=false;t.back=false;t.forward=false;t.sleeping=false;t.pending=false;t.low=false;t.last_probe=None;
         self.save();self.sync();
     }
     fn finish_probe(&mut self,id:u64,generation:u64,epoch:u64,expected_url:String,manual:bool,safe:bool) {
@@ -1514,6 +1555,7 @@ impl App {
             Command::ModOptions{wallpaper,sound,live}=>{if self.panel=="mods"{self.disk.settings.mods.wallpaper=wallpaper;self.disk.settings.mods.sound=sound;self.disk.settings.mods.live=live;}},
             Command::AccentColour{..}|Command::FrameAppearance{..}=>{},
             Command::ResetSettings=>{let catalogue=std::mem::take(&mut self.disk.settings.mods.catalogue);self.disk.settings=Settings::default();self.disk.settings.mods.catalogue=catalogue;self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
+            Command::YoutubeLite=>{self.switch_youtube();return;},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
             Command::MathFill{..}|Command::MathAi{..}|Command::MathScan{..}|Command::ReaderSelection|Command::DownloadAction{..}|Command::SidebarToggle=>{},
             Command::SidebarBuiltin{..}|Command::SidebarAdd{..}|Command::SidebarRemove{..}=>{},
@@ -1805,7 +1847,8 @@ impl ApplicationHandler<Event> for App {
             let home_widget = self.panel.is_empty() && self.tabs[i].data.url == HOME && self.disk.settings.easy.widgets;
             if home_widget || self.panel=="performance"||!self.overlay.is_empty(){if let Some(v)=&self.chrome{let d=serde_json::json!({"usage":usage,"ads":ads,"trackers":trackers,"filter_errors":self.filter_errors});let _=v.evaluate_script(&format!("window.velocityUsage && window.velocityUsage({d});"));}}},
         Event::SleepProbe(id,generation,epoch,url,manual,safe)=>self.finish_probe(id,generation,epoch,url,manual,safe),
-        Event::YouTubeProbe(id,generation,epoch,url,safe)=>self.finish_youtube_probe(id,generation,epoch,url,safe),
+        Event::YouTubeProbe(id,generation,epoch,url,seconds)=>self.finish_youtube_probe(id,generation,epoch,url,seconds),
+        Event::YouTubeSwitch(id,generation,epoch,url,position)=>self.finish_youtube_switch(id,generation,epoch,url,position),
         Event::SuspendDone(id,generation)=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];if t.generation==generation {t.pending=false;if let Some(v)=&t.view {if t.downloads.get()>0 || id==self.active || self.detached.contains_key(&id) || t.data.pinned || t.audio || recently_audible(t.last_audio) || !control::quiet(v) || self.disk.settings.control.sleep_minutes==0{control::resume(v);t.sleeping=false;}else{t.sleeping=control::suspended(v);}}}}self.sync();},
         Event::Ui(c)=>self.action(c),
         Event::Suggestions(id, query, suggestions)=>{if (self.omnibox || (self.panel.is_empty() && self.tabs[self.current()].data.url==HOME)) && self.disk.settings.online_suggestions && self.disk.settings.search=="google" {if let Some(c)=&self.chrome {let payload=serde_json::json!({"id":id,"query":query,"items":suggestions});let _=c.evaluate_script(&format!("window.velocitySuggestions && window.velocitySuggestions({payload});"));}}},

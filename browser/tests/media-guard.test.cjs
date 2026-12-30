@@ -349,3 +349,47 @@ for(const host of ['www.youtube.com','www.youtube-nocookie.com']){
  console.log('Netflix intro-only controls, separate preferences and YouTube embeds passed.');
 }
 if(process.platform==='win32'||process.env.CHROME_BIN)require('./media-dom.test.cjs');
+
+{
+ const probe=fs.readFileSync(path.join(__dirname,'../ui/youtube-position.js'),'utf8');
+ const video={paused:true,readyState:4,currentTime:47.87,duration:220};
+ const player={querySelector:()=>video,matches:()=>false};
+ const page=guard(),location={pathname:'/watch',search:'?v=Abc-123_456'};
+ page.document.hidden=true;
+ page.document.querySelector=s=>s==='#movie_player'?player:null;
+ page.state.media=[video];
+ const position=(auto=true)=>vm.runInNewContext('('+probe+')('+auto+')',{...page,location,URLSearchParams});
+ assert.equal(position(),47);
+ page.document.hidden=false;
+ assert.equal(position(),-1);assert.equal(position(false),47);
+ page.document.hidden=true;
+ for(const [key,val] of Object.entries({paused:false,readyState:0,currentTime:NaN,duration:Infinity,seeking:true,ended:true,srcObject:{}})){
+   const old=video[key]; video[key]=val;
+   assert.equal(position(),-1,key);
+   if(key==='paused')assert.equal(position(false),47);
+   video[key]=old;
+ }
+ player.matches=()=>true;assert.equal(position(),-1);assert.equal(position(false),-1);
+ player.matches=()=>false;
+ page.document.pictureInPictureElement={};assert.equal(position(),-1);
+ page.document.pictureInPictureElement=null;
+ const select=player.querySelector;
+ player.querySelector=()=>null;
+ assert.equal(position(),-1);
+ location.pathname='/feed/subscriptions';assert.equal(position(),0);
+ location.pathname='/embed/Abc-123_456';assert.equal(position(),-1);
+ player.querySelector=select;assert.equal(position(),47);
+ video.currentTime=0;video.played={length:0};location.search='?start=47';
+ assert.equal(position(),-1);assert.equal(position(false),-1);
+ video.currentTime=18.71;assert.equal(position(),18);
+ page.listeners.input({isTrusted:true});assert.equal(position(),-1);
+ const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
+ const b={dataset:{},classList:{toggle(k,v){this[k]=v;}},setAttribute(k,v){this[k]=v;}};
+ const render=vm.runInNewContext(html.slice(html.indexOf('function renderYoutubeMode('),html.indexOf('function renderState(s)'))+';renderYoutubeMode',{$:id=>{assert.equal(id,'youtube-lite');return b;}});
+ render('watch');assert.equal(b.textContent,'Lite');assert.equal(b.classList.hidden,false);
+ render('player');assert.equal(b.textContent,'Full YouTube');assert.equal(b.classList.hidden,false);
+ render('');assert.equal(b.classList.hidden,true);
+ assert.equal(html.match(/id="youtube-lite"/g).length,1);
+ assert(html.includes("$('youtube-lite').onclick=()=>send('youtube_lite')"));
+ console.log('YouTube Lite toolbar, playback positions and guarded idle checks passed.');
+}
