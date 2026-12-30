@@ -190,10 +190,23 @@ try{
   for(const compact of [false,true]){
    document.documentElement.dataset.compact=compact?'yes':'no';
    side();drawStart();
-   const rail=compact?174:202,top=compact?42:48;
+   const rail=compact?42:48,top=compact?42:48;
    const area=surface.getBoundingClientRect();
    check(area.left===rail&&area.top===top,'minimal geometry '+area.left+' '+area.top);
-   check(d('sidebar').contains(d('tabs'))&&d('new').getBoundingClientRect().width>100,'vertical tabs');
+   check(!d('sidebar').contains(d('tabs'))&&d('flow-counter').textContent==='1','slim dock');
+   d('flow-counter').click();
+   const row=d('flow-strip').getBoundingClientRect();
+   check(row.top===top&&row.height===50&&surface.getBoundingClientRect().top===top,'floating geometry');
+   check(sent.some(m=>m.cmd==='flow_tabs'&&m.open),'native region request');
+   const tile=d('tabs').querySelector('.tab').getBoundingClientRect();
+   check(document.elementFromPoint(tile.left+15,tile.top+12)?.closest('.tab'),'float hit test');
+   showFlow(false);
+   check(!d('flow-strip').getBoundingClientRect().height,'hidden strip');
+   S.settings.easy.flow_pinned=true;flowLayout();
+   check(surface.getBoundingClientRect().top===top+50,'pinned height');
+   S.settings.easy.flow_pinned=false;S.settings.easy.dock_hidden=true;flowLayout();
+   check(surface.getBoundingClientRect().left===0,'collapsed rail');
+   S.settings.easy.dock_hidden=false;flowLayout();
    check(find('.q-card time')&&!find('.hero')&&!find('.beancat-launch'),'clear start page');
    renderSpotify({open:true});
    const dockBox=d('spotify-panel').getBoundingClientRect();
@@ -221,7 +234,7 @@ try{
  if(result.error)throw result.error;
  assert.equal(result.status,0,result.stderr.slice(-400));
  assert.equal(result.stdout.match(/<body[^>]*data-paneltest="([^"]+)"/)?.[1],'passed');
- console.log('Velocity frame passed: Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel, vertical tabs, minimal frame, widgets and classic restore.');
+ console.log('Velocity frame passed: Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel, floating and pinned tabs, collapsed dock, minimal frame, widgets and classic restore.');
 }
 }finally{
  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
