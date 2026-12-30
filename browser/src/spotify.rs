@@ -13,10 +13,16 @@ pub struct Panel {
     pub view: WebView,
     pub expanded: bool,
     pub id: u64,
+    pub wide: bool,
+    zoom: Cell<f64>,
     shown: Cell<bool>,
 }
 
 impl Panel {
+    pub fn fit(&self, width:u32, scale:f64) {
+        let z=fit_zoom(width,scale);
+        if self.zoom.get()!=z && self.view.zoom(z).is_ok() { self.zoom.set(z); }
+    }
     pub fn show(&self, on: bool) {
         if on != self.shown.get() && self.view.set_visible(on).is_ok() { self.shown.set(on); }
     }
@@ -24,9 +30,17 @@ impl Panel {
 
 // Use the same CSS width on normal and compact frames. Round the absolute
 // edges, so even a fractional desktop scale cannot leave a gap between views.
-pub fn right(width: u32, scale: f64, rail: f64) -> u32 {
-    let logical = (width as f64 / scale * 0.29).clamp(304.0,400.0);
+fn right(width: u32, scale: f64, rail: f64, wide:bool) -> u32 {
+    let window=width as f64/scale;
+    let available=(window-rail-16.0).max(0.0);
+    let logical=if wide {available} else {(window*0.46).clamp(760.0,960.0).min(available)};
     (((rail + logical)*scale).round() as u32).min(width.saturating_sub(1))
+}
+
+// Give the desktop player space for the library, content and playback bar.
+// Step down in 1% increments so tiny window changes do not repeatedly rezoom.
+fn fit_zoom(width:u32,scale:f64)->f64 {
+    ((width as f64/scale/1080.0*100.0).floor()/100.0).clamp(0.5,1.0)
 }
 
 pub fn host(raw: &str) -> Option<&'static str> {
@@ -49,7 +63,7 @@ impl App {
 
     pub fn spotify_bounds(&self, width:u32, height:u32, scale:f64) -> Rect {
         let left = (self.frame_side()*scale).round() as u32;
-        let x = right(width,scale,self.frame_side());
+        let x = right(width,scale,self.frame_side(),self.spotify.as_ref().is_some_and(|d|d.wide));
         let y = ((self.frame_top()+HEADER)*scale).round() as u32;
         Rect {position:PhysicalPosition::new(left as i32,y as i32).into(),
             size:PhysicalSize::new(x.saturating_sub(left).max(1),height.saturating_sub(y).max(1)).into()}
@@ -87,7 +101,7 @@ impl App {
         super::passwords::configure(&view,self.disk.settings.password_autosave,self.disk.settings.general_autofill)
             .map_err(|e|e.to_string())?;
         view.load_url(HOME).map_err(|e|e.to_string())?;
-        Ok(Panel{view,expanded:true,id,shown:Cell::new(false)})
+        Ok(Panel{view,expanded:true,id,wide:false,zoom:Cell::new(0.0),shown:Cell::new(false)})
     }
 
     pub fn spotify_action(&mut self, action: &str) {
@@ -106,6 +120,7 @@ impl App {
                     }
                 }
             }
+            "width"=>if let Some(d)=&mut self.spotify {d.wide=!d.wide;},
             "close"=>self.spotify=None,
             "hide"=>if let Some(d)=&mut self.spotify {d.expanded=false;},
             "reload"=>{if let Some(d)=&self.spotify{let _=d.view.reload();}return;}
@@ -134,7 +149,9 @@ impl App {
         let open=self.spotify_visible();
         d.show(open);
         if !open { return page; }
-        let edge=right(width.max(0) as u32,scale,self.frame_side()) as i32;
+        // Above the current tab, below the trusted frame and its popup regions.
+        layer::raise(&d.view);
+        let edge=right(width.max(0) as u32,scale,self.frame_side(),d.wide) as i32;
         let bottom=((self.frame_top()+HEADER)*scale).round() as i32;
         boxes.push(layer::BoxPx{left:0,top:0,right:edge,bottom:bottom.min(height)});
         if page.is_none(){
@@ -158,16 +175,22 @@ mod tests {
         }
     }
     #[test]
-    fn leaves_room_for_the_page_at_each_scale(){
+    fn overlay_fits_desktop_player_without_changing_tab_bounds(){
         for scale in [1.0,1.25,1.5,2.0] {
             for rail in [42.0,54.0] {
-                for logical in [720.0,1024.0,1440.0,3840.0] {
+                for logical in [720.0,900.0,1024.0,1440.0,1920.0,3840.0] {
                     let width=(logical*scale) as u32;
-                    let x=right(width,scale,rail);
-                    assert!(width-x >= (360.0*scale) as u32);
-                    assert!((x as f64/scale-rail)>=303.5 && (x as f64/scale-rail)<=400.5);
+                    let narrow=right(width,scale,rail,false);
+                    let wide=right(width,scale,rail,true);
+                    assert!(narrow<=wide && wide<width);
+                    for edge in [narrow,wide] {
+                        let px=edge-(rail*scale).round() as u32;
+                        assert!(px as f64 / scale / fit_zoom(px,scale)>=1079.99);
+                    }
                 }
             }
         }
+        assert_eq!(right(1920,1.0,54.0,false),937);
+        assert_eq!(fit_zoom(1200,1.0),1.0);
     }
 }

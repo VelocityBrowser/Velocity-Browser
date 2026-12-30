@@ -422,7 +422,9 @@ select option,select optgroup{background:var(--panel);color:var(--text)}
 #security.http-warning{font-size:11px;font-weight:600;color:#ffd59b}
 :root.light #security.http-warning{color:#783900}
 @media(max-width:910px){#security.http-warning span{display:none}}
-#spotify-panel{width:clamp(304px,29vw,400px);flex:none;min-height:0;overflow:hidden;background:#121212;color:#fff}
+.body{position:relative}
+#spotify-panel{position:absolute;inset:0 auto 0 var(--sidebar);z-index:5;width:min(clamp(760px,46vw,960px),calc(100% - var(--sidebar) - 16px));min-height:0;overflow:hidden;background:#121212;color:#fff}
+#spotify-panel.wide{width:calc(100% - var(--sidebar) - 16px)}
 .spotify-strip{height:44px;display:flex;gap:8px;align-items:center;padding:0 8px 0 12px;background:linear-gradient(105deg,#18483e,#142f31 64%,#152829);border-bottom:1px solid #ffffff20}
 .spotify-brand{width:22px;height:22px;flex:none;display:grid;place-items:center}
 .spotify-brand img,.spotify-brand svg{width:21px;height:21px}
@@ -1848,6 +1850,12 @@ function refreshPinned(){
 function renderSpotify(state){
  const open=!!state?.open;
  $('spotify-panel').classList.toggle('hidden',!open);
+ const wide=!!state?.wide,button=$('spotify-width');
+ $('spotify-panel').classList.toggle('wide',wide);
+ button.title=wide?'Restore Spotify width':'Expand Spotify';
+ button.setAttribute('aria-label',button.title);
+ button.setAttribute('aria-pressed',String(wide));
+ button.style.background=wide?'#ffffff24':'';
  const origin=$('spotify-origin'),label=state?.host||'open.spotify.com';
  if(origin.textContent!==label)origin.textContent=label;
  const launch=$('spotify-launch');
@@ -1864,11 +1872,13 @@ function buildSpotifyControls(){
  for(const [action,title,path] of [
    ['back','Back in Spotify','M15 6l-6 6 6 6'],
    ['reload','Reload Spotify','M20 11a8 8 0 1 0-2 6M20 4v7h-7'],
+   ['width','Expand Spotify','M4 9V4h5M15 4h5v5M4 15v5h5M15 20h5v-5'],
    ['tab','Move Spotify to a tab','M14 4h6v6M20 4l-9 9M10 5H5v14h14v-5'],
    ['hide','Hide panel and keep Spotify open','M5 12h14'],
    ['close','Close Spotify and stop playback','M6 6l12 12M18 6L6 18']
  ]){
   const b=btn('',()=>send('spotify',{action}),'');
+  if(action==='width')b.id='spotify-width';
   b.type='button';b.title=title;b.setAttribute('aria-label',title);
   b.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+path+'"/></svg>';
   bar.append(b);

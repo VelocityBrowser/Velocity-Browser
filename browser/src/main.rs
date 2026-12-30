@@ -453,9 +453,7 @@ impl App {
         let w=self.window.as_ref().unwrap();let scale=w.scale_factor();
         let full=self.site_fullscreen.is_some();
         let size=Self::viewport_size(w,reported,full||w.fullscreen().is_some());
-        let x = if page && self.spotify_visible() {
-            spotify::right(size.width, scale, self.frame_side())
-        } else if page && !full && self.disk.settings.sidebar { (self.frame_side() * scale).round() as u32 } else { 0 };
+        let x = if page && !full && self.disk.settings.sidebar { (self.frame_side() * scale).round() as u32 } else { 0 };
         let y = if page && !full { (self.frame_top() * scale).round() as u32 } else { 0 };
         Rect { position: PhysicalPosition::new(x as i32, y as i32).into(), size: PhysicalSize::new(size.width.saturating_sub(x).max(1), size.height.saturating_sub(y).max(1)).into() }
     }
@@ -523,7 +521,10 @@ impl App {
         if self.spotify_visible() {
             if let (Some(d),Some(w))=(&self.spotify,&self.window) {
                 let size=Self::viewport_size(w,reported,w.fullscreen().is_some());
-                layer::resize_bounds(&d.view,self.spotify_bounds(size.width,size.height,w.scale_factor()));
+                let bounds=self.spotify_bounds(size.width,size.height,w.scale_factor());
+                let width=bounds.size.to_physical::<u32>(1.0).width;
+                layer::resize_bounds(&d.view,bounds);
+                d.fit(width,w.scale_factor());
             }
         }
         for t in &self.tabs{
@@ -728,7 +729,7 @@ impl App {
             target.extend(extra);
             target.insert("update".to_string(),update);
             let spotify=self.spotify.as_ref().map(|d|serde_json::json!({
-                "open":self.spotify_visible(),
+                "open":self.spotify_visible(),"wide":d.wide,
                 "host":d.view.url().ok().as_deref().and_then(spotify::host).unwrap_or("open.spotify.com")
             }));
             target.insert("spotify".into(),serde_json::json!(spotify));

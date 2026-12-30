@@ -137,8 +137,11 @@ try{
    const panel=d('spotify-panel').getBoundingClientRect(),strip=document.querySelector('.spotify-strip').getBoundingClientRect();
    check(panel.left===(compact?42:54),'rail '+panel.left);
    check(panel.top===(compact?72:91),'top '+panel.top);
-   check(strip.height===44&&Math.abs(panel.width-Math.max(304,Math.min(400,innerWidth*.29)))<1,'width');
-   check(Math.abs(d('surface').getBoundingClientRect().left-panel.right)<1,'website offset');
+   check(strip.height===44&&Math.abs(panel.width-Math.min(innerWidth-panel.left-16,Math.max(760,Math.min(960,innerWidth*.46))))<1,'width');
+   check(Math.abs(d('surface').getBoundingClientRect().left-panel.left)<1,'website stays behind overlay');
+   renderSpotify({open:true,wide:true});
+   check(Math.abs(d('spotify-panel').getBoundingClientRect().right-innerWidth+16)<1,'expanded width');
+   check(d('spotify-width').getAttribute('aria-pressed')==='true','restore control');
    check(d('spotify-actions').getBoundingClientRect().right<=panel.right,'buttons fit');
    renderSpotify({open:false});
    check(d('spotify-panel').getBoundingClientRect().width===0,'hide');
@@ -146,7 +149,7 @@ try{
   renderSpotify({open:true,host:'accounts.spotify.com'});
   check(d('spotify-origin').textContent==='accounts.spotify.com','account origin');
   for(const b of d('spotify-actions').children)b.click();
-  check(sent.filter(m=>m.cmd==='spotify').map(m=>m.action).join(',')==='back,reload,tab,hide,close','controls');
+  check(sent.filter(m=>m.cmd==='spotify').map(m=>m.action).join(',')==='back,reload,width,tab,hide,close','controls');
   renderTransport({url:'http://example.com/'},'');
   check(d('security').textContent.includes('Not secure'),'insecure address');
   renderTransport({url:'https://example.com/'},'');
