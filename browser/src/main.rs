@@ -43,23 +43,6 @@ const CAD_JS: &str = concat!(
 );
 const SETUP_URL: &str = "velocity://setup";
 fn internal(url: &str) -> bool { matches!(url, HOME | SETTINGS_URL | SETUP_URL | CAD_URL | MODS_URL) }
-fn reorder_apps(links:&mut Vec<SpeedDial>,id:&str,target:&str,after:bool)->bool{
-    let Some(from)=links.iter().position(|d|d.id==id) else{return false};
-    let Some(to)=links.iter().position(|d|d.id==target) else{return false};
-    if from==to{return false;}
-    let slot=to+usize::from(after)-usize::from(from<to);
-    if slot==from{return false;}
-    let item=links.remove(from);links.insert(slot,item);true
-}
-#[test]
-fn reorder_sidebar_preserves_links(){
-    let mut v:Vec<_>=["a","b","c"].into_iter().map(|id|SpeedDial{id:id.into(),title:id.into(),url:"https://example.org/".into(),colour:"#123456".into(),icon:None}).collect();
-    assert!(reorder_apps(&mut v,"a","c",true));
-    assert_eq!(v[2].id,"a");
-    assert!(reorder_apps(&mut v,"a","b",false));
-    assert!(!reorder_apps(&mut v,"b","missing",false));
-    assert_eq!(v[0].id,"a");assert_eq!(v.len(),3);
-}
 fn base_panel(url: &str) -> String { match url { CAD_URL => "cad".into(), MODS_URL => "mods".into(), SETTINGS_URL => "settings".into(), SETUP_URL => "setup".into(), _ => String::new() } }
 const SHELL_URL: &str = "velocityui://localhost/index.html";
 const SHELL_WINDOWS_URL: &str = "http://velocityui.localhost/index.html";
@@ -246,7 +229,7 @@ fn dial_values(title:&str,raw:&str,colour:&str)->Result<(String,String,String),S
 }
 #[derive(Default, Serialize, Deserialize)]
 #[serde(default)]
-struct Disk { sidebar_layout:u8, sidebar_hidden:Vec<String>, zoom_sites:std::collections::HashMap<String,u16>, sidebar_links:Option<Vec<SpeedDial>>, downloads:Vec<DownloadRow>, favicons:std::collections::HashMap<String,String>, speed_dials: Option<Vec<SpeedDial>>, setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, bundled_web_themes_id: Option<String>, bundled_web_themes_opt_in_ready: bool, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
+struct Disk { sidebar_layout:u8, sidebar_order:Vec<String>, sidebar_hidden:Vec<String>, zoom_sites:std::collections::HashMap<String,u16>, sidebar_links:Option<Vec<SpeedDial>>, downloads:Vec<DownloadRow>, favicons:std::collections::HashMap<String,String>, speed_dials: Option<Vec<SpeedDial>>, setup_completed: Option<bool>, logins: Vec<passwords::Login>, settings: Settings, tabs: Vec<SavedTab>, active: usize, bookmarks: Vec<Entry>, history: Vec<Entry>, extension_pins: Vec<String>, bundled_web_themes_id: Option<String>, bundled_web_themes_opt_in_ready: bool, extension_manifests: std::collections::HashMap<String,extensions::Manifest> }
 #[derive(Clone,Debug,Serialize,Deserialize)]
 struct DownloadRow { id:String, url:String, path:String, status:String, #[serde(default)] received:i64, #[serde(default)] total:i64 }
 impl DownloadRow { fn active(&self)->bool{matches!(self.status.as_str(),"Downloading"|"Paused")} }
@@ -748,7 +731,7 @@ impl App {
         let (history_page,history_total,history_rows) = if self.panel=="history" {
             history::page(&self.disk.history, &self.history_query, self.history_page)
         } else { (0,0,Vec::new()) };
-        let mut data = serde_json::json!({"wallpaper_window_active":self.wallpaper_is_active(),"sidebar_hidden":self.disk.sidebar_hidden,"sidebar_links":self.disk.sidebar_links,"downloads":self.disk.downloads,"reader_text":if self.panel=="reader"{self.reader_text.as_str()}else{""},"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"dial_favicons":self.disk.favicons,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"profiles_busy":self.profiles_busy,"history_page":history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>()});
+        let mut data = serde_json::json!({"wallpaper_window_active":self.wallpaper_is_active(),"sidebar_order":self.disk.sidebar_order,"sidebar_hidden":self.disk.sidebar_hidden,"sidebar_links":self.disk.sidebar_links,"downloads":self.disk.downloads,"reader_text":if self.panel=="reader"{self.reader_text.as_str()}else{""},"default_browser":if self.panel=="settings"{default_browser::status()}else{"unknown"},"speed_dials":self.disk.speed_dials,"dial_favicons":self.disk.favicons,"setup_completed":self.disk.setup_completed,"source_profiles":self.source_profiles,"profiles_busy":self.profiles_busy,"history_page":history_page,"history_query":self.history_query,"history_total":history_total,"history_rows":history_rows,"history_count":self.disk.history.len(),"tabs":tabs,"closed_count":self.closed.len(),"active":self.active,"panel":self.panel,"settings":self.disk.settings,"history":self.disk.history.iter().take(500).collect::<Vec<_>>()});
         let more = serde_json::json!({"mods_status":self.mods_status,"mods_refreshing":self.mods_refreshing,"mod_download":self.mod_download,"bookmarks":self.disk.bookmarks,"notice":self.notice,"usage":self.usage,"filter_errors":self.filter_errors,"ads":ads,"trackers":trackers,"extensions":self.extensions,"extension_pins":self.disk.extension_pins,"extension_manifests":self.disk.extension_manifests,"extension_pending":self.extension_pending,"extension_popup":self.extension_popup.as_ref().map(|p|p.id.as_str()),"extension_status":self.extension_status,"extension_activity":self.extension_activity,"extension_busy":self.extension_busy,"logins":self.disk.logins});
         let update = serde_json::json!({"release":self.update_release,"status":self.update_status,"busy":self.update_busy,"staged":self.update_staged.is_some(),"signed":updates::signed_updates_configured(),"store_managed":updates::store_managed(),"store_available":self.store_update.available(),"repo":updates::repo(),"version":env!("VELOCITY_PUBLIC_VERSION")} );
         if let (Some(target),serde_json::Value::Object(extra))=(data.as_object_mut(),more){
@@ -1407,9 +1390,7 @@ impl App {
                 return;
             }
             Command::SidebarMove{id,target,after}=>{
-                if let Some(links)=self.disk.sidebar_links.as_mut(){
-                    if reorder_apps(links,id,target,*after){self.save();self.sync();}
-                }
+                if sidebar::reorder(&mut self.disk,id,target,*after){self.save();self.sync();}
                 return;
             }
             Command::Overlay { rects } => { self.overlay=rects.iter().copied().take(6).collect(); self.layer(); return; }
@@ -1439,7 +1420,7 @@ impl App {
                     self.spotify=None;
                     self.resize();
                 }
-                let key=format!("link:{id}");self.disk.sidebar_hidden.retain(|v|v!=&key);if let Some(v)=&mut self.disk.sidebar_links{v.retain(|d|d.id!=*id);}self.save();self.sync();return;},
+                let key=format!("link:{id}");self.disk.sidebar_order.retain(|v|v!=&key);self.disk.sidebar_hidden.retain(|v|v!=&key);if let Some(v)=&mut self.disk.sidebar_links{v.retain(|d|d.id!=*id);}self.save();self.sync();return;},
             Command::SidebarToggle=>{self.disk.settings.sidebar=!self.disk.settings.sidebar;self.resize();self.save();self.sync();return;},
             Command::Zoom { step } => { let i=self.current(); if self.panel.is_empty() { let t=&mut self.tabs[i]; if let Some(v)=&t.view { let z=if *step==0 {100} else {(i32::from(t.zoom)+i32::from(*step).signum()*10).clamp(25,500) as u16}; if v.zoom(f64::from(z)/100.).is_ok() {t.zoom=z;if let Some(o)=web_origin(&t.data.url){self.disk.zoom_sites.insert(o,z);self.zoom_dirty=true;}if let Some(c)=&self.chrome{let _=c.evaluate_script(&format!("window.velocityZoom && window.velocityZoom({},{});",t.id,z));}} } } return; }
             Command::MathAi{request,text,model,image,capture}=>{

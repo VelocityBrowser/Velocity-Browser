@@ -165,10 +165,12 @@ try{
   const find=selector=>surface.querySelector(selector);
   const press=name=>[...surface.querySelectorAll('.vd-bar button')].find(b=>b.textContent===name).click();
   drawStart();find('.vd-start').click();
-  const slider=find('.vd-bar input');
-  slider.value=125;slider.dispatchEvent(new Event('input'));
-  check(studio.draft.layout.home_search[2]===125,'resize');
-  press('Docks');press('+  GitHub');
+  const point=(node,action,x,y)=>node.dispatchEvent(new PointerEvent('pointer'+action,{bubbles:true,clientX:x,clientY:y,pointerId:2}));
+  const editor=find('.home-scene');editor.setPointerCapture=()=>{};
+  const grip=find('[data-part=home_search] .vd-resize');
+  point(grip,'down',300,150);point(editor,'move',380,170);point(editor,'up',380,170);
+  check(studio.draft.layout.home_search[2]===125,'drag resize');
+  press('+ Widgets');press('App docks');press('+  GitHub');
   check(find('.vd-dock .gh-round'),'round dock icon');
   const dock=find('[data-part=dock1]');
   const scene=find('.home-scene'),box=dock.getBoundingClientRect();
@@ -181,7 +183,7 @@ try{
   check(saved.layout.dock1[0]>0&&saved.docks[0][0]==='0-github','saved position');
   S.settings.easy=structuredClone(saved);drawStart();
   check(find('.vd-piece.free .gh-round'),'restore dock');
-  find('.vd-start').click();press('Reset positions');press('Cancel');
+  find('.vd-start').click();press('Page');press('Reset positions');press('Cancel');
   check(find('.vd-piece.free .gh-round')&&S.settings.easy.layout.home_search[2]===125,'cancel');
   find('.vd-app').click();
   check(sent.at(-1).url==='https://github.com/','dock navigation');
@@ -201,7 +203,23 @@ try{
    const add=d('new').getBoundingClientRect();
    check(Math.abs((tile.left+add.right)/2-innerWidth/2)<6,'centred tabs '+tile.left+' '+add.right);
    check(document.elementFromPoint(tile.left+15,tile.top+12)?.closest('.tab'),'tab hit test');
+   const marker=getComputedStyle(d('tabs').querySelector('.tab.active'),'::before');
+   check(marker.left===marker.right&&marker.bottom==='2px','inset active indicator');
    find('.vd-start').click();
+   const page=find('.home-scene');page.setPointerCapture=()=>{};
+   press('+ Widgets');
+   const preview=find('.vd-sample[data-add=q_notes]');
+   check(preview.querySelector('svg')&&!find('.vd-sample[data-add=q_clock]'),'widget previews');
+   point(preview,'down',300,200);point(page,'move',285,330);
+   check(page.classList.contains('moving')&&find('[data-part=q_notes].free textarea'),'drag real notes preview');
+   point(page,'up',285,330);
+   check(studio.draft.q_notes&&studio.draft.layout.q_notes[0]>0,'drop widget');
+   const minus=find('[data-part=q_notes] .vd-minus');
+   check(getComputedStyle(minus).pointerEvents==='auto'&&minus.textContent==='−','remove control');
+   minus.click();
+   check(!find('[data-part=q_notes]')&&!studio.draft.q_notes,'remove notes');
+   press('+ Widgets');find('[data-add=q_tasks]').click();
+   check(find('[data-part=q_tasks]')&&studio.draft.q_tasks,'click to add');
    const align=d('tab-alignment');
    const select=v=>{align.value=v;align.dispatchEvent(new Event('change'));};
    select('left');
@@ -210,12 +228,23 @@ try{
    check(d('new').getBoundingClientRect().right>innerWidth-175,'right tabs');
    press('Cancel');
    check(document.documentElement.dataset.align==='centre','cancel tab alignment');
-   const apps=d('sidebar').querySelectorAll('.sidebtn[draggable=true]');
+   check(!find('.vd-minus')&&!find('.vd-resize')&&!find('[data-part=q_tasks]'),'cancel widget changes');
+   const homeTool=d('sidebar').querySelector('[data-tool=home]');
+   check(homeTool.draggable&&homeTool.getBoundingClientRect().height>=40&&!d('sidebar').querySelector('[aria-label="Sidebar tools"]'),'direct home');
+   homeTool.click();check(sent.at(-1).cmd==='home','home shortcut');
+   const apps=d('sidebar').querySelectorAll('[data-shortcut^="link:"]');
    check(apps.length>=2&&apps[0].getBoundingClientRect().height>=40,'large draggable dock');
    const dataTransfer=new DataTransfer();
    apps[0].dispatchEvent(new DragEvent('dragstart',{dataTransfer}));
    apps[1].dispatchEvent(new DragEvent('drop',{dataTransfer,clientY:apps[1].getBoundingClientRect().bottom-1}));
    check(sent.at(-1).cmd==='sidebar_move'&&sent.at(-1).after,'reorder dock');
+   homeTool.dispatchEvent(new DragEvent('dragstart',{dataTransfer}));
+   apps[0].dispatchEvent(new DragEvent('drop',{dataTransfer,clientY:apps[0].getBoundingClientRect().top+1}));
+   check(sent.at(-1).id==='home'&&sent.at(-1).target==='link:spotify'&&!sent.at(-1).after,'drop Home before Spotify');
+   S.sidebar_order=['home','link:spotify','history','link:github'];side();
+   check(d('sidebar').querySelector('.sidebar-scroll').firstElementChild.dataset.tool==='home'&&
+    d('spotify-launch').nextElementSibling.dataset.tool==='history','mixed tool order');
+   S.sidebar_order=[];side();
    S.settings.easy.dock_hidden=true;flowLayout();
    check(surface.getBoundingClientRect().left===0,'collapsed rail');
    S.settings.easy.dock_hidden=false;flowLayout();
@@ -253,7 +282,7 @@ try{
  if(result.error)throw result.error;
  assert.equal(result.status,0,result.stderr.slice(-400));
  assert.equal(result.stdout.match(/<body[^>]*data-paneltest="([^"]+)"/)?.[1],'passed');
- console.log('Velocity frame passed: Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel, centred tabs, dock reordering, widget collision and collapsed dock, minimal frame, widgets and classic restore.');
+ console.log('Velocity frame passed: Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel, centred tab line, gallery drop and minus controls, mixed sidebar reordering, widget collision and collapsed dock, minimal frame, widgets and classic restore.');
 }
 }finally{
  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
