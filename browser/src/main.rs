@@ -143,8 +143,13 @@ impl TabGroup {
 impl SavedTab { fn home() -> Self { Self { url: HOME.into(), title: "New tab".into(), pinned: false, group:None } } }
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-struct Easy { compact:bool, wallpaper_fit: String, wallpaper_dim:u8, home_brand:bool, home_search:bool, home_bookmarks:bool, home_mods:bool, appearance: String, wallpaper: String, dial_position: String, dial_names: bool, big_tiles: bool, speed_dial: bool, widgets: bool }
-impl Default for Easy { fn default() -> Self { Self { compact:false, wallpaper_fit:"cover".into(), wallpaper_dim:35, home_brand:true, home_search:true, home_bookmarks:true, home_mods:true, appearance:"dark".into(), wallpaper:"none".into(), dial_position:"auto".into(), dial_names:true, big_tiles:false, speed_dial:true, widgets:false } } }
+struct Easy {
+    // Per-section horizontal/vertical anchors (thousandths) and zoom percent.
+    layout: std::collections::BTreeMap<String,[i32;3]>,
+    docks: [Vec<String>;3],
+    hide_bean: bool,
+    compact:bool, wallpaper_fit: String, wallpaper_dim:u8, home_brand:bool, home_search:bool, home_bookmarks:bool, home_mods:bool, appearance: String, wallpaper: String, dial_position: String, dial_names: bool, big_tiles: bool, speed_dial: bool, widgets: bool }
+impl Default for Easy { fn default() -> Self { Self { layout:Default::default(),docks:Default::default(),hide_bean:false,compact:false, wallpaper_fit:"cover".into(), wallpaper_dim:35, home_brand:true, home_search:true, home_bookmarks:true, home_mods:true, appearance:"dark".into(), wallpaper:"none".into(), dial_position:"auto".into(), dial_names:true, big_tiles:false, speed_dial:true, widgets:false } } }
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(default)]
 struct Settings { frame_theme: String, frame_colour: Option<String>, frame_radius: Option<u8>, ui_animations: bool, mods: VelMods, wallpaper_image:Option<String>, auto_updates: bool, cursor_glow: bool, cursor_glow_size: u16, password_autosave: bool, general_autofill: bool, vault_suggestions: bool, easy: Easy, search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }
@@ -2068,7 +2073,18 @@ mod branding_tests {
 }
 
 #[cfg(test)]
-mod media_customisation_tests {use super::*;#[test]fn old_profiles_keep_defaults(){let easy:Easy=serde_json::from_str("{}").unwrap();assert!(easy.home_brand&&easy.home_search&&easy.home_bookmarks);assert_eq!(easy.wallpaper_dim,35);let d:Disk=serde_json::from_str("{}").unwrap();assert!(d.favicons.is_empty());assert!(d.settings.wallpaper_image.is_none());}#[test]fn recent_audio_guard(){assert!(recently_audible(Some(Instant::now())));assert!(!recently_audible(None));}}
+mod media_customisation_tests {use super::*;
+    #[test]
+    fn start_layout_round_trip(){
+        let mut easy:Easy=serde_json::from_str("{}").unwrap();
+        assert!(easy.layout.is_empty() && !easy.hide_bean && easy.docks.iter().all(Vec::is_empty));
+        easy.layout.insert("home_search".into(),[420,210,130]);
+        easy.docks[1].push("0-github".into());
+        let loaded:Easy=serde_json::from_str(&serde_json::to_string(&easy).unwrap()).unwrap();
+        assert_eq!(loaded.layout,easy.layout);
+        assert_eq!(loaded.docks,easy.docks);
+    }
+    #[test]fn old_profiles_keep_defaults(){let easy:Easy=serde_json::from_str("{}").unwrap();assert!(easy.home_brand&&easy.home_search&&easy.home_bookmarks);assert_eq!(easy.wallpaper_dim,35);let d:Disk=serde_json::from_str("{}").unwrap();assert!(d.favicons.is_empty());assert!(d.settings.wallpaper_image.is_none());}#[test]fn recent_audio_guard(){assert!(recently_audible(Some(Instant::now())));assert!(!recently_audible(None));}}
 
 #[cfg(test)]
 mod same_document_history_tests {

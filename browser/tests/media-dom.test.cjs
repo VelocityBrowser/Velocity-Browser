@@ -155,6 +155,37 @@ try{
   check(d('security').textContent.includes('Not secure'),'insecure address');
   renderTransport({url:'https://example.com/'},'');
   check(!d('security').classList.contains('http-warning'),'secure address');
+  S.tabs[0].url=HOME;
+  S.settings.easy={layout:{},docks:[[],[],[]],home_search:true,home_brand:true,home_mods:false,wallpaper:'none',dial_names:true};
+  S.sidebar_links.push({id:'github',title:'GitHub',url:'https://github.com/'});
+  S.speed_dials=[];
+  const surface=d('surface'),drawStart=()=>surface.replaceChildren(home());
+  const originalRedraw=redrawCurrent;
+  redrawCurrent=drawStart;
+  const find=selector=>surface.querySelector(selector);
+  const press=name=>[...surface.querySelectorAll('.vd-bar button')].find(b=>b.textContent===name).click();
+  drawStart();find('.vd-start').click();
+  const slider=find('.vd-bar input');
+  slider.value=125;slider.dispatchEvent(new Event('input'));
+  check(studio.draft.layout.home_search[2]===125,'resize');
+  press('Docks');press('+  GitHub');
+  check(find('.vd-dock .gh-round'),'round dock icon');
+  const dock=find('[data-part=dock1]');
+  const scene=find('.home-scene'),box=dock.getBoundingClientRect();
+  scene.setPointerCapture=()=>{};
+  dock.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:box.left+2,clientY:box.top+2,pointerId:3}));
+  scene.dispatchEvent(new PointerEvent('pointermove',{clientX:240,clientY:220,pointerId:3}));
+  check(dock.classList.contains('free'),'drag');
+  press('Save');
+  const saved=sent.filter(m=>m.cmd==='easy_setup').at(-1).easy;
+  check(saved.layout.dock1[0]>0&&saved.docks[0][0]==='0-github','saved position');
+  S.settings.easy=structuredClone(saved);drawStart();
+  check(find('.vd-piece.free .gh-round'),'restore dock');
+  find('.vd-start').click();press('Reset positions');press('Cancel');
+  check(find('.vd-piece.free .gh-round')&&S.settings.easy.layout.home_search[2]===125,'cancel');
+  find('.vd-app').click();
+  check(sent.at(-1).url==='https://github.com/','dock navigation');
+  redrawCurrent=originalRedraw;
   document.body.dataset.paneltest='passed';
  }catch(e){document.body.dataset.paneltest='failed '+e.message;}
  </script>`;
@@ -166,7 +197,7 @@ try{
  if(result.error)throw result.error;
  assert.equal(result.status,0,result.stderr.slice(-400));
  assert.equal(result.stdout.match(/<body[^>]*data-paneltest="([^"]+)"/)?.[1],'passed');
- console.log('Velocity frame passed: Spotify panel controls, window geometry, compact mode and HTTP indicator.');
+ console.log('Velocity frame passed: Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel.');
 }
 }finally{
  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
