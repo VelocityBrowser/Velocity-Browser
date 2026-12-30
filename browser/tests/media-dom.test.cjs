@@ -116,6 +116,54 @@ try{
  assert.equal(result.status,0,result.stderr.slice(-500));
  assert.equal(result.stdout.match(/<body[^>]*data-result="([^"]+)"/)?.[1],'passed');
  console.log('Offline DOM passed: Edge/Chromium 15x Skip press and overlay checks, Netflix intro and four theme palettes.');
+// Run the shipped frame in an offline Edge window with a local stand-in for
+// the native bridge. Exercise both frame heights and the real button handlers.
+{
+ const file=path.join(dir,'shell.html');
+ const test=`<script>
+ try{
+  const check=(ok,id)=>{if(!ok)throw Error(id)};
+  const d=id=>document.getElementById(id);
+  const sent=[];
+  window.ipc={postMessage:msg=>sent.push(JSON.parse(msg))};
+  const link='https://open.spotify.com/';
+  S={settings:{sidebar:true,easy:{compact:false},control:{}},tabs:[{id:1,url:'https://example.org/',title:'Page'}],active:1,sidebar_hidden:[],bookmarks:[],panel:'',sidebar_links:[{id:'spotify',url:link,title:'Spotify'}]};
+  side();renderSpotify(null);
+  d('spotify-launch').click();
+  check(sent.some(m=>m.cmd==='sidebar_open'&&m.url===link),'Spotify launch');
+  for(const compact of [false,true]){
+   document.documentElement.dataset.compact=compact?'yes':'no';
+   renderSpotify({open:true,host:'open.spotify.com'});
+   const panel=d('spotify-panel').getBoundingClientRect(),strip=document.querySelector('.spotify-strip').getBoundingClientRect();
+   check(panel.left===(compact?42:54),'rail '+panel.left);
+   check(panel.top===(compact?72:91),'top '+panel.top);
+   check(strip.height===44&&Math.abs(panel.width-Math.max(304,Math.min(400,innerWidth*.29)))<1,'width');
+   check(Math.abs(d('surface').getBoundingClientRect().left-panel.right)<1,'website offset');
+   check(d('spotify-actions').getBoundingClientRect().right<=panel.right,'buttons fit');
+   renderSpotify({open:false});
+   check(d('spotify-panel').getBoundingClientRect().width===0,'hide');
+  }
+  renderSpotify({open:true,host:'accounts.spotify.com'});
+  check(d('spotify-origin').textContent==='accounts.spotify.com','account origin');
+  for(const b of d('spotify-actions').children)b.click();
+  check(sent.filter(m=>m.cmd==='spotify').map(m=>m.action).join(',')==='back,reload,tab,hide,close','controls');
+  renderTransport({url:'http://example.com/'},'');
+  check(d('security').textContent.includes('Not secure'),'insecure address');
+  renderTransport({url:'https://example.com/'},'');
+  check(!d('security').classList.contains('http-warning'),'secure address');
+  document.body.dataset.paneltest='passed';
+ }catch(e){document.body.dataset.paneltest='failed '+e.message;}
+ </script>`;
+ const source=read('ui/index.html').replace('</body>',test+'</body>');
+ fs.writeFileSync(file,source);
+ const result=spawnSync(browser,['--headless','--no-first-run','--no-default-browser-check',
+  '--user-data-dir='+path.join(dir,'shell-profile'),'--window-size=900,640','--dump-dom',pathToFileURL(file).href],
+  {encoding:'utf8',timeout:30000,windowsHide:true,maxBuffer:4*1024*1024});
+ if(result.error)throw result.error;
+ assert.equal(result.status,0,result.stderr.slice(-400));
+ assert.equal(result.stdout.match(/<body[^>]*data-paneltest="([^"]+)"/)?.[1],'passed');
+ console.log('Velocity frame passed: Spotify panel controls, window geometry, compact mode and HTTP indicator.');
+}
 }finally{
  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
 }

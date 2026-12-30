@@ -4,6 +4,7 @@ mod youtube;
 #[cfg(windows)] mod youtube_skip;
 mod history;
 mod sidebar;
+mod spotify;
 mod math_ai;
 mod artwork;
 mod local_mods;
@@ -235,9 +236,10 @@ fn disposable_new_tab(t:&Tab,detached:bool,protected:bool)->bool{
 impl Tab { fn new(id: u64, data: SavedTab) -> Self { Self { youtube_watch:None,muted:false,downloads:std::rc::Rc::new(std::cell::Cell::new(0)),navigation_epoch:0,audio:false,last_audio:None,favicon:None,favicon_origin:None,zoom: 100, id, data, view: None, visible: None, generation: 0, loading: false, back: false, forward: false, error: None, last_active: Instant::now(), sleeping: false, pending: false, low: false, last_probe: None } } }
 #[derive(Deserialize, Debug)]
 #[serde(tag="cmd", rename_all="snake_case")]
-enum Command { Presented, YoutubeLite, ModRefresh, ModImport, ModDelete{id:String}, ModActivate{id:String}, ModDeactivate, ModRemove{id:String}, ModOptions{wallpaper:bool,sound:bool,live:bool}, AccentColour{colour:String}, FrameAppearance{theme:String,animations:bool,#[serde(default)] colour:Option<String>,#[serde(default)] radius:Option<u8>}, MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin{id:String}, ExtensionOpen{id:String,options:bool,#[serde(default)] anchor:Option<f64>}, ExtensionClose, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, AdSkipCheck { request:u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
+enum Command { Presented, Spotify{action:String}, YoutubeLite, ModRefresh, ModImport, ModDelete{id:String}, ModActivate{id:String}, ModDeactivate, ModRemove{id:String}, ModOptions{wallpaper:bool,sound:bool,live:bool}, AccentColour{colour:String}, FrameAppearance{theme:String,animations:bool,#[serde(default)] colour:Option<String>,#[serde(default)] radius:Option<u8>}, MathAi{request:u64,text:String,model:String,image:bool,#[serde(default)] capture:bool}, MathFill{request:u64,page_key:String,answer:String}, MathScan{request:u64}, DownloadAction{id:String,action:String}, SidebarBuiltin{id:String}, ReaderSelection, SidebarToggle, SidebarAdd {title:String,url:String}, SidebarRemove{id:String}, SidebarOpen{url:String}, Reader, MuteTab{id:u64}, ChooseWallpaper, ClearWallpaper, ChooseDialIcon{id:String}, ClearDialIcon{id:String}, MakeDefaultBrowser, OpenDefaultApps, RefreshDefaultBrowser, VaultFill { tab:u64, id:String, origin:String, field:String }, OpenChatgpt, DialSave { id: Option<String>, title:String, url:String, colour:String }, DialRemove { id:String }, DialMove { id:String, target:String }, DialReset, SetupOpen, SetupSkip, SetupFinish { accent:String, appearance:String, search:String, ads:bool, trackers:bool, memory_mb:u32, youtube_saver:bool, youtube_pause_background:bool, cursor_glow:bool, auto_updates:bool, password_autosave:bool, general_autofill:bool, vault_suggestions:bool }, DetectProfiles, ImportDetected { id:String, bookmarks:bool, history:bool }, ImportProfile { browser: String, bookmarks: bool, history: bool }, ImportPasswords, ImportTabs, HistoryPage { page: usize, query: String }, UpdateCheck, UpdateDownload, UpdatePreference { enabled: bool }, UpdateInstall, CursorGlow { enabled: bool, size: u16 }, ExtensionDownload {text:String}, ExtensionCrx, PasswordSave {site:String,username:String,password:String}, PasswordCopy {id:String}, PasswordRemove {id:String}, PasswordOptions {autosave:bool,autofill:bool,vault_suggestions:bool}, ResetSettings, ExtensionRefresh, ExtensionChoose, ExtensionCancel, ExtensionInstall, ExtensionEnable {id:String,enabled:bool}, ExtensionRemove {id:String}, ExtensionPin{id:String}, ExtensionOpen{id:String,options:bool,#[serde(default)] anchor:Option<f64>}, ExtensionClose, ExtensionManager, EasySetup { easy: Easy, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool, control: control::Control }, Overlay { rects: Vec<[f64;4]> }, Duplicate { id:u64 }, MoveTab { id:u64, target:u64 }, GroupCreate{id:u64,name:String,colour:String}, GroupAssign{id:u64,group:Option<String>}, GroupEdit{group:String,name:String,colour:String}, GroupToggle{group:String}, GroupUngroup{group:String}, GroupNewTab{group:String}, DetachTab { id:u64, drag:bool }, Downloads, DownloadsFolder, MainMenu { open: bool }, Zoom { step: i8 }, Find { query: String, backwards: bool, request: u64 }, AdSkipCheck { request:u64 }, Print, Fullscreen, Exit, WindowMinimize, WindowMaximize, WindowClose, WindowDrag, WindowResize{edge:String}, Control { control: control::Control, reduce_motion: bool }, Ready, New, Select { id: u64 }, Close { id: u64 }, CloseNewTabs { #[serde(default)] keep_active:bool }, Navigate { text: String }, Back, Forward, Reload, Home, Reopen, Bookmark, RemoveBookmark { url: String }, RemoveHistory { index: usize, key: String }, ClearHistory, Panel { name: String }, Sleep, Pin { id: u64 }, Settings { search: String, restore: bool, accent: String, sidebar: bool, online_suggestions: bool, reduce_motion: bool }, Suggest { id: u64, query: String }, Omnibox { open: bool }, Open { url: String }, CloseOthers { id: u64 } }
 #[derive(Debug)]
 enum Event {
+    SpotifyExternal(u64,String), SpotifyChanged(u64),
     #[cfg(windows)] PollSkip,
     #[cfg(windows)] VerifySkip(youtube_skip::Target),
     #[cfg(windows)] PressSkip(youtube_skip::Target,Instant,f64,f64),
@@ -260,6 +262,7 @@ struct App {
     // Drop Store operations before the native window they are associated with.
     store_update: store_updates::StoreUpdater,
     // Webviews must be dropped before their contexts and parent window.
+    spotify: Option<spotify::Panel>,
     tabs: Vec<Tab>, detached: std::collections::HashMap<u64,DetachedWindow>, chrome: Option<WebView>, extension_host: Option<WebView>, extension_popup:Option<ExtensionPopup>, context: WebContext, chrome_context: WebContext, window: Option<Window>,
     proxy: EventLoopProxy<Event>, dir: PathBuf, disk: Disk, active: u64, next: u64, ready: bool, presented: bool, session_save_pending: bool, wallpaper_focus_sent: std::cell::Cell<Option<bool>>,
     mods_refreshing:bool, mods_last:Option<Instant>, mod_download:Option<String>, mods_status:String,
@@ -386,7 +389,7 @@ impl App {
         disk.settings.cursor_glow_size=disk.settings.cursor_glow_size.clamp(40,240);
         let filter=control::Filter::default();filter.configure(&disk.settings.control);filter.refresh(dir.clone());
         let suggest_tx = suggestion_worker(proxy.clone());
-        let mut app = Self { store_update:store_updates::StoreUpdater::default(),mods_refreshing:false,mods_last:None,mod_download:None,mods_status:String::new(),source_profiles:Vec::new(),profiles_busy:false,profiles_refresh_notice:false,history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extension_popup:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false,extension_activity:"", context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, presented:false, session_save_pending:false, wallpaper_focus_sent: std::cell::Cell::new(None), panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, fullscreen_restore:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
+        let mut app = Self { spotify:None,store_update:store_updates::StoreUpdater::default(),mods_refreshing:false,mods_last:None,mod_download:None,mods_status:String::new(),source_profiles:Vec::new(),profiles_busy:false,profiles_refresh_notice:false,history_page:0,history_query:String::new(),update_staged:None,update_release:None,update_status:String::new(),update_busy:false,update_last:None, tabs: vec![], detached:std::collections::HashMap::new(), chrome: None, extension_host:None, extension_popup:None, extensions:vec![],extension_pending:None,extension_status:String::new(),extension_busy:false,extension_activity:"", context: WebContext::new(Some(dir.join("profile"))), chrome_context: WebContext::new(Some(dir.join("interface"))), window: None, proxy, dir, disk, active: 0, next: 1, ready: false, presented:false, session_save_pending:false, wallpaper_focus_sent: std::cell::Cell::new(None), panel: String::new(), closed: VecDeque::new(), notice: String::new(), reader_text:String::new(), zoom_dirty:false, site_fullscreen:None, fullscreen_restore:None, main_hidden:false, main_menu: false, omnibox: false, overlay: vec![], suggest_tx, filter, usage: control::Usage::default(), filter_errors: 0 };
         let restore = if app.disk.settings.restore { app.disk.tabs.clone() } else { vec![] };
         for tab in restore.into_iter().take(TAB_LIMIT) { if internal(&tab.url) || allowed(&tab.url) { app.insert(tab); } }
         if app.tabs.is_empty() { app.insert(SavedTab::home()); }
@@ -450,7 +453,9 @@ impl App {
         let w=self.window.as_ref().unwrap();let scale=w.scale_factor();
         let full=self.site_fullscreen.is_some();
         let size=Self::viewport_size(w,reported,full||w.fullscreen().is_some());
-        let x = if page && !full && self.disk.settings.sidebar { (self.frame_side() * scale).round() as u32 } else { 0 };
+        let x = if page && self.spotify_visible() {
+            spotify::right(size.width, scale, self.frame_side())
+        } else if page && !full && self.disk.settings.sidebar { (self.frame_side() * scale).round() as u32 } else { 0 };
         let y = if page && !full { (self.frame_top() * scale).round() as u32 } else { 0 };
         Rect { position: PhysicalPosition::new(x as i32, y as i32).into(), size: PhysicalSize::new(size.width.saturating_sub(x).max(1), size.height.saturating_sub(y).max(1)).into() }
     }
@@ -458,6 +463,7 @@ impl App {
     // region consists of toolbar, sidebar, and the actual visible popup rectangles.
     fn layer(&self) {
         let (Some(c),Some(w))=(&self.chrome,&self.window) else{return};
+        if self.site_fullscreen.is_some(){if let Some(d)=&self.spotify{d.show(false);}}
         let _=c.set_visible(self.site_fullscreen.is_none());
         if self.site_fullscreen.is_some(){return;}
         let page=if self.panel.is_empty(){self.tabs[self.current()].view.as_ref()}else{None};
@@ -467,6 +473,7 @@ impl App {
         if self.disk.settings.sidebar {boxes.push(layer::BoxPx{left:0,top:0,right:side.min(width),bottom:height});}
         if frame_resizable(w){let edge=(FRAME_GRIP*scale).ceil() as i32;boxes.extend([layer::BoxPx{left:0,top:0,right:edge.min(width),bottom:height},layer::BoxPx{left:(width-edge).max(0),top:0,right:width,bottom:height},layer::BoxPx{left:0,top:(height-edge).max(0),right:width,bottom:height}]);}
         boxes.extend(self.overlay.iter().take(6).filter_map(|r|layer::physical(*r,scale,width,height)));
+        let page=self.spotify_layer(&mut boxes,page,width,height,scale);
         if !layer::apply(c,page,&boxes){startup_log(&self.dir,"Native overlay layering failed (page remains usable)");}
         if let Some(p)=&self.extension_popup{layer::resize_bounds(&p.view,self.extension_bounds(p.anchor,p.size));layer::raise(&p.view);}
     }
@@ -513,6 +520,12 @@ impl App {
         if reported.width==0||reported.height==0{return;}
         if let Some(c)=&self.chrome{layer::resize_bounds(c,self.rect_at(false,reported));}
         let r=self.rect_at(true,reported);
+        if self.spotify_visible() {
+            if let (Some(d),Some(w))=(&self.spotify,&self.window) {
+                let size=Self::viewport_size(w,reported,w.fullscreen().is_some());
+                layer::resize_bounds(&d.view,self.spotify_bounds(size.width,size.height,w.scale_factor()));
+            }
+        }
         for t in &self.tabs{
             if !self.detached.contains_key(&t.id){
                 if let Some(v)=&t.view{
@@ -629,6 +642,7 @@ impl App {
         if self.main_hidden&&self.detached.is_empty(){self.normal_exit(el);}
     }
     fn close_main(&mut self,el:&ActiveEventLoop){
+        self.spotify=None;
         self.leave_site_fullscreen();
         if self.detached.is_empty(){self.normal_exit(el);}
         else{self.save();self.main_hidden=true;if let Some(w)=&self.window{w.set_visible(false);}}
@@ -713,6 +727,11 @@ impl App {
         if let (Some(target),serde_json::Value::Object(extra))=(data.as_object_mut(),more){
             target.extend(extra);
             target.insert("update".to_string(),update);
+            let spotify=self.spotify.as_ref().map(|d|serde_json::json!({
+                "open":self.spotify_visible(),
+                "host":d.view.url().ok().as_deref().and_then(spotify::host).unwrap_or("open.spotify.com")
+            }));
+            target.insert("spotify".into(),serde_json::json!(spotify));
             let mode = self.tabs.get(self.current()).filter(|t| self.panel.is_empty() && !t.loading && t.view.is_some())
                 .map(|t| youtube::mode(&t.data.url)).unwrap_or("");
             target.insert("youtube_mode".into(), serde_json::Value::from(mode));
@@ -740,7 +759,7 @@ impl App {
                 }
             }
         }
-        if save{self.save();}
+        if save{self.schedule_session_save();}
         if changed{self.sync();}
     }
     fn ensure(&mut self, i: usize) {
@@ -1227,7 +1246,13 @@ impl App {
             let _=proxy.send_event(Event::ExtensionPopupMeasured(token,size));
         }).is_ok();
     }
-    fn configure_passwords(&mut self){for t in &self.tabs{if let Some(v)=&t.view{if let Err(e)=passwords::configure(v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){self.notice=format!("Autofill unavailable: {e}");}}}}
+    fn configure_passwords(&mut self){
+        if let Some(d)=&self.spotify {
+            if let Err(e)=passwords::configure(&d.view,self.disk.settings.password_autosave,self.disk.settings.general_autofill){
+                self.notice=format!("Spotify autofill unavailable: {e}");
+            }
+        }
+        for t in &self.tabs{if let Some(v)=&t.view{if let Err(e)=passwords::configure(v,self.disk.settings.password_autosave,self.disk.settings.general_autofill){self.notice=format!("Autofill unavailable: {e}");}}}}
     fn check_updates(&mut self) {
         if self.update_busy {return;} self.update_last=Some(Instant::now());
         if updates::store_managed(){
@@ -1374,7 +1399,12 @@ impl App {
                 }
                 self.save();self.sync();return;
             },
-            Command::SidebarRemove{id}=>{let key=format!("link:{id}");self.disk.sidebar_hidden.retain(|v|v!=&key);if let Some(v)=&mut self.disk.sidebar_links{v.retain(|d|d.id!=*id);}self.save();self.sync();return;},
+            Command::SidebarRemove{id}=>{
+                if self.disk.sidebar_links.as_ref().is_some_and(|links|links.iter().any(|d|d.id==*id&&d.url==spotify::HOME)) {
+                    self.spotify=None;
+                    self.resize();
+                }
+                let key=format!("link:{id}");self.disk.sidebar_hidden.retain(|v|v!=&key);if let Some(v)=&mut self.disk.sidebar_links{v.retain(|d|d.id!=*id);}self.save();self.sync();return;},
             Command::SidebarToggle=>{self.disk.settings.sidebar=!self.disk.settings.sidebar;self.resize();self.save();self.sync();return;},
             Command::Zoom { step } => { let i=self.current(); if self.panel.is_empty() { let t=&mut self.tabs[i]; if let Some(v)=&t.view { let z=if *step==0 {100} else {(i32::from(t.zoom)+i32::from(*step).signum()*10).clamp(25,500) as u16}; if v.zoom(f64::from(z)/100.).is_ok() {t.zoom=z;if let Some(o)=web_origin(&t.data.url){self.disk.zoom_sites.insert(o,z);self.zoom_dirty=true;}if let Some(c)=&self.chrome{let _=c.evaluate_script(&format!("window.velocityZoom && window.velocityZoom({},{});",t.id,z));}} } } return; }
             Command::MathAi{request,text,model,image,capture}=>{
@@ -1559,18 +1589,24 @@ impl App {
             Command::ModRemove{id}=>{if self.panel=="mods"&&self.mod_download.as_deref()!=Some(&id){self.disk.settings.remove_mod(&id);if self.disk.settings.mods.catalogue.iter().any(|m|m.id==id&&m.remote.is_some()){let _=fs::remove_file(self.dir.join("velmods").join(&id).join("video.mp4"));}}},
             Command::ModOptions{wallpaper,sound,live}=>{if self.panel=="mods"{self.disk.settings.mods.wallpaper=wallpaper;self.disk.settings.mods.sound=sound;self.disk.settings.mods.live=live;}},
             Command::AccentColour{..}|Command::FrameAppearance{..}=>{},
-            Command::ResetSettings=>{let catalogue=std::mem::take(&mut self.disk.settings.mods.catalogue);self.disk.settings=Settings::default();self.disk.settings.mods.catalogue=catalogue;self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
+            Command::ResetSettings=>{self.spotify=None;let catalogue=std::mem::take(&mut self.disk.settings.mods.catalogue);self.disk.settings=Settings::default();self.disk.settings.mods.catalogue=catalogue;self.filter.configure(&self.disk.settings.control);self.set_motion(self.disk.settings.reduce_motion);self.configure_passwords();self.resize();self.notice="Settings reset. Bookmarks, history, passwords and extensions kept.".into();},
             Command::YoutubeLite=>{self.switch_youtube();return;},
             Command::Control{mut control,reduce_motion}=>{control.normalize();self.disk.settings.control=control;self.filter.configure(&self.disk.settings.control);self.set_motion(reduce_motion);self.apply_policy();},
             Command::MathFill{..}|Command::MathAi{..}|Command::MathScan{..}|Command::ReaderSelection|Command::DownloadAction{..}|Command::SidebarToggle=>{},
             Command::SidebarBuiltin{..}|Command::SidebarAdd{..}|Command::SidebarRemove{..}=>{},
-            Command::SidebarOpen{url}=>{if allowed(&url){self.new_tab(url);}},
+            Command::Spotify{action}=>{self.spotify_action(&action);return;},
+            Command::SidebarOpen{url}=>{
+                if url==spotify::HOME {self.spotify_action("toggle");return;}
+                if allowed(&url){self.new_tab(url);}
+            },
             Command::MuteTab{id}=>{if let Some(i)=self.index(id){let t=&mut self.tabs[i];let on=!t.muted;if let Some(v)=&t.view{if control::mute(v,on).is_ok(){t.muted=on;if on{t.audio=false;t.last_audio=None;t.last_active=Instant::now();let _=v.evaluate_script("document.querySelectorAll(\'audio,video\').forEach(m=>m.pause())");}else{control::resume(v);t.sleeping=false;}}}else{t.muted=on;}}},
             Command::Reader=>{if let Some(c)=&self.chrome{let _=c.evaluate_script("window.velocityReaderToggle && window.velocityReaderToggle();");}},
-            Command::Ready|Command::Presented=>{}, Command::New=>{self.new_tab(HOME.into());self.schedule_session_save();return;}, Command::Select{id}=>{self.select(id);self.schedule_session_save();return;}, Command::Close{id}=>self.close(id), Command::CloseNewTabs{keep_active}=>self.close_new_tabs(keep_active),
-            Command::Navigate{text}=>self.navigate(&text), Command::Open{url}=>if allowed(&url){self.navigate(&url)}, Command::Home=>self.navigate(HOME),
-            Command::Back=>{let i=self.current();if let Some(v)=&self.tabs[i].view{if v.can_go_back().unwrap_or(self.tabs[i].back){let _=v.go_back();}}}, Command::Forward=>{let i=self.current();if let Some(v)=&self.tabs[i].view{if v.can_go_forward().unwrap_or(self.tabs[i].forward){let _=v.go_forward();}}},
-            Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}},
+            Command::Ready|Command::Presented=>{}, Command::New=>{self.new_tab(HOME.into());self.schedule_session_save();return;}, Command::Select{id}=>{self.select(id);self.schedule_session_save();return;}, Command::Close{id}=>{self.close(id);self.schedule_session_save();return;}, Command::CloseNewTabs{keep_active}=>self.close_new_tabs(keep_active),
+            Command::Navigate{text}=>{self.navigate(&text);self.schedule_session_save();return;},
+            Command::Open{url}=>{if allowed(&url){self.navigate(&url);self.schedule_session_save();}return;},
+            Command::Home=>{self.navigate(HOME);self.schedule_session_save();return;},
+            Command::Back=>{let i=self.current();if let Some(v)=&self.tabs[i].view{if v.can_go_back().unwrap_or(self.tabs[i].back){let _=v.go_back();}}return;}, Command::Forward=>{let i=self.current();if let Some(v)=&self.tabs[i].view{if v.can_go_forward().unwrap_or(self.tabs[i].forward){let _=v.go_forward();}}return;},
+            Command::Reload=>{let i=self.current(); if let Some(v)=&self.tabs[i].view{let _=v.reload();}else{self.show(false);}return;},
             Command::Reopen=>{if let Some(d)=self.closed.pop_front(){if self.tabs.len()<TAB_LIMIT{let id=self.insert(d);self.normalize_groups();self.select(id);}}},
             Command::Bookmark=>{let d=self.tabs[self.current()].data.clone();if allowed(&d.url){if let Some(i)=self.disk.bookmarks.iter().position(|b|b.url==d.url){self.disk.bookmarks.remove(i);self.notice="Bookmark removed".into();}else{self.disk.bookmarks.insert(0,Entry{url:d.url,title:d.title});self.notice="Bookmark saved".into();}}},
             Command::RemoveHistory{index,key}=>{
@@ -1877,6 +1913,15 @@ impl ApplicationHandler<Event> for App {
         Event::ShellLoaded=>{self.wallpaper_focus_sent.set(None);startup_log(&self.dir,"Interface navigation completed");if let Some(c)=&self.chrome { let _=c.evaluate_script("window.velocityHandshake && window.velocityHandshake();"); }},
         Event::ShellTimeout=>{if !self.presented {startup_log(&self.dir,"Interface did not finish initial rendering within 8 seconds");if let Some(w)=&self.window {w.set_decorations(true);w.set_title("Velocity - interface not ready (see startup.log)");w.set_visible(true);}}},
         Event::ShellError(msg)=>{startup_log(&self.dir,&format!("Interface JavaScript error: {msg}"));if !self.presented{if let Some(w)=&self.window{w.set_decorations(true);w.set_visible(true);}}},
+        Event::SpotifyChanged(id)=>{
+            if self.spotify.as_ref().is_some_and(|d|d.id==id){self.sync();}
+        }
+        Event::SpotifyExternal(id,url)=>{
+            if self.spotify.as_ref().is_some_and(|d|d.id==id&&d.expanded) && self.spotify_visible()
+                && url.starts_with("https://") && allowed(&url) {
+                self.new_tab(url); self.schedule_session_save();
+            }
+        }
         Event::Popup(id,generation,u)=>{if self.index(id).is_some_and(|i|self.tabs[i].generation==generation && self.tabs[i].view.is_some()){if self.main_hidden{self.main_hidden=false;if let Some(w)=&self.window{w.set_visible(true);}}self.new_tab(u);self.save();self.sync();}},
         Event::Title(id,generation,title)=>{if let Some(i)=self.index(id){if self.tabs[i].view.is_some()&&self.tabs[i].generation==generation&&!title.trim().is_empty(){self.tabs[i].data.title=title.chars().take(300).collect();let d=&self.tabs[i].data;if let Some(h)=self.disk.history.iter_mut().find(|h|h.url==d.url){h.title=d.title.clone();}self.save();self.sync();}}},
         Event::Loaded(id,generation,done,url)=>{if url=="about:blank" {if done{if let Some(i)=self.index(id){if self.tabs[i].generation==generation&&!self.tabs[i].loading&&self.tabs[i].view.as_ref().and_then(|v|v.url().ok()).as_deref()==Some("about:blank"){if id==self.active{self.navigate(HOME);}else if self.tabs[i].downloads.get()==0{let pin=self.tabs[i].data.pinned;let group=self.tabs[i].data.group.clone();self.tabs[i]=Tab::new(id,SavedTab::home());self.tabs[i].data.pinned=pin;self.tabs[i].data.group=group;self.save();self.sync();}}}}return;}if let Some(i)=self.index(id){if self.tabs[i].view.is_none()||self.tabs[i].generation!=generation{return;}if let Some(v)=self.tabs[i].view.as_ref().filter(|_|allowed(&url)) {let _=v.evaluate_script(&media_controls(&self.disk.settings,&url));
@@ -1885,7 +1930,7 @@ impl ApplicationHandler<Event> for App {
                         let _=v.evaluate_script(&script);
                     }
                 }
-            }if !done{self.tabs[i].navigation_epoch=self.tabs[i].navigation_epoch.wrapping_add(1);self.tabs[i].last_probe=None;}self.tabs[i].loading=!done;if allowed(&url){if web_origin(&self.tabs[i].data.url)!=web_origin(&url){self.tabs[i].zoom=web_origin(&url).and_then(|o|self.disk.zoom_sites.get(&o).copied()).unwrap_or(100);}if self.tabs[i].favicon_origin!=web_origin(&url){self.tabs[i].favicon=None;self.tabs[i].favicon_origin=None;}self.tabs[i].data.url=url.clone();}if done{if let Some(v)=&self.tabs[i].view{let _=v.set_background_color((255,255,255,255));let _=v.zoom(f64::from(self.tabs[i].zoom)/100.);let _=control::request_favicon(v,self.proxy.clone(),id,generation);}if let Some((back,forward))=self.tabs[i].view.as_ref().map(|v|(v.can_go_back().unwrap_or(false),v.can_go_forward().unwrap_or(false))){self.tabs[i].back=back;self.tabs[i].forward=forward;}if allowed(&url){let title=self.tabs[i].data.title.clone();self.disk.history.retain(|h|h.url!=url);self.disk.history.insert(0,Entry{url,title});}}self.save();self.sync();}},
+            }if !done{self.tabs[i].navigation_epoch=self.tabs[i].navigation_epoch.wrapping_add(1);self.tabs[i].last_probe=None;}self.tabs[i].loading=!done;if allowed(&url){if web_origin(&self.tabs[i].data.url)!=web_origin(&url){self.tabs[i].zoom=web_origin(&url).and_then(|o|self.disk.zoom_sites.get(&o).copied()).unwrap_or(100);}if self.tabs[i].favicon_origin!=web_origin(&url){self.tabs[i].favicon=None;self.tabs[i].favicon_origin=None;}self.tabs[i].data.url=url.clone();}if done{if let Some(v)=&self.tabs[i].view{let _=v.set_background_color((255,255,255,255));let _=v.zoom(f64::from(self.tabs[i].zoom)/100.);let _=control::request_favicon(v,self.proxy.clone(),id,generation);}if let Some((back,forward))=self.tabs[i].view.as_ref().map(|v|(v.can_go_back().unwrap_or(false),v.can_go_forward().unwrap_or(false))){self.tabs[i].back=back;self.tabs[i].forward=forward;}if allowed(&url){let title=self.tabs[i].data.title.clone();self.disk.history.retain(|h|h.url!=url);self.disk.history.insert(0,Entry{url,title});}}if done{self.schedule_session_save();}self.sync();}},
     }}
 }
 fn main(){

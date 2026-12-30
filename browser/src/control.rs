@@ -7,9 +7,22 @@ use crate::Event;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Control { pub ultra:bool, pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub youtube_skip: bool, pub netflix_intro_skip: bool, pub youtube_allow_ads: bool, pub twitch_ads:bool, pub twitch_accel:bool, pub trackers: bool, pub background: bool, pub gaming: bool }
-impl Default for Control { fn default() -> Self { Self { ultra:false, youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, youtube_skip:true, netflix_intro_skip:true, youtube_allow_ads:true, twitch_ads:true,twitch_accel:true, trackers: true, background: true, gaming: true } } }
+pub struct Control {
+    pub block_notifications: bool, pub block_location: bool,
+    pub block_camera: bool, pub block_microphone: bool,
+    pub ultra:bool, pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub youtube_skip: bool, pub netflix_intro_skip: bool, pub youtube_allow_ads: bool, pub twitch_ads:bool, pub twitch_accel:bool, pub trackers: bool, pub background: bool, pub gaming: bool }
+impl Default for Control { fn default() -> Self { Self { block_notifications:false, block_location:false,
+    block_camera:false, block_microphone:false, ultra:false, youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, youtube_skip:true, netflix_intro_skip:true, youtube_allow_ads:true, twitch_ads:true,twitch_accel:true, trackers: true, background: true, gaming: true } } }
+const NOTIFICATIONS:u8=1;
+const LOCATION:u8=2;
+const CAMERA:u8=4;
+const MICROPHONE:u8=8;
+
 impl Control {
+    fn permission_mask(&self) -> u8 {
+        (self.block_notifications as u8)*NOTIFICATIONS | (self.block_location as u8)*LOCATION |
+        (self.block_camera as u8)*CAMERA | (self.block_microphone as u8)*MICROPHONE
+    }
     pub fn normalize(&mut self) { self.youtube_pause_background=false; self.youtube_allow_ads=true; self.memory_mb = match self.memory_mb {0|512|1024|2048|4096=>self.memory_mb,_=>512}; self.sleep_minutes = match self.sleep_minutes {0|1|5|15|30=>self.sleep_minutes,_=>5}; }
     // Dedicated YouTube policy: independent of general sleep delay; keep music and calls exempt.
     pub fn youtube_due(&self, idle: Duration, pressure: bool) -> bool {
@@ -37,8 +50,8 @@ fn discard_probe_cooldown() {
     assert!(discard_retry_due(Some(Duration::from_secs(15))));
 }
 #[derive(Clone, Default)]
-pub struct Filter { pub flags: Arc<AtomicU8>, pub ads: Arc<AtomicU64>, pub trackers: Arc<AtomicU64>, lists: Arc<std::sync::Mutex<DomainRules>> }
-impl Filter { pub fn configure(&self, c: &Control) { self.flags.store(c.flags(),Ordering::Relaxed); } pub fn counts(&self)->(u64,u64){(self.ads.load(Ordering::Relaxed),self.trackers.load(Ordering::Relaxed))} }
+pub struct Filter { permissions:Arc<AtomicU8>, pub flags: Arc<AtomicU8>, pub ads: Arc<AtomicU64>, pub trackers: Arc<AtomicU64>, lists: Arc<std::sync::Mutex<DomainRules>> }
+impl Filter { pub fn configure(&self, c: &Control) { self.permissions.store(c.permission_mask(),Ordering::Relaxed);self.flags.store(c.flags(),Ordering::Relaxed); } pub fn counts(&self)->(u64,u64){(self.ads.load(Ordering::Relaxed),self.trackers.load(Ordering::Relaxed))} }
 // Deliberately small, conservative domain list; no first-party video or login domains.
 const ADS: &[&str] = &["doubleclick.net","googlesyndication.com","googleadservices.com","adnxs.com","adform.net","adsrvr.org","pubmatic.com","rubiconproject.com","openx.net","criteo.com","criteo.net","taboola.com","outbrain.com","smartadserver.com","adroll.com","yieldmo.com","bidswitch.net","casalemedia.com"];
 const TRACKERS: &[&str] = &["google-analytics.com","analytics.google.com","googletagmanager.com","scorecardresearch.com","quantserve.com","hotjar.com","hotjar.io","clarity.ms","mouseflow.com","fullstory.com","segment.io","segment.com","mixpanel.com","amplitude.com","demdex.net","bluekai.com","mathtag.com"];
@@ -145,6 +158,7 @@ mod native {
     use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
     pub fn install(v:&WebView, filter:Filter, lite:crate::youtube::PlayerRequest)->windows::core::Result<()> { unsafe {
         let web=v.webview(); let env=v.environment();
+        let permissions=filter.permissions.clone();
         // Modern WebView2 observes requests initiated by service workers, shared
         // workers and cross-origin frames too. Older engines retain document filtering.
         let modern=web.cast::<ICoreWebView2_22>().and_then(|w|w.AddWebResourceRequestedFilterWithRequestSourceKinds(
@@ -169,7 +183,31 @@ mod native {
             if request_flags(configured,&page)==0{return Ok(())}
             let response=env.CreateWebResourceResponse(None::<&IStream>,403,w!("Blocked by Velocity"),w!("Cache-Control: no-store\r\nContent-Type: text/plain\r\n"))?;
             args.SetResponse(&response)?; if kind==1{filter.ads.fetch_add(1,Ordering::Relaxed);}else{filter.trackers.fetch_add(1,Ordering::Relaxed);} Ok(())
-        }));let mut token=0i64;web.add_WebResourceRequested(&handler,&mut token)?;Ok(())
+        }));let mut token=0i64;web.add_WebResourceRequested(&handler,&mut token)?;
+        // Apply a live, per-request deny only. Never silently grant access or
+        // persist denials in the profile after the user turns a switch off.
+        let deny=webview2_com::PermissionRequestedEventHandler::create(Box::new(move |_,args| {
+            let Some(args)=args else{return Ok(())};
+            let mask=permissions.load(Ordering::Relaxed);
+            if mask==0{return Ok(());}
+            let mut kind=Default::default();
+            args.PermissionKind(&mut kind)?;
+            let bit=match kind {
+                COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS=>NOTIFICATIONS,
+                COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION=>LOCATION,
+                COREWEBVIEW2_PERMISSION_KIND_CAMERA=>CAMERA,
+                COREWEBVIEW2_PERMISSION_KIND_MICROPHONE=>MICROPHONE,
+                _=>return Ok(()),
+            };
+            if mask & bit != 0 {
+                args.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?.SetSavesInProfile(false)?;
+                args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+            }
+            Ok(())
+        }));
+        let mut token=0i64;
+        web.add_PermissionRequested(&deny,&mut token)?;
+        Ok(())
     }}
     pub fn mute(v:&WebView,on:bool)->windows::core::Result<()> {unsafe{v.webview().cast::<ICoreWebView2_8>()?.SetIsMuted(on)}}
     pub fn watch_zoom(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{let core=v.webview();core.Settings()?.SetIsZoomControlEnabled(true)?;let handler=ZoomFactorChangedEventHandler::create(Box::new(move |sender,_|{if let Some(controller)=sender{let mut z=0.;controller.ZoomFactor(&mut z)?;if z.is_finite(){let _=proxy.send_event(Event::ZoomChanged(id,generation,(z*100.).round().clamp(25.,500.) as u16));}}Ok(())}));let mut token=0i64;v.controller().add_ZoomFactorChanged(&handler,&mut token)?;Ok(())}}
@@ -766,5 +804,27 @@ mod filter_cache_tests {
             }
         }
         assert_eq!(rules.recent.len(), HOST_SLOTS);
+    }
+}
+
+#[cfg(test)]
+mod privacy_controls {
+    use super::*;
+    #[test]
+    fn existing_profiles_keep_site_choices_and_updates_reach_open_views() {
+        let mut c:Control=serde_json::from_str(r#"{"ads":false}"#).unwrap();
+        let base=c.flags();
+        let shared=Filter::default();
+        let view=shared.clone();
+        assert_eq!(c.permission_mask(),0);
+        c.block_camera=true;c.block_location=true;
+        shared.configure(&c);
+        assert_eq!(view.permissions.load(Ordering::Relaxed),CAMERA|LOCATION);
+        assert_eq!(c.flags(),base);
+        c.block_notifications=true;c.block_microphone=true;
+        let restored:Control=serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(restored.permission_mask(),15);
+        shared.configure(&Control::default());
+        assert_eq!(view.permissions.load(Ordering::Relaxed),0);
     }
 }

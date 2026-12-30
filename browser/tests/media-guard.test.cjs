@@ -422,3 +422,30 @@ if(process.platform==='win32'||process.env.CHROME_BIN)require('./media-dom.test.
  p=setup();p.listeners.pagehide();p.show();assert.deepEqual(p.calls,[]);assert(p.closed());
  console.log('Lite recovery at 15s, delayed errors, iframe isolation and cleanup passed.');
 }
+
+{
+ const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
+ const source=(from,until)=>html.slice(html.indexOf(from),html.indexOf(until,html.indexOf(from)+1));
+ const clean=vm.runInNewContext(source('function cleanShareLink(','function addCleanLink(')+';cleanShareLink',{URL});
+ const sample='https://example.org/watch?v=a%2Fb&t=15s&tag=x+y&tag=y%20z';
+ assert.equal(clean(sample+'&utm_medium=social&FBCLID=click&%75tm_source=x#time'),sample+'#time');
+ assert.equal(clean('https://example.org/?utm_medium=social#hello'),'https://example.org/#hello');
+ assert.equal(clean(sample+'&token=t&utm_source=x'),sample+'&token=t&utm_source=x');
+ assert.equal(clean(sample+'#?gclid=123'),sample+'#?gclid=123');
+ for(const raw of ['file:///a','velocity://settings','javascript:void(0)','https://u:p@example.org/'])assert.equal(clean(raw),null);
+ const tabs=[{id:1,title:'one'},{id:2,title:'two'}],seen=[];
+ let previous={classList:{remove:()=>seen.push('off')}},next={classList:{add:()=>seen.push('on')},scrollIntoView:()=>seen.push('scroll')};
+ const list={querySelector:s=>s==='.tab.active'?previous:s==='[data-tab-id="2"]'?next:null};
+ const ctx={lastActive:1,S:{settings:{ui_animations:false}},$:()=>list,clearGlassTabHover(){}};
+ const changed=vm.runInNewContext(source('let stripSnapshot=[];','function trimParkedVideo(')+';tabStripChanged',ctx);
+ assert.equal(changed(1,tabs),true);
+ assert.equal(changed(1,tabs),false);
+ assert.equal(changed(2,tabs),false);
+ assert.deepEqual(seen,['off','on','scroll']);
+ ctx.lastActive=2;tabs[0].title='New title';assert.equal(changed(2,tabs),true);
+ tabs[0].group={id:'a',collapsed:true};assert.equal(changed(2,tabs),true);assert.equal(changed(1,tabs),true);
+ for(const key of ['block_camera','block_microphone','block_notifications','block_location']){
+   assert(html.includes("st.control,'"+key+"'"));
+ }
+ console.log('Clean link preservation, tab reuse and privacy settings passed.');
+}
