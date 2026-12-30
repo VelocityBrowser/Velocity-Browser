@@ -190,21 +190,23 @@ try{
   for(const compact of [false,true]){
    document.documentElement.dataset.compact=compact?'yes':'no';
    side();drawStart();
-   const rail=compact?42:48,top=compact?42:48;
+   const rail=compact?54:64,top=compact?88:98;
    const area=surface.getBoundingClientRect();
-   check(area.left===rail&&area.top===top,'minimal geometry '+area.left+' '+area.top);
-   check(!d('sidebar').contains(d('tabs'))&&d('flow-counter').textContent==='1','slim dock');
-   d('flow-counter').click();
+   check(area.left===rail&&area.top===top,'permanent geometry '+area.left+' '+area.top);
+   check(!d('sidebar').contains(d('tabs'))&&!d('flow-counter'),'no tab button');
    const row=d('flow-strip').getBoundingClientRect();
-   check(row.top===top&&row.height===50&&surface.getBoundingClientRect().top===top,'floating geometry');
-   check(sent.some(m=>m.cmd==='flow_tabs'&&m.open),'native region request');
+   check(row.bottom===top,'reserved row');
    const tile=d('tabs').querySelector('.tab').getBoundingClientRect();
-   check(document.elementFromPoint(tile.left+15,tile.top+12)?.closest('.tab'),'float hit test');
-   showFlow(false);
-   check(!d('flow-strip').getBoundingClientRect().height,'hidden strip');
-   S.settings.easy.flow_pinned=true;flowLayout();
-   check(surface.getBoundingClientRect().top===top+50,'pinned height');
-   S.settings.easy.flow_pinned=false;S.settings.easy.dock_hidden=true;flowLayout();
+   const add=d('new').getBoundingClientRect();
+   check(Math.abs((tile.left+add.right)/2-innerWidth/2)<6,'centred tabs '+tile.left+' '+add.right);
+   check(document.elementFromPoint(tile.left+15,tile.top+12)?.closest('.tab'),'tab hit test');
+   const apps=d('sidebar').querySelectorAll('.sidebtn[draggable=true]');
+   check(apps.length>=2&&apps[0].getBoundingClientRect().height>=40,'large draggable dock');
+   const dataTransfer=new DataTransfer();
+   apps[0].dispatchEvent(new DragEvent('dragstart',{dataTransfer}));
+   apps[1].dispatchEvent(new DragEvent('drop',{dataTransfer,clientY:apps[1].getBoundingClientRect().bottom-1}));
+   check(sent.at(-1).cmd==='sidebar_move'&&sent.at(-1).after,'reorder dock');
+   S.settings.easy.dock_hidden=true;flowLayout();
    check(surface.getBoundingClientRect().left===0,'collapsed rail');
    S.settings.easy.dock_hidden=false;flowLayout();
    check(find('.q-card time')&&!find('.hero')&&!find('.beancat-launch'),'clear start page');
@@ -215,6 +217,11 @@ try{
   }
   S.settings.easy.minimal_view={q_tasks:true,q_notes:true};
   drawStart();
+  S.settings.easy.layout={q_clock:[400,200,100],q_notes:[400,200,100]};
+  drawStart();
+  arrangePieces(find('.home-scene'),S.settings.easy.layout,find('[data-part=q_notes]'));
+  const clockRect=find('[data-part=q_clock]').getBoundingClientRect(),noteRect=find('[data-part=q_notes]').getBoundingClientRect();
+  check(clockRect.right+11<=noteRect.left||noteRect.right+11<=clockRect.left||clockRect.bottom+11<=noteRect.top||noteRect.bottom+11<=clockRect.top,'widget collision');
   const entry=find('.q-card form input');
   entry.value='Check layout';entry.form.requestSubmit();
   check(find('.q-list span').textContent==='Check layout','task create');
@@ -234,7 +241,7 @@ try{
  if(result.error)throw result.error;
  assert.equal(result.status,0,result.stderr.slice(-400));
  assert.equal(result.stdout.match(/<body[^>]*data-paneltest="([^"]+)"/)?.[1],'passed');
- console.log('Velocity frame passed: Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel, floating and pinned tabs, collapsed dock, minimal frame, widgets and classic restore.');
+ console.log('Velocity frame passed: Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel, centred tabs, dock reordering, widget collision and collapsed dock, minimal frame, widgets and classic restore.');
 }
 }finally{
  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});

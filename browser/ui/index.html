@@ -577,8 +577,8 @@ select option,select optgroup{background:var(--panel);color:var(--text)}
 .vd-app{width:40px;height:40px;padding:7px;border-radius:12px;background:#ffffff0b;display:grid;place-items:center;color:white}
 .vd-app :is(img,svg){width:25px;height:25px;object-fit:contain}
 .vd-bar :focus-visible,.vd-start:focus-visible,.vd-app:focus-visible{outline:2px solid #a4f3da}
-:root[data-quiet=yes]{--sidebar:48px;--qtop:48px}
-:root[data-quiet=yes][data-compact=yes]{--sidebar:42px;--qtop:42px}
+:root[data-quiet=yes]{--sidebar:64px;--qtop:48px;--row:50px}
+:root[data-quiet=yes][data-compact=yes]{--sidebar:54px;--qtop:42px;--row:46px}
 :root[data-quiet=yes] body .tabsbar{height:var(--qtop);padding:0 8px;gap:0;align-items:center}
 :root[data-quiet=yes] #window-drag{flex:1}
 :root[data-quiet=yes] .window-controls{margin-top:0}
@@ -628,23 +628,31 @@ select option,select optgroup{background:var(--panel);color:var(--text)}
 :root[data-quiet=yes] body #sidebar .sidebtn:hover{background:#8796ae33}
 :root[data-quiet=yes] #sidebar .q-foot{flex-direction:column}
 :root[data-quiet=yes] #sidebar .q-foot button{display:grid;place-items:center}
-#flow-counter,#flow-strip{display:none}
-:root[data-quiet=yes] #flow-counter{display:grid;place-items:center;min-width:24px;height:22px;margin:0 6px;padding:0 4px;font:600 11px 'Segoe UI',sans-serif;color:inherit;border:1px solid currentColor;border-radius:7px;opacity:.83}
-#flow-counter[aria-expanded=true]{background:#99caff33}
-:root[data-quiet=yes] #flow-strip.open{position:fixed;top:var(--qtop);left:0;right:0;z-index:9;display:flex;align-items:center;gap:6px;height:50px;padding:5px 10px;background:var(--water,#1b2230);color:var(--frame-ink,var(--text));box-shadow:inset 0 -1px #8797af33}
+#flow-strip{display:none}
+:root[data-quiet=yes] #flow-strip{position:fixed;top:var(--qtop);left:0;right:0;z-index:9;display:flex;align-items:center;gap:6px;height:var(--row);padding:5px 10px;background:var(--water,#1b2230);color:var(--frame-ink,var(--text));box-shadow:inset 0 -1px #8797af33}
 :root[data-quiet=yes] .home-scene{isolation:isolate}
-:root[data-quiet=yes] #flow-strip #tabs{display:flex;max-width:none;min-width:0;flex:1;height:100%;align-items:center;align-self:center;gap:3px;overflow:auto hidden;scrollbar-width:none;padding:2px;border-radius:13px;background:#8298b319}
-:root[data-quiet=yes] #flow-strip #tabs .tab{flex:1 1 200px;min-width:98px;max-width:226px;height:36px;align-self:center;border-radius:11px;background:transparent;border:1px solid transparent;box-shadow:none;color:inherit}
+:root[data-quiet=yes] #flow-strip #tabs{display:flex;max-width:none;min-width:0;flex:1;height:100%;align-items:center;align-self:center;justify-content:safe center;gap:5px;overflow:auto hidden;scrollbar-width:none;padding:2px;border-radius:13px;background:#8298b319}
+:root[data-quiet=yes] #flow-strip #tabs .tab{flex:1 1 186px;min-width:104px;max-width:208px;height:calc(var(--row) - 14px);align-self:center;border-radius:11px;background:transparent;border:1px solid transparent;box-shadow:none;color:inherit}
 :root[data-quiet=yes] #flow-strip #tabs .tab.pinned{flex:0 0 42px;min-width:42px;padding:0}
 :root[data-quiet=yes] #flow-strip #tabs .tab:hover{background:#9aaec72b}
 :root[data-quiet=yes] #flow-strip #tabs .tab.active{background:var(--lens,#889db942);border-color:#addbfa80;box-shadow:inset 0 1px #ffffff36,0 0 6px #89ceff28}
 :root[data-quiet=yes] #flow-strip #tabs .tab:not(.active,:hover,:focus-within) .close{opacity:0}
 #flow-strip .tab-cleanup{display:none}
-#flow-pin{width:32px;height:32px;display:grid;place-items:center;color:inherit;border-radius:9px}
-#flow-pin:is(:hover,[aria-pressed=true]){background:#99bad639}
-#flow-pin svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7}
-:root[data-quiet=yes][data-flow-pin=yes] body .body{margin-top:50px;height:calc(100% - var(--qtop) - 50px)}
-</style></head><body><div class="tabsbar"><button class="brand" id="brand" type="button" title="Velocity menu (Alt+F)" aria-label="Velocity menu" aria-expanded="false" aria-controls="mainmenu">V<span class="brand-caret">▾</span></button><div class="tabs" id="tabs"><button class="add" id="new" type="button" title="New tab (Ctrl+T)" aria-label="New tab"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg></button></div><div class="tab-fill" id="window-drag"></div><span class="version" id="window-brand-drag">VELOCITY</span><div class="window-controls" role="group" aria-label="Window controls"><button id="window-min" class="window-control" type="button" title="Minimise" aria-label="Minimise"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button><button id="window-max" class="window-control" type="button" title="Maximise" aria-label="Maximise"><svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10"/></svg></button><button id="window-close" class="window-control window-close" type="button" title="Close window" aria-label="Close window"><svg viewBox="0 0 16 16"><path d="m3 3 10 10M13 3 3 13"/></svg></button></div></div><div class="toolbar"><button class="tool" id="sidebar-toggle" title="Toggle sidebar" aria-label="Toggle sidebar">☰</button><button class="tool" id="back" title="Back"></button><button class="tool" id="forward" title="Forward"></button><button class="tool" id="reload" title="Reload"></button><button class="tool" id="home" title="Start page"></button><form class="address" id="addressform"><span id="security"></span><input id="address" role="combobox" aria-autocomplete="both" aria-controls="omnibox" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder="Search or enter address" aria-label="Address"><span id="load" class="status"></span></form><button id="flow-counter" title="Show tabs" aria-label="Show tabs" aria-expanded="false" aria-controls="flow-strip">1</button><button type="button" id="youtube-lite" class="tool hidden">Lite</button><button class="tool" id="reader-toggle" title="Reading mode">▤</button><button class="tool" id="pin" title="Pin current tab"></button><button class="tool" id="privacy" title="Privacy protection"></button><button class="tool" id="star" title="Toggle bookmark"></button><button class="tool" id="saved" title="Saved bookmarks"></button><button class="tool" id="vault" type="button" title="Saved logins and autofill" aria-label="Saved logins and autofill"></button><button class="tool" id="chatgpt" type="button" title="Open ChatGPT" aria-label="Open ChatGPT"></button><button class="tool" id="performance" title="Performance"></button><button class="tool update-badge hidden" id="update-button" title="Velocity update available" aria-label="Velocity update available">↑</button><button class="tool download-tool hidden" id="download-status" type="button" title="Downloads" aria-label="Downloads" aria-controls="mini-downloads" aria-expanded="false"></button><span id="pinned-extensions" style="display:flex;gap:2px;align-items:center"></span><button class="tool" id="extension" title="Extensions" aria-label="Extensions" aria-expanded="false" aria-controls="extension-menu"></button><button class="tool" id="settings" title="Settings"></button></div><div id="flow-strip"><button id="flow-pin" title="Always show tabs" aria-label="Always show tabs"><svg viewBox="0 0 24 24"><path d="M8 4h8l-1 7 3 3v1H6v-1l3-3zM12 15v7"/></svg></button></div><div class="body"><aside class="sidebar" id="sidebar"></aside><section id="spotify-panel" class="hidden" aria-label="Spotify panel"><div class="spotify-strip"><span id="spotify-brand" class="spotify-brand" aria-hidden="true"></span><div class="spotify-identity"><strong>Spotify</strong><span id="spotify-origin">open.spotify.com</span></div><div class="spotify-actions" id="spotify-actions"></div></div></section><main class="surface" id="surface"><div class="home hero" id="boot"><img class="velocity-mark" src="data:image/png;base64,__VELOCITY_LOGO_DATA__" alt=""><div class="eyebrow">VELOCITY / v__VELOCITY_PUBLIC_VERSION__</div><h1><em>V</em>elocity.</h1><p id="bootmsg">Starting browser interface…</p><p>If startup fails, check the Velocity startup log in your local app data.</p></div></main></div><div class="menu hidden" id="menu"></div><aside id="extension-menu" class="extension-flyout hidden" role="dialog" aria-label="Extensions"></aside><aside id="easy" class="easy hidden" aria-label="Velocity Easy Setup"></aside><nav class="mainmenu hidden" id="mainmenu" aria-label="Velocity menu"></nav><div class="omnibox hidden" id="omnibox" role="listbox" aria-label="Address suggestions"></div><aside class="mini-pop hidden" id="mini-reader" aria-label="Read selected text"></aside><aside class="mini-pop hidden" id="mini-downloads" role="dialog" aria-label="Downloads"></aside><div class="zoom-toast hidden" id="zoom-toast"></div><aside class="bean-player hidden" id="bean-player" aria-label="BeanCat video"></aside><aside class="login-popup hidden" id="login-popup" aria-label="Saved login suggestions"></aside><div id="cursor-glow" class="cursor-glow" aria-hidden="true"></div><div class="window-resize" data-edge="n" aria-hidden="true"></div><div class="window-resize" data-edge="ne" aria-hidden="true"></div><div class="window-resize" data-edge="e" aria-hidden="true"></div><div class="window-resize" data-edge="se" aria-hidden="true"></div><div class="window-resize" data-edge="s" aria-hidden="true"></div><div class="window-resize" data-edge="sw" aria-hidden="true"></div><div class="window-resize" data-edge="w" aria-hidden="true"></div><div class="window-resize" data-edge="nw" aria-hidden="true"></div><script>
+ :root[data-quiet=yes] body .body{margin-top:var(--row);height:calc(100% - var(--qtop) - var(--row))}
+:root[data-quiet=yes] #sidebar .sidebar-scroll{align-items:center;gap:5px}
+:root[data-quiet=yes] body #sidebar .sidebar-scroll .sidebtn{width:44px;height:44px;flex-basis:44px;border-radius:14px}
+:root[data-quiet=yes] #sidebar .sidebar-site-icon,:root[data-quiet=yes] #sidebar .sidebar-site-icon img{width:24px;height:24px}
+:root[data-quiet=yes] body #sidebar .sidebtn.moving-app{opacity:.45}
+#sidebar .sidebtn.insert-above{box-shadow:0 -3px #92dffe!important}
+#sidebar .sidebtn.insert-below{box-shadow:0 3px #92dffe!important}
+#flow-strip #tabs .tab.drag-target{outline:2px solid #92dffe;outline-offset:-2px}
+#flow-strip #tabs .tabname{text-align:center}
+.vd-edit .home-customise{justify-content:center}
+.vd-edit .vd-bar{justify-content:center}
+.vd-edit .vd-piece.free{margin:0}
+.vd-edit.moving .chosen{cursor:grabbing;outline-color:#a9ffe0}
+.vd-piece.free[data-part]{margin:0}
+</style></head><body><div class="tabsbar"><button class="brand" id="brand" type="button" title="Velocity menu (Alt+F)" aria-label="Velocity menu" aria-expanded="false" aria-controls="mainmenu">V<span class="brand-caret">▾</span></button><div class="tabs" id="tabs"><button class="add" id="new" type="button" title="New tab (Ctrl+T)" aria-label="New tab"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round"/></svg></button></div><div class="tab-fill" id="window-drag"></div><span class="version" id="window-brand-drag">VELOCITY</span><div class="window-controls" role="group" aria-label="Window controls"><button id="window-min" class="window-control" type="button" title="Minimise" aria-label="Minimise"><svg viewBox="0 0 16 16"><path d="M3 8h10"/></svg></button><button id="window-max" class="window-control" type="button" title="Maximise" aria-label="Maximise"><svg viewBox="0 0 16 16"><rect x="3" y="3" width="10" height="10"/></svg></button><button id="window-close" class="window-control window-close" type="button" title="Close window" aria-label="Close window"><svg viewBox="0 0 16 16"><path d="m3 3 10 10M13 3 3 13"/></svg></button></div></div><div class="toolbar"><button class="tool" id="sidebar-toggle" title="Toggle sidebar" aria-label="Toggle sidebar">☰</button><button class="tool" id="back" title="Back"></button><button class="tool" id="forward" title="Forward"></button><button class="tool" id="reload" title="Reload"></button><button class="tool" id="home" title="Start page"></button><form class="address" id="addressform"><span id="security"></span><input id="address" role="combobox" aria-autocomplete="both" aria-controls="omnibox" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder="Search or enter address" aria-label="Address"><span id="load" class="status"></span></form><button type="button" id="youtube-lite" class="tool hidden">Lite</button><button class="tool" id="reader-toggle" title="Reading mode">▤</button><button class="tool" id="pin" title="Pin current tab"></button><button class="tool" id="privacy" title="Privacy protection"></button><button class="tool" id="star" title="Toggle bookmark"></button><button class="tool" id="saved" title="Saved bookmarks"></button><button class="tool" id="vault" type="button" title="Saved logins and autofill" aria-label="Saved logins and autofill"></button><button class="tool" id="chatgpt" type="button" title="Open ChatGPT" aria-label="Open ChatGPT"></button><button class="tool" id="performance" title="Performance"></button><button class="tool update-badge hidden" id="update-button" title="Velocity update available" aria-label="Velocity update available">↑</button><button class="tool download-tool hidden" id="download-status" type="button" title="Downloads" aria-label="Downloads" aria-controls="mini-downloads" aria-expanded="false"></button><span id="pinned-extensions" style="display:flex;gap:2px;align-items:center"></span><button class="tool" id="extension" title="Extensions" aria-label="Extensions" aria-expanded="false" aria-controls="extension-menu"></button><button class="tool" id="settings" title="Settings"></button></div><div id="flow-strip"></div><div class="body"><aside class="sidebar" id="sidebar"></aside><section id="spotify-panel" class="hidden" aria-label="Spotify panel"><div class="spotify-strip"><span id="spotify-brand" class="spotify-brand" aria-hidden="true"></span><div class="spotify-identity"><strong>Spotify</strong><span id="spotify-origin">open.spotify.com</span></div><div class="spotify-actions" id="spotify-actions"></div></div></section><main class="surface" id="surface"><div class="home hero" id="boot"><img class="velocity-mark" src="data:image/png;base64,__VELOCITY_LOGO_DATA__" alt=""><div class="eyebrow">VELOCITY / v__VELOCITY_PUBLIC_VERSION__</div><h1><em>V</em>elocity.</h1><p id="bootmsg">Starting browser interface…</p><p>If startup fails, check the Velocity startup log in your local app data.</p></div></main></div><div class="menu hidden" id="menu"></div><aside id="extension-menu" class="extension-flyout hidden" role="dialog" aria-label="Extensions"></aside><aside id="easy" class="easy hidden" aria-label="Velocity Easy Setup"></aside><nav class="mainmenu hidden" id="mainmenu" aria-label="Velocity menu"></nav><div class="omnibox hidden" id="omnibox" role="listbox" aria-label="Address suggestions"></div><aside class="mini-pop hidden" id="mini-reader" aria-label="Read selected text"></aside><aside class="mini-pop hidden" id="mini-downloads" role="dialog" aria-label="Downloads"></aside><div class="zoom-toast hidden" id="zoom-toast"></div><aside class="bean-player hidden" id="bean-player" aria-label="BeanCat video"></aside><aside class="login-popup hidden" id="login-popup" aria-label="Saved login suggestions"></aside><div id="cursor-glow" class="cursor-glow" aria-hidden="true"></div><div class="window-resize" data-edge="n" aria-hidden="true"></div><div class="window-resize" data-edge="ne" aria-hidden="true"></div><div class="window-resize" data-edge="e" aria-hidden="true"></div><div class="window-resize" data-edge="se" aria-hidden="true"></div><div class="window-resize" data-edge="s" aria-hidden="true"></div><div class="window-resize" data-edge="sw" aria-hidden="true"></div><div class="window-resize" data-edge="w" aria-hidden="true"></div><div class="window-resize" data-edge="nw" aria-hidden="true"></div><script>
 window.addEventListener('error', e=>{const msg=String(e.message||'Unknown UI error');const b=document.getElementById('bootmsg');if(b)b.textContent=msg;try{window.ipc?.postMessage(JSON.stringify({cmd:'ui_error',message:msg}));}catch{}});
 </script><script>
 const velocityLogoSource='data:image/png;base64,__VELOCITY_LOGO_DATA__';
@@ -987,7 +995,7 @@ function side(){
  document.documentElement.dataset.quiet=quiet?'yes':'no';
  if(!quiet&&tabs.parentElement===strip)$('window-drag').before(tabs);
  const sidebar=$('sidebar'),b=el('div','sidebar-scroll');sidebar.replaceChildren(b);for(const [id,label,fn] of sidebarBuiltins){if(id==='settings'||(S.sidebar_hidden||[]).includes(id))continue;const t=btn('',fn,'sidebtn');t.dataset.tool=id;t.innerHTML=id==='math'?mathIcon:id==='reader'?'<svg viewBox="0 0 24 24"><path d="M4 4h7v16H4zm9 0h7v16h-7M7 8h1m8 0h1M7 12h1m8 0h1"/></svg>':svg(id);t.title=label;t.setAttribute('aria-label',label);t.oncontextmenu=e=>sidebarContext(e,()=>send('sidebar_builtin',{id}));if(S.panel===(id==='star'?'bookmarks':id))t.classList.add('on');b.append(t);}
- for(const d of S.sidebar_links||[]){if((S.sidebar_hidden||[]).includes('link:'+d.id))continue;const t=btn('',()=>send('sidebar_open',{url:d.url}),'sidebtn');const icon=el('span','sidebar-site-icon');shortcutLogo(icon,d);t.append(icon);t.title=d.title;t.setAttribute('aria-label',d.title);if(d.url==='https://open.spotify.com/'){t.id='spotify-launch';t.setAttribute('aria-controls','spotify-panel');}t.oncontextmenu=e=>sidebarContext(e,()=>send('sidebar_remove',{id:d.id}));b.append(t);}
+ for(const d of S.sidebar_links||[]){if((S.sidebar_hidden||[]).includes('link:'+d.id))continue;const t=btn('',()=>send('sidebar_open',{url:d.url}),'sidebtn');const icon=el('span','sidebar-site-icon');shortcutLogo(icon,d);t.append(icon);appDrag(t,d.id);t.title=d.title;t.setAttribute('aria-label',d.title);if(d.url==='https://open.spotify.com/'){t.id='spotify-launch';t.setAttribute('aria-controls','spotify-panel');}t.oncontextmenu=e=>sidebarContext(e,()=>send('sidebar_remove',{id:d.id}));b.append(t);}
  const plus=btn('+',sidebarEditor,'sidebtn');plus.title='Add or remove sidebar tools';plus.setAttribute('aria-label',plus.title);plus.style.fontSize='19px';b.append(plus);if(!(S.sidebar_hidden||[]).includes('settings')){const t=btn('',()=>send('panel',{name:'settings'}),'sidebtn sidebar-settings');t.innerHTML=svg('settings');t.title='Settings';t.setAttribute('aria-label','Settings');if(S.panel==='settings')t.classList.add('on');t.oncontextmenu=e=>sidebarContext(e,()=>send('sidebar_builtin',{id:'settings'}));sidebar.append(t);}sidebar.classList.toggle('hidden',!S.settings.sidebar);
  if(quiet)quietShelf(sidebar,tabs);flowLayout();
 }
@@ -1355,7 +1363,7 @@ function indexedDialIcon(tabs,origin){
  }
  return faviconSource(index.icons.get(origin));
 }
-function renderTabs(){clearGlassTabHover();let list=$('tabs'),old=list.scrollLeft,add=$('new');list.replaceChildren();const seen=new Set(),counts=new Map();for(const t of S.tabs){if(t.group)counts.set(t.group.id,(counts.get(t.group.id)||0)+1);}for(let t of S.tabs){const g=t.group;if(g&&!seen.has(g.id)){seen.add(g.id);list.append(groupChip(g,counts.get(g.id)));}if(g?.collapsed&&t.id!==S.active)continue;let a=el('div','tab'+(t.id===S.active?' active':'')+(t.pinned?' pinned':'')+(g?' grouped':''));a.setAttribute('data-tab-id',String(t.id));if(t.id===S.active&&lastActive!==null&&lastActive!==S.active&&S.settings.ui_animations!==false&&matchMedia('(prefers-reduced-motion: no-preference)').matches){a.classList.add('tab-arrival');a.addEventListener('animationend',()=>a.classList.remove('tab-arrival'),{once:true});}if(g)a.style.setProperty('--group-colour',groupColours[g.colour]||groupColours.red);a.draggable=true;a.ondragstart=e=>{draggingTab=t.id;e.dataTransfer.setData('text/plain',String(t.id));e.dataTransfer.effectAllowed='move';};a.ondragover=e=>{if(draggingTab!==null&&draggingTab!==t.id&&S.tabs.find(x=>x.id===draggingTab)?.pinned===t.pinned){e.preventDefault();e.dataTransfer.dropEffect='move';a.classList.add('drag-target');}};a.ondragleave=()=>a.classList.remove('drag-target');a.ondrop=e=>{e.preventDefault();a.classList.remove('drag-target');if(draggingTab!==null&&draggingTab!==t.id)send('move_tab',{id:draggingTab,target:t.id});draggingTab=null;};a.ondragend=e=>{const id=draggingTab;draggingTab=null;list.querySelectorAll('.drag-target').forEach(x=>x.classList.remove('drag-target'));if(id===t.id&&e.dataTransfer.dropEffect==='none'&&(t.url.startsWith('https://')||t.url.startsWith('http://')))send('detach_tab',{id,drag:true});};a.title=t.title+(t.sleeping?(t.suspended?' (sleeping)':' (unloaded)'):'');a.onclick=()=>send('select',{id:t.id});a.oncontextmenu=e=>tabMenu(e,t);a.onauxclick=e=>{if(e.button===1)send('close',{id:t.id});};let mark=el('span','tabmark');if(t.url===HOME)mark.innerHTML=velocityMark;else siteMark(mark,faviconSource(t.favicon)||presetFavicon(t.url),t.url==='velocity://mods'?'mods':t.url.startsWith('velocity:')?'settings':'globe');if(t.sleeping)mark.classList.add('sleeping-mark');if(t.loading)mark.classList.add('loading-mark');let close=btn('',e=>{e.stopPropagation();send('close',{id:t.id});},'close');close.innerHTML=svg('close');close.title='Close tab';a.append(mark,el('span','tabname',t.title||'New tab'));if(t.audio||t.muted){const audio=btn('',e=>{e.stopPropagation();send('mute_tab',{id:t.id});},'tab-audio');audio.title=t.muted?'Unmute tab':'Mute tab';audio.setAttribute('aria-label',audio.title);audio.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3m13 0a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>';if(t.muted){audio.style.opacity='.65';audio.innerHTML='<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9H3m13 0 6 6m0-6-6 6"/></svg>';}a.append(audio);}a.append(close);list.append(a);}list.append(add);const cleanup=btn('',closeNewTabs,'tab-cleanup');cleanup.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m9 9 6 6m0-6-6 6"/></svg>';cleanup.title='Close all new tabs (keep websites open)';cleanup.setAttribute('aria-label',cleanup.title);cleanup.hidden=!(S.tabs.filter(t=>t.empty_new_tab).length>0&&(S.tabs.length>1));list.append(cleanup);add.ondragover=e=>{if(S.tabs.some(t=>t.id===draggingTab&&t.group)){e.preventDefault();e.dataTransfer.dropEffect='move';}};add.ondrop=e=>{e.preventDefault();const id=draggingTab;draggingTab=null;if(S.tabs.some(t=>t.id===id&&t.group))send('group_assign',{id,group:null});};list.scrollLeft=old;if(lastActive!==S.active)list.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});}
+function renderTabs(){clearGlassTabHover();let list=$('tabs'),old=list.scrollLeft,add=$('new');list.replaceChildren();const seen=new Set(),counts=new Map();for(const t of S.tabs){if(t.group)counts.set(t.group.id,(counts.get(t.group.id)||0)+1);}for(let t of S.tabs){const g=t.group;if(g&&!seen.has(g.id)){seen.add(g.id);list.append(groupChip(g,counts.get(g.id)));}if(g?.collapsed&&t.id!==S.active)continue;let a=el('div','tab'+(t.id===S.active?' active':'')+(t.pinned?' pinned':'')+(g?' grouped':''));a.setAttribute('data-tab-id',String(t.id));if(t.id===S.active&&lastActive!==null&&lastActive!==S.active&&S.settings.ui_animations!==false&&matchMedia('(prefers-reduced-motion: no-preference)').matches){a.classList.add('tab-arrival');a.addEventListener('animationend',()=>a.classList.remove('tab-arrival'),{once:true});}if(g)a.style.setProperty('--group-colour',groupColours[g.colour]||groupColours.red);a.draggable=true;a.ondragstart=e=>{draggingTab=t.id;e.dataTransfer.setData('text/plain',String(t.id));e.dataTransfer.effectAllowed='move';};a.ondragover=e=>{if(draggingTab!==null&&draggingTab!==t.id&&S.tabs.find(x=>x.id===draggingTab)?.pinned===t.pinned){e.preventDefault();e.dataTransfer.dropEffect='move';a.classList.add('drag-target');}};a.ondragleave=()=>a.classList.remove('drag-target');a.ondrop=e=>{e.preventDefault();a.classList.remove('drag-target');if(draggingTab!==null&&draggingTab!==t.id)send('move_tab',{id:draggingTab,target:t.id});draggingTab=null;};a.ondragend=e=>{const id=draggingTab;draggingTab=null;list.querySelectorAll('.drag-target').forEach(x=>x.classList.remove('drag-target'));if(id===t.id&&e.dataTransfer.dropEffect==='none'&&(e.clientX<0||e.clientY<0||e.clientX>=innerWidth||e.clientY>=innerHeight)&&(t.url.startsWith('https://')||t.url.startsWith('http://')))send('detach_tab',{id,drag:true});};a.title=t.title+(t.sleeping?(t.suspended?' (sleeping)':' (unloaded)'):'');a.onclick=()=>send('select',{id:t.id});a.oncontextmenu=e=>tabMenu(e,t);a.onauxclick=e=>{if(e.button===1)send('close',{id:t.id});};let mark=el('span','tabmark');if(t.url===HOME)mark.innerHTML=velocityMark;else siteMark(mark,faviconSource(t.favicon)||presetFavicon(t.url),t.url==='velocity://mods'?'mods':t.url.startsWith('velocity:')?'settings':'globe');if(t.sleeping)mark.classList.add('sleeping-mark');if(t.loading)mark.classList.add('loading-mark');let close=btn('',e=>{e.stopPropagation();send('close',{id:t.id});},'close');close.innerHTML=svg('close');close.title='Close tab';a.append(mark,el('span','tabname',t.title||'New tab'));if(t.audio||t.muted){const audio=btn('',e=>{e.stopPropagation();send('mute_tab',{id:t.id});},'tab-audio');audio.title=t.muted?'Unmute tab':'Mute tab';audio.setAttribute('aria-label',audio.title);audio.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9v6h4l5 4V5L7 9H3m13 0a4 4 0 0 1 0 6m3-9a8 8 0 0 1 0 12"/></svg>';if(t.muted){audio.style.opacity='.65';audio.innerHTML='<svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 4V5L7 9H3m13 0 6 6m0-6-6 6"/></svg>';}a.append(audio);}a.append(close);list.append(a);}list.append(add);const cleanup=btn('',closeNewTabs,'tab-cleanup');cleanup.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m9 9 6 6m0-6-6 6"/></svg>';cleanup.title='Close all new tabs (keep websites open)';cleanup.setAttribute('aria-label',cleanup.title);cleanup.hidden=!(S.tabs.filter(t=>t.empty_new_tab).length>0&&(S.tabs.length>1));list.append(cleanup);add.ondragover=e=>{if(S.tabs.some(t=>t.id===draggingTab&&t.group)){e.preventDefault();e.dataTransfer.dropEffect='move';}};add.ondrop=e=>{e.preventDefault();const id=draggingTab;draggingTab=null;if(S.tabs.some(t=>t.id===id&&t.group))send('group_assign',{id,group:null});};list.scrollLeft=old;if(lastActive!==S.active)list.querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});}
 const fallbackDials=[['youtube','YouTube','https://www.youtube.com/','#e52335'],['discord','Discord','https://discord.com/app','#5865f2'],['google','Google','https://www.google.com/','#4285f4'],['twitch','Twitch','https://www.twitch.tv/','#9146ff'],['github','GitHub','https://github.com/','#444453'],['reddit','Reddit','https://www.reddit.com/','#ff4500']].map(([id,title,url,colour])=>({id,title,url,colour}));
 function speedDials(){return Array.isArray(S.speed_dials)?S.speed_dials:fallbackDials;}
 let dialEditorOpen=false,dialEditing=null,dialDraft=null,dialDragging=null;
@@ -1460,7 +1468,7 @@ function home(){let p=el('div','home'),scene=el('div','home-scene');let e=studio
  }
  const bean=btn('BeanCat',openBeanCat,'beancat-launch');bean.title='Play BeanCat';const cat=el('span');cat.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10V4l5 4h6l5-4v6a8 8 0 1 1-16 0Z"/><path d="M8 13h.1M16 13h.1M10 17q2 2 4 0" stroke-linecap="round"/></svg>';bean.prepend(cat);
  if(!e.hide_bean)startPiece(scene,e,'bean',0,bean);
- startEditor(scene,custom,e);
+ startEditor(scene,custom,e);watchPieces(scene,e.layout);
  return scene;
 }
 function quietFrame(){return !!(S?.settings.sidebar&&S.settings.easy.minimal);}
@@ -1469,65 +1477,24 @@ function switchFrame(){
  closeMainMenu(false);studio=null;
  send('easy_setup',{easy:{...s.easy,minimal:!quietFrame()},accent:s.accent,sidebar:true,online_suggestions:s.online_suggestions,reduce_motion:s.reduce_motion,control:s.control});
 }
-const strip=$('flow-strip'),counter=$('flow-counter'),flowPin=$('flow-pin');
-let revealTimer,concealTimer,flowVisible=false;
+const strip=$('flow-strip');
 function flowSetting(key){
  const s=S.settings;
  closeMainMenu(false);
  if(studio)studio.draft[key]=!s.easy[key];
  send('easy_setup',{easy:{...s.easy,[key]:!s.easy[key]},accent:s.accent,sidebar:s.sidebar,online_suggestions:s.online_suggestions,reduce_motion:s.reduce_motion,control:s.control});
 }
-function showFlow(want){
- clearTimeout(revealTimer);clearTimeout(concealTimer);
- const pinned=quietFrame()&&!!S.settings.easy.flow_pinned;
- const open=!!(quietFrame()&&(want||pinned));
- if(flowVisible!==open){
-  flowVisible=open;
-  strip.classList.toggle('open',open);
-  counter.setAttribute('aria-expanded',String(open));
-  send('flow_tabs',{open});
-  if(open&&S.settings.ui_animations!==false&&matchMedia('(prefers-reduced-motion: no-preference)').matches){
-   $('tabs').animate([{opacity:.55,transform:'translateY(-3px)'},{opacity:1,transform:'none'}],{duration:130,easing:'ease-out'});
-  }
-  if(open)$('tabs').querySelector('.active')?.scrollIntoView({block:'nearest',inline:'nearest'});
- }
-}
 function flowLayout(){
  const root=document.documentElement,quiet=quietFrame(),easy=S.settings.easy;
  root.dataset.dock=easy.dock_hidden?'off':'on';
- root.dataset.flowPin=easy.flow_pinned?'yes':'no';
- flowPin.setAttribute('aria-pressed',String(!!easy.flow_pinned));
- flowPin.title=easy.flow_pinned?'Auto-hide tabs':'Always show tabs';
  const toggle=$('sidebar-toggle');
  toggle.title=quiet?(easy.dock_hidden?'Show app dock':'Hide app dock'):'Toggle sidebar';
  toggle.setAttribute('aria-label',toggle.title);
- if(counter.textContent!==String(S.tabs.length))counter.textContent=String(S.tabs.length);
- if(!quiet||easy.flow_pinned||strip.dataset.pinned==='yes'&&!easy.flow_pinned)showFlow(false);
- strip.dataset.pinned=easy.flow_pinned?'yes':'no';
 }
-function retreat(){
- clearTimeout(revealTimer);clearTimeout(concealTimer);
- concealTimer=setTimeout(()=>{if(!strip.contains(document.activeElement)||!document.hasFocus())showFlow(false);},420);
-}
-for(const zone of [document.querySelector('.tabsbar'),document.querySelector('.toolbar'),strip]){
- zone.addEventListener('pointerenter',ev=>{
-  clearTimeout(concealTimer);clearTimeout(revealTimer);
-  if(!quietFrame()||ev.pointerType==='touch'||zone===strip)return;
-  revealTimer=setTimeout(()=>{if(!editing&&!mainMenuOpen&&box.classList.contains('hidden'))showFlow(true);},180);
- });
- zone.addEventListener('pointerleave',retreat);
-}
-strip.addEventListener('focusout',retreat);
 strip.addEventListener('wheel',e=>{
  const list=$('tabs');
  if(!e.ctrlKey&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){list.scrollLeft+=e.deltaY;e.preventDefault();}
 },{passive:false});
-counter.onclick=()=>{showFlow(true);if(!S.settings.easy.flow_pinned)concealTimer=setTimeout(()=>showFlow(false),3200);};
-counter.onkeydown=ev=>{if(ev.key==='ArrowDown'||ev.key==='Enter'){ev.preventDefault();showFlow(true);$('new').focus();}};
-flowPin.onclick=()=>{flowPin.blur();flowSetting('flow_pinned');};
-window.addEventListener('blur',()=>showFlow(false));
-document.addEventListener('keydown',ev=>{if(ev.key==='Escape'&&flowVisible)showFlow(false);});
-document.addEventListener('pointerdown',ev=>{if(flowVisible&&!strip.contains(ev.target)&&!counter.contains(ev.target))showFlow(false);},true);
 function quietShelf(sidebar,tabs){
  if(tabs.parentElement!==strip)strip.prepend(tabs);
  const foot=el('div','q-foot');
@@ -1598,6 +1565,81 @@ function smallWidget(key){
 
 let studio=null;
 const startParts={q_clock:'Clock & date',q_notes:'Notes',q_tasks:'To do',home_brand:'Velocity logo',home_search:'Search',speed_dial:'Speed Dial',home_mods:'VelMods',widgets:'Performance',home_bookmarks:'Bookmarks',bean:'BeanCat',dock1:'Dock 1',dock2:'Dock 2',dock3:'Dock 3'};
+// All coordinates are relative to the scrollable start page. Snap on release,
+// keeping the pointer attached to the item while the user is dragging it.
+function fitPiece(x,y,w,h,width,height,occupied){
+ const gap=14,maxX=Math.max(0,width-w),maxY=Math.max(60,height-h);
+ const xs=[0,maxX,maxX/2],ys=[60,maxY];
+ for(const b of occupied){
+  xs.push(b.x,b.x+b.w-w,b.x-w-gap,b.x+b.w+gap);
+  ys.push(b.y,b.y+b.h-h,b.y-h-gap,b.y+b.h+gap);
+ }
+ function choices(p,a,lo,hi){
+  const bounded=Math.min(hi,Math.max(lo,p));
+  const valid=a.filter(v=>v>=lo&&v<=hi);
+  const near=valid.reduce((best,v)=>Math.abs(v-bounded)<Math.abs(best-bounded)?v:best,Infinity);
+  return [...new Set([Math.abs(near-bounded)<=11?near:bounded,...valid])];
+ }
+ const left=choices(x,xs,0,maxX),top=choices(y,ys,60,maxY);
+ let winner,cost=Infinity;
+ for(const a of left)for(const b of top){
+  const dist=(a-left[0])**2+(b-top[0])**2;
+  if(dist>=cost||occupied.some(o=>a<o.x+o.w+gap-0.01&&a+w+gap>o.x+0.01&&b<o.y+o.h+gap-0.01&&b+h+gap>o.y+0.01))continue;
+  winner=[a,b];cost=dist;
+ }
+ return winner||[left[0],Math.max(60,...occupied.map(o=>o.y+o.h+gap))];
+}
+function arrangePieces(scene,layout,moved){
+ if(!scene.isConnected||!scene.clientWidth)return;
+ const nodes=[...scene.querySelectorAll('.vd-piece')];
+ const root=scene.getBoundingClientRect(),width=scene.clientWidth,height=scene.clientHeight;
+ const read=n=>{const b=n.getBoundingClientRect();return {x:b.left-root.left,y:b.top-root.top+scene.scrollTop,w:b.width,h:b.height};};
+ const locked=nodes.filter(n=>!n.classList.contains('free')).map(read);
+ const free=nodes.filter(n=>n.classList.contains('free')).sort((a,b)=>Number(a===moved)-Number(b===moved));
+ for(const n of free){
+  const b=read(n),key=n.dataset.part,anchor=layout[key];
+  if(!anchor)continue;
+  const dx=Math.max(0,width-b.w),dy=Math.max(0,height-b.h-60);
+  const [x,y]=fitPiece(anchor[0]*dx/1000,60+anchor[1]*dy/1000,b.w,b.h,width,height,locked);
+  locked.push({x,y,w:b.w,h:b.h});
+  n.style.left=x+'px';n.style.top=y+'px';n.style.transform='none';
+  if(n===moved&&y<=dy+60)layout[key]=[Math.round(1000*x/Math.max(1,dx)),Math.round(1000*(y-60)/Math.max(1,dy)),anchor[2]];
+ }
+}
+let startObserver;
+function watchPieces(scene,layout){
+ startObserver?.disconnect();
+ startObserver=new ResizeObserver((_,observer)=>{
+  if(!scene.isConnected){observer.disconnect();return;}
+  if(!scene.classList.contains('moving'))arrangePieces(scene,layout);
+ });
+ startObserver.observe(scene);
+ for(const n of scene.querySelectorAll('.vd-piece'))startObserver.observe(n);
+}
+let movingApp=null;
+function appDrag(button,id){
+ button.draggable=true;
+ button.querySelectorAll('img').forEach(img=>img.draggable=false);
+ button.ondragstart=ev=>{
+  movingApp=id;ev.dataTransfer.effectAllowed='move';ev.dataTransfer.setData('text/plain',String(id));button.classList.add('moving-app');
+ };
+ function clear(){button.classList.remove('insert-above','insert-below');}
+ button.ondragover=ev=>{
+  if(!movingApp||movingApp===id||draggingTab!==null)return;
+  ev.preventDefault();ev.dataTransfer.dropEffect='move';clear();
+  const r=button.getBoundingClientRect();
+  button.classList.add(ev.clientY<r.top+r.height/2?'insert-above':'insert-below');
+ };
+ button.ondragleave=clear;
+ button.ondrop=ev=>{
+  if(!movingApp||movingApp===id)return;
+  ev.preventDefault();const r=button.getBoundingClientRect();
+  const from=movingApp;movingApp=null;clear();
+  send('sidebar_move',{id:from,target:id,after:ev.clientY>=r.top+r.height/2});
+ };
+ button.ondragend=()=>{movingApp=null;button.classList.remove('moving-app');clear();};
+}
+
 function startEditor(scene,bar,e){
  const start=btn('',()=>{
   studio={tab:S.active,draft:structuredClone(pageOptions(S.settings.easy)),key:S.settings.easy.minimal?'q_clock':'home_search'};
@@ -1633,7 +1675,7 @@ function startEditor(scene,bar,e){
  list.onchange=()=>{choose(list.value);selected()?.scrollIntoView({block:'nearest'});};
  size.oninput=()=>{
   const a=e.layout[state.key]??=[-1,0,100];a[2]=Number(size.value);
-  value.textContent=size.value+'%';placeStart(selected(),a);
+  value.textContent=size.value+'%';placeStart(selected(),a);arrangePieces(scene,e.layout,selected());
  };
  let menu;
  function pop(name){
@@ -1700,12 +1742,17 @@ function startEditor(scene,bar,e){
   ev.preventDefault();menu?.remove();menu=null;
   choose(part.dataset.part);
   const r=part.getBoundingClientRect();
-  drag={part,x:ev.clientX-r.left,y:ev.clientY-r.top,id:ev.pointerId};
+  drag={part,startX:ev.clientX,startY:ev.clientY,x:ev.clientX-r.left,y:ev.clientY-r.top,id:ev.pointerId};
   scene.setPointerCapture(ev.pointerId);
  });
- scene.onpointerup=scene.onpointercancel=scene.onlostpointercapture=()=>{drag=null;};
+ scene.onpointerup=scene.onpointercancel=scene.onlostpointercapture=()=>{
+  const moved=drag?.part;drag=null;scene.classList.remove('moving');
+  if(moved)arrangePieces(scene,e.layout,moved);
+ };
  scene.onpointermove=ev=>{
   if(!drag||drag.id!==ev.pointerId)return;
+  if(!scene.classList.contains('moving')&&Math.hypot(ev.clientX-drag.startX,ev.clientY-drag.startY)<4)return;
+  scene.classList.add('moving');
   const r=scene.getBoundingClientRect(),b=drag.part.getBoundingClientRect();
   const ratio=(x,w)=>Math.round(1000*Math.min(1,Math.max(0,x/Math.max(1,w))));
   const x=ratio(ev.clientX-r.left-drag.x,scene.clientWidth-b.width);
@@ -2036,7 +2083,7 @@ brand.innerHTML=velocityMark+'<span class="brand-caret">▾</span>';
 let lastOverlay='[]';
 function reportOverlay(){const rects=[mainMenu,box,$('menu'),$('easy'),$('mini-reader'),$('mini-downloads'),$('zoom-toast'),$('login-popup'),$('bean-player'),$('extension-menu')].filter(n=>!n.classList.contains('hidden')).map(n=>{const r=n.getBoundingClientRect();return [r.left,r.top,r.right,r.bottom];});const key=JSON.stringify(rects);if(key!==lastOverlay){lastOverlay=key;send('overlay',{rects});}}
 const popupObserver=new ResizeObserver(reportOverlay),popupMutation=new MutationObserver(reportOverlay);for(const n of [mainMenu,box,$('menu'),$('easy'),$('mini-reader'),$('mini-downloads'),$('zoom-toast'),$('login-popup'),$('bean-player'),$('extension-menu')]){popupObserver.observe(n);popupMutation.observe(n,{attributes:true,attributeFilter:['class','style']});}window.addEventListener('resize',reportOverlay);
-window.velocityDismissPopups=()=>{showFlow(false);closeExtensionMenu();closeEasy();mainMenuOpen=false;findRequest++;mainMenu.classList.add('hidden');brand.setAttribute('aria-expanded','false');$('menu').classList.add('hidden');hideBox();reportOverlay();};
+window.velocityDismissPopups=()=>{closeExtensionMenu();closeEasy();mainMenuOpen=false;findRequest++;mainMenu.classList.add('hidden');brand.setAttribute('aria-expanded','false');$('menu').classList.add('hidden');hideBox();reportOverlay();};
 const menuIcons={'Velocity CAD':'cad','Open Onshape':'globe','New tab':'plus','New window':'window','New private window':'private','Page':'globe','Find…':'search','Search tabs':'tabs','History':'history','Downloads':'download','Bookmarks':'star','Extensions':'extension','Velocity Control':'performance','Settings':'settings','About Velocity':'info','Exit':'exit','Reload page':'reload','Back':'back','Forward':'forward','Print page…':'print','Start page':'home','Show all history':'history','Reopen closed tab':'reopen','Show all bookmarks':'star','Bookmark this page':'star','Remove current bookmark':'star','Duplicate current tab':'copy','Open Downloads folder':'download'};
 function menuItem(label,action,key='',disabled=false){const b=el('button','mm-row');b.type='button';b.disabled=disabled;const ic=el('span','mm-ico');if(menuIcons[label])ic.innerHTML=svg(menuIcons[label]);b.append(ic,el('span','mm-label',label));if(key)b.append(el('span',key==='›'?'mm-arrow':'mm-key',key));b.onclick=action;return b;}
 function menuGroup(...rows){const g=el('div','mm-group');g.append(...rows);return g;}
@@ -2360,7 +2407,7 @@ function drawMainMenu(mode='root'){
  if(mode==='history'){mainMenu.append(menuGroup(menuItem('Show all history',panel('history'),'Ctrl+H'),menuItem('Reopen closed tab',act('reopen'),'Ctrl+Shift+T',!S.closed_count)));for(const h of S.history.slice(0,8))mainMenu.append(menuItem(h.title||h.url,act('open',{url:h.url})));head.focus();return;}
  if(mode==='bookmarks'){mainMenu.append(menuGroup(menuItem('Show all bookmarks',panel('bookmarks')),menuItem(S.bookmarks.some(b=>b.url===active()?.url)?'Remove current bookmark':'Bookmark this page',act('bookmark'),'Ctrl+D',!web)));for(const b of S.bookmarks.slice(0,8))mainMenu.append(menuItem(b.title||b.url,act('open',{url:b.url})));head.focus();return;}
  const zoom=el('div','mm-zoom');const zi=el('span','mm-ico');zi.innerHTML=svg('search');zoom.append(zi,el('span','mm-label','Zoom'));for(const [label,step,title] of [['−',-1,'Zoom out'],['100%',0,'Reset zoom'],['+',1,'Zoom in']]){const b=btn(label,()=>send('zoom',{step}),'');b.title=title;b.setAttribute('aria-label',title);b.disabled=!web;if(step===0){b.id='mm-level';b.className='mm-level';}zoom.append(b);}const full=btn('⛶',act('fullscreen'),'');full.title='Toggle window fullscreen';full.setAttribute('aria-label','Toggle window fullscreen');zoom.append(full);
- mainMenu.append(menuGroup(menuItem('New tab',act('new'),'Ctrl+T'),menuItem(quietFrame()?'Use classic layout':'Use Velocity Flow',switchFrame),...(quietFrame()?[menuItem(S.settings.easy.flow_pinned?'Auto-hide tabs':'Always show tabs',()=>flowSetting('flow_pinned'))]:[])),menuGroup(menuItem('Page',sub('page'),'›'),zoom,menuItem('Find…',sub('find'),'Ctrl+F',!web),menuItem('Search tabs',sub('tabs'),'Ctrl+Space'),menuItem('Duplicate current tab',act('duplicate',{id:active()?.id})),menuItem('Close all new tabs',closeNewTabs,'',!closeNewTabsCount())),menuGroup(menuItem('History',sub('history'),'›'),menuItem('Downloads',act('downloads'),'Ctrl+J'),menuItem('Bookmarks',sub('bookmarks'),'›')),menuGroup(menuItem('Velocity CAD',act('navigate',{text:'velocity://cad'})),menuItem('Open Onshape',act('navigate',{text:'velocity://onshape'}))),menuGroup(menuItem('Extensions',openExtensionManager),menuItem('Velocity Control',panel('performance')),menuItem('Settings',panel('settings'),'Alt+P'),menuItem('About Velocity',panel('about'))),menuGroup(menuItem('Exit',act('exit'))),el('div','mm-footer','VELOCITY / v__VELOCITY_PUBLIC_VERSION__'));refreshMenuZoom();head.focus();
+ mainMenu.append(menuGroup(menuItem('New tab',act('new'),'Ctrl+T'),menuItem(quietFrame()?'Use classic layout':'Use Velocity Flow',switchFrame)),menuGroup(menuItem('Page',sub('page'),'›'),zoom,menuItem('Find…',sub('find'),'Ctrl+F',!web),menuItem('Search tabs',sub('tabs'),'Ctrl+Space'),menuItem('Duplicate current tab',act('duplicate',{id:active()?.id})),menuItem('Close all new tabs',closeNewTabs,'',!closeNewTabsCount())),menuGroup(menuItem('History',sub('history'),'›'),menuItem('Downloads',act('downloads'),'Ctrl+J'),menuItem('Bookmarks',sub('bookmarks'),'›')),menuGroup(menuItem('Velocity CAD',act('navigate',{text:'velocity://cad'})),menuItem('Open Onshape',act('navigate',{text:'velocity://onshape'}))),menuGroup(menuItem('Extensions',openExtensionManager),menuItem('Velocity Control',panel('performance')),menuItem('Settings',panel('settings'),'Alt+P'),menuItem('About Velocity',panel('about'))),menuGroup(menuItem('Exit',act('exit'))),el('div','mm-footer','VELOCITY / v__VELOCITY_PUBLIC_VERSION__'));refreshMenuZoom();head.focus();
 }
 window.velocityFindResult=(request,found)=>{if(mainMenuOpen&&menuMode==='find'&&request===findRequest){const e=$('mm-find-status');if(e)e.textContent=found?'Match selected on page.':'No match found (or page search unavailable).';}};
 brand.onclick=()=>mainMenuOpen?closeMainMenu(true):openMainMenu();
