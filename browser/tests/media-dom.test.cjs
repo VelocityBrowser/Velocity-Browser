@@ -224,6 +224,43 @@ try{
    const add=d('new').getBoundingClientRect();
    check(Math.abs((tile.left+add.right)/2-innerWidth/2)<6,'centred tabs '+tile.left+' '+add.right);
    check(document.elementFromPoint(tile.left+15,tile.top+12)?.closest('.tab'),'tab hit test');
+   // Empty areas of the overlaid tab strip must behave like a caption,
+   // without taking over real tabs or caption controls.
+   window.velocityWindowFrame({custom:true,maximized:false,fullscreen:false});
+   const tabList=d('tabs'),root=document.documentElement;
+   const testPointer=(node,type,x,buttons)=>node.dispatchEvent(new PointerEvent(type,{bubbles:true,isPrimary:true,pointerId:41,button:0,buttons,screenX:x,screenY:25}));
+   const testDrag=node=>{
+    const before=sent.filter(m=>m.cmd==='window_drag').length;
+    testPointer(node,'pointerdown',20,1);testPointer(node,'pointermove',22,1);
+    check(sent.filter(m=>m.cmd==='window_drag').length===before,'drag threshold');
+    testPointer(node,'pointermove',34,1);testPointer(node,'pointermove',45,1);testPointer(node,'pointerup',45,0);
+    return sent.filter(m=>m.cmd==='window_drag').length-before;
+   };
+   for(const alignment of ['left','centre','right']){
+    root.dataset.align=alignment;
+    const bounds=tabList.getBoundingClientRect(),y=bounds.top+bounds.height/2;
+    let blank=false;
+    for(let x=bounds.left+5;x<bounds.right-5;x+=5){
+     if(document.elementFromPoint(x,y)===tabList){blank=true;break;}
+    }
+    check(blank&&testDrag(tabList)===1,'drag blank strip '+alignment);
+   }
+   root.dataset.align='centre';
+   check(testDrag(d('window-drag'))===1&&testDrag(d('flow-strip'))===1,'other titlebar surfaces');
+   for(const node of [tabList.querySelector('.tab'),tabList.querySelector('.close'),d('new'),d('window-min'),d('window-max'),d('window-close'),d('brand'),d('address')]){
+    check(node&&testDrag(node)===0,'interactive surface stays interactive');
+   }
+   const beforeMax=sent.filter(m=>m.cmd==='window_maximize').length;
+   tabList.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,button:0}));
+   check(sent.filter(m=>m.cmd==='window_maximize').length===beforeMax+1,'blank strip double-click');
+   window.velocityWindowFrame({custom:true,maximized:false,fullscreen:true});
+   check(testDrag(tabList)===0,'fullscreen no caption drag');
+   window.velocityWindowFrame({custom:false,maximized:false,fullscreen:false});
+   check(testDrag(tabList)===0,'native frame no duplicate drag');
+   for(const icon of d('sidebar').querySelectorAll('.sidebtn')){
+    const rect=icon.getBoundingClientRect(),style=getComputedStyle(icon);
+    check(Math.abs(rect.width-rect.height)<.1&&style.borderTopLeftRadius==='50%'&&style.borderTopWidth==='1px','round framed sidebar button '+icon.title);
+   }
    const marker=getComputedStyle(d('tabs').querySelector('.tab.active'),'::before');
    check(marker.left===marker.right&&marker.bottom==='2px','inset active indicator');
    find('.vd-start').click();
