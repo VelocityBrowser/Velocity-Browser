@@ -9,15 +9,17 @@
 
 <p align="center">
   <a href="https://velocitybrowser.uk/"><strong>Official website</strong></a> &nbsp;·&nbsp;
-  <a href="https://github.com/VelocityBrowser/Velocity-Browser/releases/latest/download/Velocity.exe"><strong>Download</strong></a> &nbsp;·&nbsp;
+  <a href="https://apps.microsoft.com/detail/9PKZ5DK1JN42"><strong>Download from Microsoft Store</strong></a> &nbsp;·&nbsp;
   <a href="https://github.com/VelocityBrowser/Velocity-Browser/releases/latest">Latest release</a>
 </p>
 
 ## Download
 
-**[Download Velocity for Windows](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest/download/Velocity.exe)**
+**[Download Velocity from Microsoft Store (recommended)](https://apps.microsoft.com/detail/9PKZ5DK1JN42)**
 
-Download `Velocity.exe` and run it from a permanent, writable folder. No installer or extraction is required. Keep its original filename for automatic updates.
+Install through Microsoft Store for Microsoft-signed packaging and Store-managed updates. The Store version may differ from the latest GitHub release.
+
+[Download the portable EXE from GitHub](https://github.com/VelocityBrowser/Velocity-Browser/releases/latest/download/Velocity.exe) if you prefer a standalone version. Run it from a permanent, writable folder. Keep the original filename for compatible in-app updates. Standalone downloads are unsigned and may trigger SmartScreen warnings.
 
 Requires Windows 10 or 11 (64-bit) and [Microsoft Edge WebView2 Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/).
 
