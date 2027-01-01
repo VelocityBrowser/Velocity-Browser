@@ -349,3 +349,103 @@ for(const host of ['www.youtube.com','www.youtube-nocookie.com']){
  console.log('Netflix intro-only controls, separate preferences and YouTube embeds passed.');
 }
 if(process.platform==='win32'||process.env.CHROME_BIN)require('./media-dom.test.cjs');
+
+{
+ const probe=fs.readFileSync(path.join(__dirname,'../ui/youtube-position.js'),'utf8');
+ const video={paused:true,readyState:4,currentTime:47.87,duration:220};
+ const player={querySelector:()=>video,matches:()=>false};
+ const page=guard(),location={pathname:'/watch',search:'?v=Abc-123_456'};
+ page.document.hidden=true;
+ page.document.querySelector=s=>s==='#movie_player'?player:null;
+ page.state.media=[video];
+ const position=(auto=true)=>vm.runInNewContext('('+probe+')('+auto+')',{...page,location,URLSearchParams});
+ assert.equal(position(),47);
+ page.document.hidden=false;
+ assert.equal(position(),-1);assert.equal(position(false),47);
+ page.document.hidden=true;
+ for(const [key,val] of Object.entries({paused:false,readyState:0,currentTime:NaN,duration:Infinity,seeking:true,ended:true,srcObject:{}})){
+   const old=video[key]; video[key]=val;
+   assert.equal(position(),-1,key);
+   if(key==='paused')assert.equal(position(false),47);
+   video[key]=old;
+ }
+ player.matches=()=>true;assert.equal(position(),-1);assert.equal(position(false),-1);
+ player.matches=()=>false;
+ page.document.pictureInPictureElement={};assert.equal(position(),-1);
+ page.document.pictureInPictureElement=null;
+ const select=player.querySelector;
+ player.querySelector=()=>null;
+ assert.equal(position(),-1);
+ location.pathname='/feed/subscriptions';assert.equal(position(),0);
+ location.pathname='/embed/Abc-123_456';assert.equal(position(),-1);
+ player.querySelector=select;assert.equal(position(),47);
+ video.currentTime=0;video.played={length:0};location.search='?start=47';
+ assert.equal(position(),-1);assert.equal(position(false),-1);
+ video.currentTime=18.71;assert.equal(position(),18);
+ page.listeners.input({isTrusted:true});assert.equal(position(),-1);
+ const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
+ const b={dataset:{},classList:{toggle(k,v){this[k]=v;}},setAttribute(k,v){this[k]=v;}};
+ const render=vm.runInNewContext(html.slice(html.indexOf('function renderYoutubeMode('),html.indexOf('function renderState(s)'))+';renderYoutubeMode',{$:id=>{assert.equal(id,'youtube-lite');return b;}});
+ render('watch');assert.equal(b.textContent,'Lite');assert.equal(b.classList.hidden,false);
+ render('player');assert.equal(b.textContent,'Full YouTube');assert.equal(b.classList.hidden,false);
+ render('');assert.equal(b.classList.hidden,true);
+ assert.equal(html.match(/id="youtube-lite"/g).length,1);
+ assert(html.includes("$('youtube-lite').onclick=()=>send('youtube_lite')"));
+ console.log('YouTube Lite toolbar, playback positions and guarded idle checks passed.');
+}
+
+// The Lite player must return once on a visible player error, never after
+// navigation, successful playback, or inside someone else's embedded video.
+{
+ const script=fs.readFileSync(path.join(__dirname,'../ui/youtube-fallback.js'),'utf8');
+ const expected='https://www.youtube.com/embed/Abc-123_456?playsinline=1&start=15';
+ const watch='https://www.youtube.com/watch?v=Abc-123_456&t=15s';
+ function setup(frame=false,initial=false) {
+   const calls=[],listeners={};
+   let change,timeout,visible=initial,closed=false;
+   const location={href:expected,replace:s=>calls.push(s)};
+   const events={addEventListener:(type,cb)=>listeners[type]=cb,removeEventListener:type=>delete listeners[type]};
+   const window={...events};window.top=frame?{}:window;
+   const document={...events,documentElement:{},querySelector:s=>s==='#movie_player'?null:{getClientRects:()=>visible?[{}]:[]}};
+   const MutationObserver=class{constructor(cb){change=cb}observe(){} disconnect(){closed=true}};
+   vm.runInNewContext('('+script+')(expected,watch)',{expected,watch,document,window,location,MutationObserver,
+      getComputedStyle:()=>({visibility:'visible'}),setTimeout:cb=>{timeout=cb;return 1},clearTimeout:()=>{}});
+   return {calls,listeners,location,show:()=>{visible=true;change?.()},expired:()=>timeout?.(),closed:()=>closed};
+ }
+ let p=setup();
+ assert.deepEqual(p.calls,[]);p.show();p.show();assert.deepEqual(p.calls,[watch]);assert(p.closed());
+ p=setup(false,true);assert.deepEqual(p.calls,[watch]);
+ p=setup(true,true);assert.deepEqual(p.calls,[]);
+ p=setup();p.listeners.playing({target:{matches:()=>true}});p.show();assert.deepEqual(p.calls,[]);assert(p.closed());
+ p=setup();p.location.href='https://www.youtube.com/watch?v=something';p.show();assert.deepEqual(p.calls,[]);assert(p.closed());
+ p=setup();p.expired();p.show();assert.deepEqual(p.calls,[]);assert(p.closed());
+ p=setup();p.listeners.pagehide();p.show();assert.deepEqual(p.calls,[]);assert(p.closed());
+ console.log('Lite recovery at 15s, delayed errors, iframe isolation and cleanup passed.');
+}
+
+{
+ const html=fs.readFileSync(path.join(__dirname,'../ui/index.html'),'utf8');
+ const source=(from,until)=>html.slice(html.indexOf(from),html.indexOf(until,html.indexOf(from)+1));
+ const clean=vm.runInNewContext(source('function cleanShareLink(','function addCleanLink(')+';cleanShareLink',{URL});
+ const sample='https://example.org/watch?v=a%2Fb&t=15s&tag=x+y&tag=y%20z';
+ assert.equal(clean(sample+'&utm_medium=social&FBCLID=click&%75tm_source=x#time'),sample+'#time');
+ assert.equal(clean('https://example.org/?utm_medium=social#hello'),'https://example.org/#hello');
+ assert.equal(clean(sample+'&token=t&utm_source=x'),sample+'&token=t&utm_source=x');
+ assert.equal(clean(sample+'#?gclid=123'),sample+'#?gclid=123');
+ for(const raw of ['file:///a','velocity://settings','javascript:void(0)','https://u:p@example.org/'])assert.equal(clean(raw),null);
+ const tabs=[{id:1,title:'one'},{id:2,title:'two'}],seen=[];
+ let previous={classList:{remove:()=>seen.push('off')}},next={classList:{add:()=>seen.push('on')},scrollIntoView:()=>seen.push('scroll')};
+ const list={querySelector:s=>s==='.tab.active'?previous:s==='[data-tab-id="2"]'?next:null};
+ const ctx={lastActive:1,S:{settings:{ui_animations:false}},$:()=>list,clearGlassTabHover(){}};
+ const changed=vm.runInNewContext(source('let stripSnapshot=[];','function trimParkedVideo(')+';tabStripChanged',ctx);
+ assert.equal(changed(1,tabs),true);
+ assert.equal(changed(1,tabs),false);
+ assert.equal(changed(2,tabs),false);
+ assert.deepEqual(seen,['off','on','scroll']);
+ ctx.lastActive=2;tabs[0].title='New title';assert.equal(changed(2,tabs),true);
+ tabs[0].group={id:'a',collapsed:true};assert.equal(changed(2,tabs),true);assert.equal(changed(1,tabs),true);
+ for(const key of ['block_camera','block_microphone','block_notifications','block_location']){
+   assert(html.includes("st.control,'"+key+"'"));
+ }
+ console.log('Clean link preservation, tab reuse and privacy settings passed.');
+}

@@ -43,8 +43,35 @@ pub(crate) fn migrate(disk: &mut Disk) {
     disk.sidebar_layout = LAYOUT;
 }
 
+const TOOLS: [&str; 10] = [
+    "home", "star", "history", "performance", "download", "reopen", "cad", "chatgpt", "reader", "math",
+];
+
+// Keep the original app list intact. Hidden shortcuts keep their place when restored.
+pub(crate) fn reorder(disk: &mut Disk, id: &str, target: &str, after: bool) -> bool {
+    let mut keys: Vec<String> = disk.sidebar_links.iter().flatten()
+        .map(|app| format!("link:{}", app.id)).collect();
+    let mut tools: Vec<String> = TOOLS.iter().map(|key| key.to_string()).collect();
+    if disk.settings.easy.minimal && disk.settings.sidebar {
+        keys.append(&mut tools);
+    } else {
+        tools.append(&mut keys);
+        keys = tools;
+    }
+    keys.sort_by_key(|key| disk.sidebar_order.iter().position(|k| k == key).unwrap_or(usize::MAX));
+    let Some(from) = keys.iter().position(|k| k == id) else { return false };
+    let Some(to) = keys.iter().position(|k| k == target) else { return false };
+    if from == to || disk.sidebar_hidden.iter().any(|k| k == id || k == target) { return false; }
+    let slot = to + usize::from(after) - usize::from(from < to);
+    if slot == from { return false; }
+    let item = keys.remove(from);
+    keys.insert(slot, item);
+    disk.sidebar_order = keys;
+    true
+}
+
 pub(crate) fn toggle(disk: &mut Disk, id: &str) {
-    let valid = ["home","star","history","download","reopen","performance","chatgpt","settings","reader","math","cad"].contains(&id)
+    let valid = id == "settings" || TOOLS.contains(&id)
         || id.strip_prefix("link:").is_some_and(|key|
             disk.sidebar_links.iter().flatten().any(|d| d.id == key));
     if !valid { return; }
@@ -100,4 +127,23 @@ mod tests {
         assert!(!disk.sidebar_hidden.iter().any(|id|id=="settings"));
         assert_eq!(sites,["YouTube","Netflix","Twitch","Spotify","Google","Discord","GitHub"]);
     }
+}
+
+#[test]
+fn mixed_sidebar_order_survives_restart() {
+    let mut disk = Disk::default();
+    migrate(&mut disk);
+    disk.settings.easy.minimal = true;
+    disk.settings.sidebar = true;
+    let links = serde_json::to_value(&disk.sidebar_links).unwrap();
+    assert!(reorder(&mut disk, "home", "link:youtube", false));
+    assert!(reorder(&mut disk, "link:github", "home", true));
+    assert_eq!(&disk.sidebar_order[..3], ["home", "link:github", "link:youtube"]);
+    assert!(!reorder(&mut disk, "home", "missing", false));
+    assert!(!reorder(&mut disk, "link:youtube", "link:youtube", true));
+    toggle(&mut disk, "home");
+    assert!(!reorder(&mut disk, "home", "history", false));
+    let saved: Disk = serde_json::from_slice(&serde_json::to_vec(&disk).unwrap()).unwrap();
+    assert_eq!(saved.sidebar_order, disk.sidebar_order);
+    assert_eq!(serde_json::to_value(saved.sidebar_links).unwrap(), links);
 }

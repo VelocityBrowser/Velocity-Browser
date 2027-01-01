@@ -7,9 +7,22 @@ use crate::Event;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Control { pub ultra:bool, pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub youtube_skip: bool, pub netflix_intro_skip: bool, pub youtube_allow_ads: bool, pub twitch_ads:bool, pub twitch_accel:bool, pub trackers: bool, pub background: bool, pub gaming: bool }
-impl Default for Control { fn default() -> Self { Self { ultra:false, youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, youtube_skip:true, netflix_intro_skip:true, youtube_allow_ads:true, twitch_ads:true,twitch_accel:true, trackers: true, background: true, gaming: true } } }
+pub struct Control {
+    pub block_notifications: bool, pub block_location: bool,
+    pub block_camera: bool, pub block_microphone: bool,
+    pub ultra:bool, pub youtube_saver: bool, pub youtube_pause_background: bool, pub memory_mb: u32, pub sleep_minutes: u32, pub ads: bool, pub youtube_ads: bool, pub youtube_skip: bool, pub netflix_intro_skip: bool, pub youtube_allow_ads: bool, pub twitch_ads:bool, pub twitch_accel:bool, pub trackers: bool, pub background: bool, pub gaming: bool }
+impl Default for Control { fn default() -> Self { Self { block_notifications:false, block_location:false,
+    block_camera:false, block_microphone:false, ultra:false, youtube_saver: true, youtube_pause_background: false, memory_mb: 512, sleep_minutes: 1, ads: true, youtube_ads: true, youtube_skip:true, netflix_intro_skip:true, youtube_allow_ads:true, twitch_ads:true,twitch_accel:true, trackers: true, background: true, gaming: true } } }
+const NOTIFICATIONS:u8=1;
+const LOCATION:u8=2;
+const CAMERA:u8=4;
+const MICROPHONE:u8=8;
+
 impl Control {
+    fn permission_mask(&self) -> u8 {
+        (self.block_notifications as u8)*NOTIFICATIONS | (self.block_location as u8)*LOCATION |
+        (self.block_camera as u8)*CAMERA | (self.block_microphone as u8)*MICROPHONE
+    }
     pub fn normalize(&mut self) { self.youtube_pause_background=false; self.youtube_allow_ads=true; self.memory_mb = match self.memory_mb {0|512|1024|2048|4096=>self.memory_mb,_=>512}; self.sleep_minutes = match self.sleep_minutes {0|1|5|15|30=>self.sleep_minutes,_=>5}; }
     // Dedicated YouTube policy: independent of general sleep delay; keep music and calls exempt.
     pub fn youtube_due(&self, idle: Duration, pressure: bool) -> bool {
@@ -23,9 +36,22 @@ impl Control {
     pub fn due(&self, idle: Duration) -> bool { self.sleep_minutes > 0 && idle >= Duration::from_secs(u64::from(self.sleep_minutes)*60) }
     pub fn discard_due(&self, idle: Duration, pressure: bool) -> bool { self.sleep_minutes > 0 && ((self.ultra && idle>=Duration::from_secs(20)) || (pressure && idle >= Duration::from_secs(10)) || (self.gaming && self.due(idle))) }
 }
+// A recently suspended tab must remain parked until its discard probe
+// cooldown has expired, including when memory pressure fluctuates.
+pub fn discard_retry_due(since_last_probe: Option<Duration>) -> bool {
+    since_last_probe.is_none_or(|elapsed| elapsed >= Duration::from_secs(15))
+}
+#[cfg(test)]
+#[test]
+fn discard_probe_cooldown() {
+    assert!(discard_retry_due(None));
+    assert!(!discard_retry_due(Some(Duration::from_secs(5))));
+    assert!(!discard_retry_due(Some(Duration::from_secs(14))));
+    assert!(discard_retry_due(Some(Duration::from_secs(15))));
+}
 #[derive(Clone, Default)]
-pub struct Filter { pub flags: Arc<AtomicU8>, pub ads: Arc<AtomicU64>, pub trackers: Arc<AtomicU64>, lists: Arc<std::sync::RwLock<(std::collections::HashSet<String>,std::collections::HashSet<String>)>> }
-impl Filter { pub fn configure(&self, c: &Control) { self.flags.store(c.flags(),Ordering::Relaxed); } pub fn counts(&self)->(u64,u64){(self.ads.load(Ordering::Relaxed),self.trackers.load(Ordering::Relaxed))} }
+pub struct Filter { permissions:Arc<AtomicU8>, pub flags: Arc<AtomicU8>, pub ads: Arc<AtomicU64>, pub trackers: Arc<AtomicU64>, lists: Arc<std::sync::Mutex<DomainRules>> }
+impl Filter { pub fn configure(&self, c: &Control) { self.permissions.store(c.permission_mask(),Ordering::Relaxed);self.flags.store(c.flags(),Ordering::Relaxed); } pub fn counts(&self)->(u64,u64){(self.ads.load(Ordering::Relaxed),self.trackers.load(Ordering::Relaxed))} }
 // Deliberately small, conservative domain list; no first-party video or login domains.
 const ADS: &[&str] = &["doubleclick.net","googlesyndication.com","googleadservices.com","adnxs.com","adform.net","adsrvr.org","pubmatic.com","rubiconproject.com","openx.net","criteo.com","criteo.net","taboola.com","outbrain.com","smartadserver.com","adroll.com","yieldmo.com","bidswitch.net","casalemedia.com"];
 const TRACKERS: &[&str] = &["google-analytics.com","analytics.google.com","googletagmanager.com","scorecardresearch.com","quantserve.com","hotjar.com","hotjar.io","clarity.ms","mouseflow.com","fullstory.com","segment.io","segment.com","mixpanel.com","amplitude.com","demdex.net","bluekai.com","mathtag.com"];
@@ -73,6 +99,20 @@ fn descendants(sys:&System,root:Pid)->Vec<Pid>{
     }
     ids.into_iter().collect()
 }
+// Between discovery passes check only the sampled processes. Revalidate
+// their ancestry to reject exited parents and re-used PIDs, bounding cycles.
+fn still_in_tree(sys: &System, root: Pid, mut pid: Pid, depth: usize) -> bool {
+    if pid == root { return true; }
+    for _ in 0..depth {
+        let Some(child) = sys.process(pid) else { return false };
+        let Some(parent) = child.parent() else { return false };
+        let Some(process) = sys.process(parent) else { return false };
+        if process.start_time() > child.start_time() { return false; }
+        if parent == root { return true; }
+        pid = parent;
+    }
+    false
+}
 pub fn monitor(proxy: EventLoopProxy<Event>) {
     std::thread::spawn(move || {
         let mut sys=System::new();
@@ -87,7 +127,8 @@ pub fn monitor(proxy: EventLoopProxy<Event>) {
                 ids=descendants(&sys,root);
             }else{
                 sys.refresh_processes_specifics(ProcessesToUpdate::Some(&ids),true,refresh);
-                ids=descendants(&sys,root);
+                let depth = ids.len();
+                ids.retain(|&pid| still_in_tree(&sys, root, pid, depth));
             }
             let(mut resident,mut private,mut app_resident,mut app_private,mut cpu,mut n,mut complete)=(0u64,0u64,0u64,0u64,0f32,0usize,true);
             for &pid in &ids {
@@ -115,8 +156,9 @@ mod native {
     use wry::{WebView, WebViewExtWindows, MemoryUsageLevel};
     use webview2_com::{Microsoft::Web::WebView2::Win32::*, WebResourceRequestedEventHandler, TrySuspendCompletedHandler, AcceleratorKeyPressedEventHandler, ContainsFullScreenElementChangedEventHandler, FaviconChangedEventHandler, GetFaviconCompletedHandler, CapturePreviewCompletedHandler, IsDocumentPlayingAudioChangedEventHandler, ZoomFactorChangedEventHandler, DownloadStartingEventHandler, StateChangedEventHandler, HistoryChangedEventHandler, SourceChangedEventHandler, take_pwstr};
     use windows::{core::{Interface, PCWSTR, PWSTR, w}, Win32::System::Com::IStream};
-    pub fn install(v:&WebView, filter:Filter)->windows::core::Result<()> { unsafe {
+    pub fn install(v:&WebView, filter:Filter, lite:crate::youtube::PlayerRequest)->windows::core::Result<()> { unsafe {
         let web=v.webview(); let env=v.environment();
+        let permissions=filter.permissions.clone();
         // Modern WebView2 observes requests initiated by service workers, shared
         // workers and cross-origin frames too. Older engines retain document filtering.
         let modern=web.cast::<ICoreWebView2_22>().and_then(|w|w.AddWebResourceRequestedFilterWithRequestSourceKinds(
@@ -125,15 +167,47 @@ mod native {
         let handler=WebResourceRequestedEventHandler::create(Box::new(move |sender,args| {
             let Some(args)=args else{return Ok(())};
             let configured=filter.flags.load(Ordering::Relaxed);
-            if configured&7==0{return Ok(())}
+            if configured&7==0 && !lite.pending(){return Ok(())}
             // Most requests are not advertisements: avoid querying the tab source for them.
             let request=args.Request()?;let mut raw=PWSTR::null();request.Uri(&mut raw)?;let uri=take_pwstr(raw);
+            // A WebView2 navigation can discard a caller-supplied Referer.
+            // Identify Velocity at request time, only for the exact pending
+            // top-level player URL. Header errors must not skip filtering.
+            if lite.take(&uri) {
+                let _ = request.Headers().and_then(|headers|
+                    headers.SetHeader(w!("Referer"),w!("https://velocity-browser.9pkz5dk1jn42/")));
+            }
+            if configured&7==0{return Ok(())}
             let kind=filter.classify(&uri,configured&7);if kind==0{return Ok(())};
             let page=sender.and_then(|core| {let mut source=PWSTR::null();core.Source(&mut source).ok()?;Some(take_pwstr(source))}).unwrap_or_default();
             if request_flags(configured,&page)==0{return Ok(())}
             let response=env.CreateWebResourceResponse(None::<&IStream>,403,w!("Blocked by Velocity"),w!("Cache-Control: no-store\r\nContent-Type: text/plain\r\n"))?;
             args.SetResponse(&response)?; if kind==1{filter.ads.fetch_add(1,Ordering::Relaxed);}else{filter.trackers.fetch_add(1,Ordering::Relaxed);} Ok(())
-        }));let mut token=0i64;web.add_WebResourceRequested(&handler,&mut token)?;Ok(())
+        }));let mut token=0i64;web.add_WebResourceRequested(&handler,&mut token)?;
+        // Apply a live, per-request deny only. Never silently grant access or
+        // persist denials in the profile after the user turns a switch off.
+        let deny=webview2_com::PermissionRequestedEventHandler::create(Box::new(move |_,args| {
+            let Some(args)=args else{return Ok(())};
+            let mask=permissions.load(Ordering::Relaxed);
+            if mask==0{return Ok(());}
+            let mut kind=Default::default();
+            args.PermissionKind(&mut kind)?;
+            let bit=match kind {
+                COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS=>NOTIFICATIONS,
+                COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION=>LOCATION,
+                COREWEBVIEW2_PERMISSION_KIND_CAMERA=>CAMERA,
+                COREWEBVIEW2_PERMISSION_KIND_MICROPHONE=>MICROPHONE,
+                _=>return Ok(()),
+            };
+            if mask & bit != 0 {
+                args.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?.SetSavesInProfile(false)?;
+                args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+            }
+            Ok(())
+        }));
+        let mut token=0i64;
+        web.add_PermissionRequested(&deny,&mut token)?;
+        Ok(())
     }}
     pub fn mute(v:&WebView,on:bool)->windows::core::Result<()> {unsafe{v.webview().cast::<ICoreWebView2_8>()?.SetIsMuted(on)}}
     pub fn watch_zoom(v:&WebView,proxy:EventLoopProxy<Event>,id:u64,generation:u64)->windows::core::Result<()> {unsafe{let core=v.webview();core.Settings()?.SetIsZoomControlEnabled(true)?;let handler=ZoomFactorChangedEventHandler::create(Box::new(move |sender,_|{if let Some(controller)=sender{let mut z=0.;controller.ZoomFactor(&mut z)?;if z.is_finite(){let _=proxy.send_event(Event::ZoomChanged(id,generation,(z*100.).round().clamp(25.,500.) as u16));}}Ok(())}));let mut token=0i64;v.controller().add_ZoomFactorChanged(&handler,&mut token)?;Ok(())}}
@@ -535,7 +609,7 @@ mod native {
     pub fn low(v:&WebView,on:bool) {let _=v.set_memory_usage_level(if on{MemoryUsageLevel::Low}else{MemoryUsageLevel::Normal});}
 }
 #[cfg(windows)] pub use native::*;
-#[cfg(not(windows))] pub fn install(_: &wry::WebView,_:Filter)->Result<(), &'static str>{Err("Native blocking is Windows-only")}
+#[cfg(not(windows))] pub fn install(_: &wry::WebView,_:Filter,_:crate::youtube::PlayerRequest)->Result<(), &'static str>{Err("Native blocking is Windows-only")}
 #[cfg(not(windows))] pub fn mute(_: &wry::WebView,_:bool)->Result<(), &'static str>{Err("Windows only")}
 #[cfg(not(windows))] pub fn watch_zoom(_: &wry::WebView,_:EventLoopProxy<Event>,_:u64,_:u64)->Result<(), &'static str>{Ok(())}
 #[cfg(not(windows))] pub fn watch_downloads(_: &wry::WebView,_:EventLoopProxy<Event>,_:std::rc::Rc<std::cell::Cell<usize>>)->Result<(), &'static str>{Ok(())}
@@ -564,10 +638,78 @@ assert_eq!(classify("https://video-edge.example.hls.ttvnw.net/v1/segment.ts",7),
 assert_eq!(classify("https://gql.twitch.tv/gql",7),0);}#[test]fn policy(){let c=Control::default();assert!(!c.due(Duration::from_secs(59)));assert!(c.due(Duration::from_secs(60)));assert!(c.discard_due(Duration::from_secs(10),true));assert!(!c.discard_due(Duration::from_secs(9),true));let mut disabled=c.clone();disabled.sleep_minutes=0;assert!(!disabled.discard_due(Duration::from_secs(300),true));assert!(c.low(Duration::ZERO,false));assert!(protected_site("https://discord.com/channels/1"));assert!(!protected_site("https://discord.com.example.org"));}}
 
 // Import only unconditional hostname rules; unsupported ABP syntax is ignored.
-fn parse_domains(body:&str)->std::collections::HashSet<String>{body.lines().filter_map(|line|{let d=line.trim().strip_prefix("||")?.strip_suffix('^')?;if d.contains('.') && d.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'.'||b==b'-'){Some(d.to_ascii_lowercase())}else{None}}).collect()}
+type Domains = std::collections::HashSet<Box<str>>;
+fn parse_domains(body: &str) -> Domains {
+    let mut domains: Domains = body.lines().filter_map(|line| {
+        let d = line.trim().strip_prefix("||")?.strip_suffix('^')?;
+        if d.contains('.') && d.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') {
+            Some(d.to_ascii_lowercase().into_boxed_str())
+        } else {
+            None
+        }
+    }).collect();
+    domains.shrink_to_fit();
+    domains
+}
+
+// Only exact host decisions are reusable. The top-level page exception and
+// counters still run for every request. Never store paths or query strings.
+const HOST_SLOTS: usize = 128;
+struct Decision { host: Box<str>, flags: u8, kind: u8 }
+struct DomainRules {
+    lists: [Domains; 2],
+    recent: Box<[Option<Decision>]>,
+}
+impl Default for DomainRules {
+    fn default() -> Self {
+        Self {
+            lists: Default::default(),
+            recent: (0..HOST_SLOTS).map(|_| None).collect(),
+        }
+    }
+}
+impl DomainRules {
+    fn lookup(&self, host: &str, flags: u8) -> u8 {
+        let base = classify_host(host, flags);
+        if base != 0 { return base; }
+        let mut h = host;
+        loop {
+            if flags & 1 != 0 && self.lists[0].contains(h) { return 1; }
+            if flags & 2 != 0 && self.lists[1].contains(h) { return 2; }
+            let Some((_, rest)) = h.split_once('.') else { return 0 };
+            h = rest;
+        }
+    }
+    fn decide(&mut self, host: &str, flags: u8) -> u8 {
+        use std::hash::{Hash, Hasher};
+        if host.len() > 253 { return self.lookup(host, flags); }
+        let mut hash = std::collections::hash_map::DefaultHasher::new();
+        host.hash(&mut hash);
+        let index = hash.finish() as usize % HOST_SLOTS;
+        if let Some(hit) = &self.recent[index] {
+            if hit.flags == flags && hit.host.as_ref() == host { return hit.kind; }
+        }
+        let kind = self.lookup(host, flags);
+        self.recent[index] = Some(Decision { host: host.into(), flags, kind });
+        kind
+    }
+}
 impl Filter {
- fn classify(&self,uri:&str,flags:u8)->u8{let Ok(u)=url::Url::parse(uri) else{return 0};if !matches!(u.scheme(),"http"|"https"){return 0;}let Some(host)=u.host_str() else{return 0};let base=classify_host(host.trim_end_matches('.'),flags);if base!=0{return base;}let Ok(lists)=self.lists.read() else{return 0};let mut h=host.trim_end_matches('.');loop{if flags&1!=0&&lists.0.contains(h){return 1;}if flags&2!=0&&lists.1.contains(h){return 2;}match h.split_once('.') {Some((_,rest))=>h=rest,None=>break}}0}
- pub fn refresh(&self,dir:std::path::PathBuf){let filter=self.clone();std::thread::spawn(move||{let sources=[("https://easylist.to/easylist/easylist.txt","easylist.txt"),("https://easylist.to/easylist/easyprivacy.txt","easyprivacy.txt")];let agent:ureq::Agent=ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into();for (i,(_,file)) in sources.iter().enumerate(){if let Ok(body)=std::fs::read_to_string(dir.join(file)){let rules=parse_domains(&body);if let Ok(mut lists)=filter.lists.write(){if i==0{lists.0=rules;}else{lists.1=rules;}}}}std::thread::sleep(Duration::from_secs(2));loop{for (i,(url,file)) in sources.iter().enumerate(){if let Ok(mut response)=agent.get(*url).call(){if let Ok(body)=response.body_mut().read_to_string(){let rules=parse_domains(&body);if rules.len()>100{let _=std::fs::write(dir.join(file),body);if let Ok(mut lists)=filter.lists.write(){if i==0{lists.0=rules;}else{lists.1=rules;}}}}}}std::thread::sleep(Duration::from_secs(86400));}});}
+    fn replace_domains(&self, index: usize, rules: Domains) {
+        // Swap and invalidate atomically. Free the old list off the request path.
+        let _old = {
+            let mut guard = self.lists.lock().unwrap_or_else(|e| e.into_inner());
+            guard.recent.fill_with(|| None);
+            std::mem::replace(&mut guard.lists[index], rules)
+        };
+    }
+    fn classify(&self, uri: &str, flags: u8) -> u8 {
+        let Ok(u) = url::Url::parse(uri) else { return 0 };
+        if !matches!(u.scheme(), "http" | "https") { return 0; }
+        let Some(host) = u.host_str() else { return 0 };
+        self.lists.lock().unwrap_or_else(|e| e.into_inner()).decide(host.trim_end_matches('.'), flags)
+    }
+ pub fn refresh(&self,dir:std::path::PathBuf){let filter=self.clone();std::thread::spawn(move||{let sources=[("https://easylist.to/easylist/easylist.txt","easylist.txt"),("https://easylist.to/easylist/easyprivacy.txt","easyprivacy.txt")];let agent:ureq::Agent=ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(30))).build().into();for (i,(_,file)) in sources.iter().enumerate(){if let Ok(body)=std::fs::read_to_string(dir.join(file)){let rules=parse_domains(&body);filter.replace_domains(i,rules);}}std::thread::sleep(Duration::from_secs(2));loop{for (i,(url,file)) in sources.iter().enumerate(){if let Ok(mut response)=agent.get(*url).call(){if let Ok(body)=response.body_mut().read_to_string(){let rules=parse_domains(&body);if rules.len()>100{let _=std::fs::write(dir.join(file),body);filter.replace_domains(i,rules);}}}}std::thread::sleep(Duration::from_secs(86400));}});}
 }
 
 #[cfg(test)]
@@ -622,5 +764,67 @@ mod youtube_filter_tests {
         assert!(c.youtube_acceleration() && !c.youtube_cosmetic());
         assert_eq!(classify("https://ads.doubleclick.net/ad",request_flags(c.flags(),yt)),0);
         c.youtube_ads=false; assert!(!c.youtube_acceleration() && c.youtube_skip);
+    }
+}
+
+#[cfg(test)]
+mod filter_cache_tests {
+    use super::*;
+
+    #[test]
+    fn cached_decisions_respect_flags_refresh_and_hostname_boundaries() {
+        let filter = Filter::default();
+        let url = "https://cdn.example.org/a?private=1";
+        assert_eq!(filter.classify(url, 3), 0);
+        filter.replace_domains(1, parse_domains("||example.org^"));
+        assert_eq!(filter.classify(url, 3), 2);
+        assert_eq!(filter.classify("https://CDN.EXAMPLE.ORG./other", 3), 2);
+        assert_eq!(filter.classify(url, 1), 0);
+        filter.replace_domains(0, parse_domains("||cdn.example.org^"));
+        assert_eq!(filter.classify(url, 3), 1);
+        assert_eq!(filter.classify(url, 2), 2);
+        assert_eq!(filter.classify("https://notexample.org/", 3), 0);
+        assert_eq!(filter.classify("https://example.org.invalid/", 3), 0);
+        filter.replace_domains(0, Domains::new());
+        assert_eq!(filter.classify(url, 3), 2);
+        filter.replace_domains(1, Domains::new());
+        assert_eq!(filter.classify(url, 3), 0);
+    }
+
+    #[test]
+    fn collisions_only_evict_and_never_change_a_decision() {
+        let mut rules = DomainRules::default();
+        for i in 0..HOST_SLOTS * 8 {
+            for host in [format!("{i}.doubleclick.net"), format!("{i}.example.net")] {
+                for flags in [7, 2, 1, 0] {
+                    let expected = rules.lookup(&host, flags);
+                    assert_eq!(rules.decide(&host, flags), expected);
+                    assert_eq!(rules.decide(&host, flags), expected);
+                }
+            }
+        }
+        assert_eq!(rules.recent.len(), HOST_SLOTS);
+    }
+}
+
+#[cfg(test)]
+mod privacy_controls {
+    use super::*;
+    #[test]
+    fn existing_profiles_keep_site_choices_and_updates_reach_open_views() {
+        let mut c:Control=serde_json::from_str(r#"{"ads":false}"#).unwrap();
+        let base=c.flags();
+        let shared=Filter::default();
+        let view=shared.clone();
+        assert_eq!(c.permission_mask(),0);
+        c.block_camera=true;c.block_location=true;
+        shared.configure(&c);
+        assert_eq!(view.permissions.load(Ordering::Relaxed),CAMERA|LOCATION);
+        assert_eq!(c.flags(),base);
+        c.block_notifications=true;c.block_microphone=true;
+        let restored:Control=serde_json::from_str(&serde_json::to_string(&c).unwrap()).unwrap();
+        assert_eq!(restored.permission_mask(),15);
+        shared.configure(&Control::default());
+        assert_eq!(view.permissions.load(Ordering::Relaxed),0);
     }
 }

@@ -76,6 +76,19 @@ try{
   now=1000;window.__velocityAdsCheck();check(clicks===1,'single press');
   window.__velocityAds(false,false,false,false,false);
   delete window.__velocityAds;
+  {
+   const expected='https://www.youtube.com/embed/Abc-123_456?playsinline=1&start=15';
+   const watch='https://www.youtube.com/watch?v=Abc-123_456&t=15s';
+   const navigations=[];
+   const error=document.createElement('div');
+   error.className='ytp-error-content-wrap';error.textContent='Video player configuration error. Error 153';
+   el('movie_player').append(error);
+   (function(location){
+     (${read('ui/youtube-fallback.js')})(expected,watch);
+   })({href:expected,replace:dest=>navigations.push(dest)});
+   check(navigations.length===1&&navigations[0]===watch,'Error 153 return at 15s');
+   console.log('Lite Error 153 recovery passed');
+  }
   el('movie_player').remove();
   const watch=document.createElement('div');watch.className='watch-video';document.body.append(watch);
   watch.append(v);
@@ -103,6 +116,269 @@ try{
  assert.equal(result.status,0,result.stderr.slice(-500));
  assert.equal(result.stdout.match(/<body[^>]*data-result="([^"]+)"/)?.[1],'passed');
  console.log('Offline DOM passed: Edge/Chromium 15x Skip press and overlay checks, Netflix intro and four theme palettes.');
+// Run the shipped frame in an offline Edge window with a local stand-in for
+// the native bridge. Exercise both frame heights and the real button handlers.
+{
+ const file=path.join(dir,'shell.html');
+ const test=`<script>
+ try{
+  const check=(ok,id)=>{if(!ok)throw Error(id)};
+  const d=id=>document.getElementById(id);
+  const sent=[];
+  window.ipc={postMessage:msg=>sent.push(JSON.parse(msg))};
+  const link='https://open.spotify.com/';
+  S={settings:{sidebar:true,easy:{compact:false},control:{}},tabs:[{id:1,url:'https://example.org/',title:'Page'}],active:1,sidebar_hidden:[],bookmarks:[],panel:'',sidebar_links:[{id:'spotify',url:link,title:'Spotify'}]};
+  side();renderSpotify(null);
+  d('spotify-launch').click();
+  check(sent.some(m=>m.cmd==='sidebar_open'&&m.url===link),'Spotify launch');
+  for(const compact of [false,true]){
+   document.documentElement.dataset.compact=compact?'yes':'no';
+   renderSpotify({open:true,host:'open.spotify.com'});
+   const panel=d('spotify-panel').getBoundingClientRect(),strip=document.querySelector('.spotify-strip').getBoundingClientRect();
+   check(panel.left===(compact?42:54),'rail '+panel.left);
+   check(panel.top===(compact?72:91),'top '+panel.top);
+   check(strip.height===44&&Math.abs(panel.width-Math.min(innerWidth-panel.left-16,Math.max(760,Math.min(960,innerWidth*.46))))<1,'width');
+   check(Math.abs(d('surface').getBoundingClientRect().left-panel.left)<1,'website stays behind overlay');
+   check(d('spotify-actions').getBoundingClientRect().right<=panel.right,'normal buttons fit');
+   renderSpotify({open:true,wide:true});
+   check(Math.abs(d('spotify-panel').getBoundingClientRect().right-innerWidth+16)<1,'expanded width');
+   check(d('spotify-width').getAttribute('aria-pressed')==='true','restore control');
+   check(d('spotify-actions').getBoundingClientRect().right<=d('spotify-panel').getBoundingClientRect().right,'expanded buttons fit');
+   renderSpotify({open:false});
+   check(d('spotify-panel').getBoundingClientRect().width===0,'hide');
+  }
+  renderSpotify({open:true,host:'accounts.spotify.com'});
+  check(d('spotify-origin').textContent==='accounts.spotify.com','account origin');
+  for(const b of d('spotify-actions').children)b.click();
+  check(sent.filter(m=>m.cmd==='spotify').map(m=>m.action).join(',')==='back,reload,width,tab,hide,close','controls');
+  renderTransport({url:'http://example.com/'},'');
+  check(d('security').textContent.includes('Not secure'),'insecure address');
+  renderTransport({url:'https://example.com/'},'');
+  check(!d('security').classList.contains('http-warning'),'secure address');
+  function checkSuggestions(){
+   const field=d('address'),form=d('addressform'),list=d('omnibox'),oldTabs=S.tabs;
+   S.tabs=[...oldTabs,...Array.from({length:6},(_,i)=>({id:i+2,title:'Result '+i,url:'https://example.org/'+i}))];
+   field.focus();field.value='@tabs';field.dispatchEvent(new Event('input'));
+   const a=form.getBoundingClientRect(),b=list.getBoundingClientRect(),style=getComputedStyle(form);
+   check(Math.abs(a.left-b.left)<.1&&Math.abs(a.right-b.right)<.1&&Math.abs(b.top-a.bottom-6)<.1,'suggestions follow field');
+   check(parseFloat(style.outlineWidth)+parseFloat(style.outlineOffset)<=0,'focus ring stays inside');
+   check(list.querySelectorAll('.suggestion').length===6&&list.scrollHeight<=list.clientHeight+1,'six visible suggestions');
+   const overlay=sent.filter(m=>m.cmd==='overlay').at(-1);
+   check(overlay.rects.some(r=>r.radius===12&&r.bounds[0]===b.left&&r.bounds[2]===b.right),'rounded popup region');
+   list.style.maxHeight='100px';
+   field.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp'}));
+   check(list.scrollTop>0&&field.getAttribute('aria-activedescendant')==='suggest-5','scroll to keyboard selection');
+   field.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+   check(list.classList.contains('hidden'),'escape closes results');
+   field.blur();field.value='';S.tabs=oldTabs;
+  }
+  document.documentElement.dataset.frameStyle='frost';
+  checkSuggestions();
+  S.tabs[0].url=HOME;
+  S.settings.easy={layout:{},docks:[[],[],[]],home_search:true,home_brand:true,home_mods:false,wallpaper:'none',dial_names:true};
+  S.sidebar_links.push({id:'github',title:'GitHub',url:'https://github.com/'});
+  S.speed_dials=[];
+  const surface=d('surface'),drawStart=()=>surface.replaceChildren(home());
+  const originalRedraw=redrawCurrent;
+  redrawCurrent=drawStart;
+  const find=selector=>surface.querySelector(selector);
+  const press=name=>[...surface.querySelectorAll('.vd-bar button')].find(b=>b.textContent===name).click();
+  drawStart();find('.vd-start').click();
+  const point=(node,action,x,y)=>node.dispatchEvent(new PointerEvent('pointer'+action,{bubbles:true,clientX:x,clientY:y,pointerId:2}));
+  const editor=find('.home-scene');editor.setPointerCapture=()=>{};
+  const grip=find('[data-part=home_search] .vd-resize');
+  point(grip,'down',300,150);point(editor,'move',380,170);point(editor,'up',380,170);
+  check(studio.draft.layout.home_search[2]===125,'drag resize');
+  press('+ Widgets');press('App docks');press('+  GitHub');
+  check(find('.vd-dock .gh-round'),'round dock icon');
+  const dock=find('[data-part=dock1]');
+  const scene=find('.home-scene'),box=dock.getBoundingClientRect();
+  scene.setPointerCapture=()=>{};
+  dock.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:box.left+2,clientY:box.top+2,pointerId:3}));
+  scene.dispatchEvent(new PointerEvent('pointermove',{clientX:240,clientY:220,pointerId:3}));
+  check(dock.classList.contains('free'),'drag');
+  press('Save');
+  const saved=sent.filter(m=>m.cmd==='easy_setup').at(-1).easy;
+  check(saved.layout.dock1[0]>0&&saved.docks[0][0]==='0-github','saved position');
+  S.settings.easy=structuredClone(saved);drawStart();
+  check(find('.vd-piece.free .gh-round'),'restore dock');
+  find('.vd-start').click();press('Page');press('Reset positions');press('Cancel');
+  check(find('.vd-piece.free .gh-round')&&S.settings.easy.layout.home_search[2]===125,'cancel');
+  find('.vd-app').click();
+  check(sent.at(-1).url==='https://github.com/','dock navigation');
+  S.settings.easy.minimal=true;S.settings.easy.layout={};S.settings.easy.docks=[[],[],[]];
+  renderTabs();
+  for(const compact of [false,true]){
+   document.documentElement.dataset.compact=compact?'yes':'no';
+   side();drawStart();
+   const rail=compact?54:64,top=compact?88:98;
+   const area=surface.getBoundingClientRect();
+   check(area.left===rail&&area.top===top,'permanent geometry '+area.left+' '+area.top);
+   check(!d('sidebar').contains(d('tabs'))&&!d('flow-counter'),'no tab button');
+   const row=d('flow-strip').getBoundingClientRect();
+   const toolbar=document.querySelector('.toolbar').getBoundingClientRect();
+   checkSuggestions();
+   check(parseFloat(getComputedStyle(d('mini-downloads')).top)===top+6,'popup gap');
+   check(row.top===0&&row.bottom===toolbar.top&&toolbar.bottom===top,'tabs above address bar');
+   const tile=d('tabs').querySelector('.tab').getBoundingClientRect();
+   const add=d('new').getBoundingClientRect();
+   check(Math.abs((tile.left+add.right)/2-innerWidth/2)<6,'centred tabs '+tile.left+' '+add.right);
+   check(document.elementFromPoint(tile.left+15,tile.top+12)?.closest('.tab'),'tab hit test');
+   // Empty areas of the overlaid tab strip must behave like a caption,
+   // without taking over real tabs or caption controls.
+   window.velocityWindowFrame({custom:true,maximized:false,fullscreen:false});
+   const tabList=d('tabs'),root=document.documentElement;
+   const testPointer=(node,type,x,buttons)=>node.dispatchEvent(new PointerEvent(type,{bubbles:true,isPrimary:true,pointerId:41,button:0,buttons,screenX:x,screenY:25}));
+   const testDrag=node=>{
+    const before=sent.filter(m=>m.cmd==='window_drag').length;
+    testPointer(node,'pointerdown',20,1);testPointer(node,'pointermove',22,1);
+    check(sent.filter(m=>m.cmd==='window_drag').length===before,'drag threshold');
+    testPointer(node,'pointermove',34,1);testPointer(node,'pointermove',45,1);testPointer(node,'pointerup',45,0);
+    return sent.filter(m=>m.cmd==='window_drag').length-before;
+   };
+   for(const alignment of ['left','centre','right']){
+    root.dataset.align=alignment;
+    const bounds=tabList.getBoundingClientRect(),y=bounds.top+bounds.height/2;
+    let blank=false;
+    for(let x=bounds.left+5;x<bounds.right-5;x+=5){
+     if(document.elementFromPoint(x,y)===tabList){blank=true;break;}
+    }
+    check(blank&&testDrag(tabList)===1,'drag blank strip '+alignment);
+   }
+   root.dataset.align='centre';
+   check(testDrag(d('window-drag'))===1&&testDrag(d('flow-strip'))===1,'other titlebar surfaces');
+   for(const node of [tabList.querySelector('.tab'),tabList.querySelector('.close'),d('new'),d('window-min'),d('window-max'),d('window-close'),d('brand'),d('address')]){
+    check(node&&testDrag(node)===0,'interactive surface stays interactive');
+   }
+   const beforeMax=sent.filter(m=>m.cmd==='window_maximize').length;
+   tabList.dispatchEvent(new MouseEvent('dblclick',{bubbles:true,button:0}));
+   check(sent.filter(m=>m.cmd==='window_maximize').length===beforeMax+1,'blank strip double-click');
+   window.velocityWindowFrame({custom:true,maximized:false,fullscreen:true});
+   check(testDrag(tabList)===0,'fullscreen no caption drag');
+   window.velocityWindowFrame({custom:false,maximized:false,fullscreen:false});
+   check(testDrag(tabList)===0,'native frame no duplicate drag');
+   for(const icon of d('sidebar').querySelectorAll('.sidebtn')){
+    const rect=icon.getBoundingClientRect(),style=getComputedStyle(icon);
+    check(Math.abs(rect.width-rect.height)<.1&&style.borderTopLeftRadius==='50%'&&style.borderTopWidth==='1px','round framed sidebar button '+icon.title);
+   }
+   const marker=getComputedStyle(d('tabs').querySelector('.tab.active'),'::before');
+   check(marker.left===marker.right&&marker.bottom==='2px','inset active indicator');
+   find('.vd-start').click();
+   const page=find('.home-scene');page.setPointerCapture=()=>{};
+   press('+ Widgets');
+   const preview=find('.vd-sample[data-add=q_notes]');
+   check(preview.querySelector('svg')&&!find('.vd-sample[data-add=q_clock]'),'widget previews');
+   point(preview,'down',300,200);point(page,'move',285,330);
+   check(page.classList.contains('moving')&&find('[data-part=q_notes].free textarea'),'drag real notes preview');
+   point(page,'up',285,330);
+   check(studio.draft.q_notes&&studio.draft.layout.q_notes[0]>0,'drop widget');
+   const minus=find('[data-part=q_notes] .vd-minus');
+   check(getComputedStyle(minus).pointerEvents==='auto'&&minus.textContent==='−','remove control');
+   minus.click();
+   check(!find('[data-part=q_notes]')&&!studio.draft.q_notes,'remove notes');
+   press('+ Widgets');find('[data-add=q_tasks]').click();
+   check(find('[data-part=q_tasks]')&&studio.draft.q_tasks,'click to add');
+   const align=d('tab-alignment');
+   const select=v=>{align.value=v;align.dispatchEvent(new Event('change'));};
+   select('left');
+   check(d('tabs').querySelector('.tab').getBoundingClientRect().left<80,'left tabs');
+   select('right');
+   check(d('new').getBoundingClientRect().right>innerWidth-175,'right tabs');
+   press('Cancel');
+   check(document.documentElement.dataset.align==='centre','cancel tab alignment');
+   check(!find('.vd-minus')&&!find('.vd-resize')&&!find('[data-part=q_tasks]'),'cancel widget changes');
+   const homeTool=d('sidebar').querySelector('[data-tool=home]');
+   check(homeTool.draggable&&homeTool.getBoundingClientRect().height>=40&&!d('sidebar').querySelector('[aria-label="Sidebar tools"]'),'direct home');
+   homeTool.click();check(sent.at(-1).cmd==='home','home shortcut');
+   const apps=d('sidebar').querySelectorAll('[data-shortcut^="link:"]');
+   check(apps.length>=2&&apps[0].getBoundingClientRect().height>=40,'large draggable dock');
+   const dataTransfer=new DataTransfer();
+   apps[0].dispatchEvent(new DragEvent('dragstart',{dataTransfer}));
+   apps[1].dispatchEvent(new DragEvent('drop',{dataTransfer,clientY:apps[1].getBoundingClientRect().bottom-1}));
+   check(sent.at(-1).cmd==='sidebar_move'&&sent.at(-1).after,'reorder dock');
+   homeTool.dispatchEvent(new DragEvent('dragstart',{dataTransfer}));
+   apps[0].dispatchEvent(new DragEvent('drop',{dataTransfer,clientY:apps[0].getBoundingClientRect().top+1}));
+   check(sent.at(-1).id==='home'&&sent.at(-1).target==='link:spotify'&&!sent.at(-1).after,'drop Home before Spotify');
+   S.sidebar_order=['home','link:spotify','history','link:github'];side();
+   check(d('sidebar').querySelector('.sidebar-scroll').firstElementChild.dataset.tool==='home'&&
+    d('spotify-launch').nextElementSibling.dataset.tool==='history','mixed tool order');
+   S.sidebar_order=[];side();
+   S.settings.easy.dock_hidden=true;flowLayout();
+   check(surface.getBoundingClientRect().left===0,'collapsed rail');
+   S.settings.easy.dock_hidden=false;flowLayout();
+   check(find('.q-card time')&&!find('.hero')&&!find('.beancat-launch'),'clear start page');
+   renderSpotify({open:true});
+   const dockBox=d('spotify-panel').getBoundingClientRect();
+   check(dockBox.left===rail&&dockBox.top===top,'minimal player');
+   renderSpotify(null);
+  }
+  find(".vd-start").click();d("tab-alignment").value="right";d("tab-alignment").dispatchEvent(new Event("change"));press("Save");
+  check(S.settings.easy.tab_alignment==="right"&&sent.at(-1).easy.tab_alignment==="right","save tab alignment");
+  S.settings.easy.minimal_view={q_tasks:true,q_notes:true};
+  drawStart();
+  S.settings.easy.layout={q_clock:[400,200,100],q_notes:[400,200,100]};
+  drawStart();
+  arrangePieces(find('.home-scene'),S.settings.easy.layout,find('[data-part=q_notes]'));
+  const clockRect=find('[data-part=q_clock]').getBoundingClientRect(),noteRect=find('[data-part=q_notes]').getBoundingClientRect();
+  check(clockRect.right+11<=noteRect.left||noteRect.right+11<=clockRect.left||clockRect.bottom+11<=noteRect.top||noteRect.bottom+11<=clockRect.top,'widget collision');
+  const entry=find('.q-card form input');
+  entry.value='Check layout';entry.form.requestSubmit();
+  check(find('.q-list span').textContent==='Check layout','task create');
+  find('.q-list button').click();
+  check(!find('.q-list span')&&find('.q-card textarea'),'task remove + notes');
+  // Five layout presets are live drafts, not saved settings until Save.
+  const originalEasy=structuredClone(S.settings.easy),sites=JSON.stringify(S.speed_dials),bookmarks=JSON.stringify(S.bookmarks);
+  const presetSaves=()=>sent.filter(m=>m.cmd==='easy_setup').length;
+  let priorSaves=presetSaves();
+  find('.vd-start').click();
+  for(const preset of startPresets){
+   press('Presets');
+   const tiles=[...surface.querySelectorAll('.vd-preset')];
+   check(tiles.length===5&&tiles.every(b=>b.querySelector('.vd-preset-preview').childElementCount>0),'five illustrated presets');
+   const tile=tiles.find(b=>b.dataset.preset===preset.id);check(tile,'preset '+preset.id);tile.click();
+   const parts=[...surface.querySelectorAll('.vd-piece')].map(n=>n.dataset.part).sort();
+   check(parts.join(',')===Object.keys(preset.layout).sort().join(','),'live '+preset.id+' layout');
+   check(JSON.stringify(studio.draft.layout)===JSON.stringify(preset.layout),'preset anchors');
+   check(studio.draft.wallpaper===originalEasy.wallpaper&&studio.draft.wallpaper_dim===originalEasy.wallpaper_dim&&studio.draft.tab_alignment===originalEasy.tab_alignment,'preserves wallpaper and alignment');
+   check(presetSaves()===priorSaves,'preview not persisted');
+   if(preset.id==='launchpad')check(studio.draft.docks[0].length===2&&find('[data-part=dock1] .vd-app'),'existing sites in dock');
+  }
+  press('Cancel');
+  check(JSON.stringify(S.settings.easy)===JSON.stringify(originalEasy)&&presetSaves()===priorSaves,'cancel restores previous layout');
+  find('.vd-start').click();press('Presets');find('[data-preset=workspace]').click();
+  check(studio.draft.q_tasks&&studio.draft.q_notes,'workspace widgets');
+  press('Save');
+  check(S.settings.easy.minimal_view.q_tasks&&S.settings.easy.minimal_view.q_notes&&S.settings.easy.minimal_view.home_search,'preset persisted');
+  check(sent.filter(m=>m.cmd==='easy_setup').at(-1).easy.layout.q_notes[0]===850,'saved preset positions');
+  check(JSON.stringify(S.speed_dials)===sites&&JSON.stringify(S.bookmarks)===bookmarks,'saved websites untouched');
+  S.settings.easy=originalEasy;drawStart();
+  S.settings.easy.minimal=false;side();drawStart();
+  check(d('tabs').parentElement.classList.contains('tabsbar')&&find('.hero'),'classic restored');
+  find('.vd-start').click();press('Presets');find('[data-preset=focus]').click();
+  check(find('[data-part=q_clock]')&&find('[data-part=home_search]')&&!find('[data-part=home_brand]'),'classic frame preview');
+  press('Cancel');
+  check(find('.hero'),'classic cancel');
+  S.settings.easy.home_brand=false;S.settings.easy.home_search=true;S.settings.easy.docks=[[],[],[]];
+  S.settings.easy.layout={home_search:[500,1000,125]};drawStart();
+  const search=find('.home-search-input');search.focus();search.value='@tabs';search.dispatchEvent(new Event('input'));
+  const barRect=search.form.getBoundingClientRect(),resultRect=find('.home-suggestions').getBoundingClientRect();
+  check(Math.abs(barRect.left-resultRect.left)<1&&Math.abs(barRect.right-resultRect.right)<1,'scaled home search edges');
+  check(resultRect.height>0&&resultRect.bottom<=barRect.top,'open above low widget');
+  search.blur();
+  redrawCurrent=originalRedraw;
+  document.body.dataset.paneltest='passed';
+ }catch(e){document.body.dataset.paneltest='failed '+e.message;}
+ </script>`;
+ const source=read('ui/index.html').replace('</body>',test+'</body>');
+ fs.writeFileSync(file,source);
+ const result=spawnSync(browser,['--headless','--no-first-run','--no-default-browser-check',
+  '--user-data-dir='+path.join(dir,'shell-profile'),'--window-size=900,640','--dump-dom',pathToFileURL(file).href],
+  {encoding:'utf8',timeout:30000,windowsHide:true,maxBuffer:4*1024*1024});
+ if(result.error)throw result.error;
+ assert.equal(result.status,0,result.stderr.slice(-400));
+ assert.equal(result.stdout.match(/<body[^>]*data-paneltest="([^"]+)"/)?.[1],'passed');
+ console.log('Velocity frame passed: search popup bounds, six suggestions, keyboard navigation, scaled home search, Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel, centred tab line, gallery drop and minus controls, mixed sidebar reordering, widget collision and collapsed dock, five start-page presets, draft/save/cancel, minimal frame, widgets and classic restore.');
+}
 }finally{
  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
 }
