@@ -326,8 +326,38 @@ try{
   check(find('.q-list span').textContent==='Check layout','task create');
   find('.q-list button').click();
   check(!find('.q-list span')&&find('.q-card textarea'),'task remove + notes');
+  // Five layout presets are live drafts, not saved settings until Save.
+  const originalEasy=structuredClone(S.settings.easy),sites=JSON.stringify(S.speed_dials),bookmarks=JSON.stringify(S.bookmarks);
+  const presetSaves=()=>sent.filter(m=>m.cmd==='easy_setup').length;
+  let priorSaves=presetSaves();
+  find('.vd-start').click();
+  for(const preset of startPresets){
+   press('Presets');
+   const tiles=[...surface.querySelectorAll('.vd-preset')];
+   check(tiles.length===5&&tiles.every(b=>b.querySelector('.vd-preset-preview').childElementCount>0),'five illustrated presets');
+   const tile=tiles.find(b=>b.dataset.preset===preset.id);check(tile,'preset '+preset.id);tile.click();
+   const parts=[...surface.querySelectorAll('.vd-piece')].map(n=>n.dataset.part).sort();
+   check(parts.join(',')===Object.keys(preset.layout).sort().join(','),'live '+preset.id+' layout');
+   check(JSON.stringify(studio.draft.layout)===JSON.stringify(preset.layout),'preset anchors');
+   check(studio.draft.wallpaper===originalEasy.wallpaper&&studio.draft.wallpaper_dim===originalEasy.wallpaper_dim&&studio.draft.tab_alignment===originalEasy.tab_alignment,'preserves wallpaper and alignment');
+   check(presetSaves()===priorSaves,'preview not persisted');
+   if(preset.id==='launchpad')check(studio.draft.docks[0].length===2&&find('[data-part=dock1] .vd-app'),'existing sites in dock');
+  }
+  press('Cancel');
+  check(JSON.stringify(S.settings.easy)===JSON.stringify(originalEasy)&&presetSaves()===priorSaves,'cancel restores previous layout');
+  find('.vd-start').click();press('Presets');find('[data-preset=workspace]').click();
+  check(studio.draft.q_tasks&&studio.draft.q_notes,'workspace widgets');
+  press('Save');
+  check(S.settings.easy.minimal_view.q_tasks&&S.settings.easy.minimal_view.q_notes&&S.settings.easy.minimal_view.home_search,'preset persisted');
+  check(sent.filter(m=>m.cmd==='easy_setup').at(-1).easy.layout.q_notes[0]===850,'saved preset positions');
+  check(JSON.stringify(S.speed_dials)===sites&&JSON.stringify(S.bookmarks)===bookmarks,'saved websites untouched');
+  S.settings.easy=originalEasy;drawStart();
   S.settings.easy.minimal=false;side();drawStart();
   check(d('tabs').parentElement.classList.contains('tabsbar')&&find('.hero'),'classic restored');
+  find('.vd-start').click();press('Presets');find('[data-preset=focus]').click();
+  check(find('[data-part=q_clock]')&&find('[data-part=home_search]')&&!find('[data-part=home_brand]'),'classic frame preview');
+  press('Cancel');
+  check(find('.hero'),'classic cancel');
   S.settings.easy.home_brand=false;S.settings.easy.home_search=true;S.settings.easy.docks=[[],[],[]];
   S.settings.easy.layout={home_search:[500,1000,125]};drawStart();
   const search=find('.home-search-input');search.focus();search.value='@tabs';search.dispatchEvent(new Event('input'));
@@ -347,7 +377,7 @@ try{
  if(result.error)throw result.error;
  assert.equal(result.status,0,result.stderr.slice(-400));
  assert.equal(result.stdout.match(/<body[^>]*data-paneltest="([^"]+)"/)?.[1],'passed');
- console.log('Velocity frame passed: search popup bounds, six suggestions, keyboard navigation, scaled home search, Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel, centred tab line, gallery drop and minus controls, mixed sidebar reordering, widget collision and collapsed dock, minimal frame, widgets and classic restore.');
+ console.log('Velocity frame passed: search popup bounds, six suggestions, keyboard navigation, scaled home search, Spotify panel controls, window geometry, compact mode, HTTP indicator and start page editing, docks, drag, resize, save and cancel, centred tab line, gallery drop and minus controls, mixed sidebar reordering, widget collision and collapsed dock, five start-page presets, draft/save/cancel, minimal frame, widgets and classic restore.');
 }
 }finally{
  fs.rmSync(dir,{recursive:true,force:true,maxRetries:5,retryDelay:200});
